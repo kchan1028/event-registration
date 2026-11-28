@@ -1,4 +1,5 @@
 // @covers src/server/auth.ts
+// @covers src/web/SecondFactorNotice.tsx
 import { E2E_ORGANIZER, expect, test } from './fixtures';
 import { publishReviewed } from './support/publish';
 
@@ -80,4 +81,38 @@ test('a rider registers and reads their order without two-step verification', as
   expect(organizer.status()).toBe(403);
   expect((await organizer.json()).error).toBe(SECOND_FACTOR_REQUIRED);
   expect((await page.request.get(`/api/orders/${orderId}`)).status()).toBe(200);
+});
+
+test('an organizer without two-step verification sees how to turn it on; a rider does not', async ({ browser, baseURL }) => {
+  const open = async (email: string, header: string) => {
+    const context = await browser.newContext({ baseURL });
+    await context.addInitScript((e) => sessionStorage.setItem('cyclereg.test-session', e), email);
+    const page = await context.newPage();
+    await page.route('**/api/**', async (route) => route.continue({ headers: { ...route.request().headers(), authorization: `${header}${email}` } }));
+    return { context, page };
+  };
+  const organizer = await open(E2E_ORGANIZER, 'Bearer test-no-mfa:');
+  const rider = await open('mfa.rider@example.test', 'Bearer test-no-mfa:');
+  const verified = await open(E2E_ORGANIZER, 'Bearer test:');
+  try {
+    // A role is needed before the prompt applies: create an organization for the organizer.
+    expect((await verified.page.request.post('/api/demo', { headers: { Authorization: `Bearer test:${E2E_ORGANIZER}` } })).ok()).toBe(true);
+    await organizer.page.goto('/#/');
+    const notice = organizer.page.getByRole('status').filter({ hasText: 'Turn on two-step verification to use your organizer roles.' });
+    await expect(notice).toBeVisible();
+    // The test sign-in has no account settings to open, so only signing out is offered.
+    await expect(notice.getByRole('button', { name: 'Sign out to sign in again' })).toBeVisible();
+    await expect(notice.getByRole('button', { name: 'Turn on two-step verification' })).toHaveCount(0);
+    await organizer.page.setViewportSize({ width: 390, height: 800 });
+    expect(await organizer.page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+
+    await rider.page.goto('/#/my-registrations');
+    await expect(rider.page.getByRole('heading', { level: 1 })).toBeVisible();
+    await expect(rider.page.getByText('Turn on two-step verification to use your organizer roles.')).toHaveCount(0);
+    await verified.page.goto('/#/');
+    await expect(verified.page.getByRole('heading', { level: 1 })).toBeVisible();
+    await expect(verified.page.getByText('Turn on two-step verification to use your organizer roles.')).toHaveCount(0);
+  } finally {
+    await Promise.all([organizer.context.close(), rider.context.close(), verified.context.close()]);
+  }
 });
