@@ -121,7 +121,7 @@ test('an organizer without two-step verification sees how to turn it on; a rider
     await organizer.page.setViewportSize({ width: 390, height: 800 });
     expect(await organizer.page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 
-    // Hash changes keep the notice mounted, so this checks another signed-in page without a second account fetch.
+    // Another signed-in page keeps the notice.
     // Their own registrations still load without a second factor. Other specs may have left orders for this shared
     // account, so the check is that the list loads without an error, not that it is empty.
     const ownList = organizer.page.waitForResponse((r) => new URL(r.url()).pathname === '/api/rider/registrations');
@@ -156,5 +156,28 @@ test('an organizer without two-step verification sees how to turn it on; a rider
     expect(await organizer.page.evaluate(() => sessionStorage.getItem('cyclereg.test-session'))).toBeNull();
   } finally {
     await Promise.all([organizer.context.close(), rider.context.close(), verified.context.close()]);
+  }
+});
+
+test('an account given an organizer role during the session sees the notice on the next page', async ({ browser, baseURL }) => {
+  const email = 'mfa.newcomer@example.test';
+  const context = await browser.newContext({ baseURL });
+  await context.addInitScript((e) => sessionStorage.setItem('cyclereg.test-session', e), email);
+  const page = await context.newPage();
+  await page.route('**/api/**', async (route) => route.continue({ headers: { ...route.request().headers(), authorization: `Bearer test-no-mfa:${email}` } }));
+  const notice = page.getByText('Turn on two-step verification to use your organizer roles.');
+  try {
+    const before = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/me');
+    await page.goto('/#/my-registrations');
+    expect((await (await before).json()).secondFactorRequired).toBe(false);
+    await expect(notice).toHaveCount(0);
+    // A role arrives from elsewhere (a verified session of the same person creates an organization).
+    expect((await page.request.post('/api/organizations', { headers: { Authorization: `Bearer test:${email}` }, data: { name: 'Newcomer Velo' } })).ok()).toBe(true);
+    const after = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/me');
+    await page.evaluate(() => { window.location.hash = '#/'; });
+    expect((await (await after).json()).secondFactorRequired).toBe(true);
+    await expect(notice).toBeVisible();
+  } finally {
+    await context.close();
   }
 });

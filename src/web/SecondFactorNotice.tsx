@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { api } from './api';
 import { useSession } from './auth';
 import { useLoad } from './useLoad';
@@ -9,7 +10,15 @@ import { useLoad } from './useLoad';
  */
 export function SecondFactorNotice() {
   const session = useSession();
-  const { data } = useLoad(() => api.currentAccount(), [session.signInIdentity]);
+  // Checked again on every page change, so a role granted or removed during the session shows or hides the notice
+  // before an organizer page is refused.
+  const [page, setPage] = useState(window.location.hash);
+  useEffect(() => {
+    const onHash = () => setPage(window.location.hash);
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+  const { data } = useLoad(() => api.currentAccount(), [session.signInIdentity, page]);
   if (!data?.secondFactorRequired) return null;
   return (
     <div className="pending" role="status">
