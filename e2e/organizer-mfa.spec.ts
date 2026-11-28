@@ -106,12 +106,16 @@ test('an organizer without two-step verification sees how to turn it on; a rider
     await organizer.page.setViewportSize({ width: 390, height: 800 });
     expect(await organizer.page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 
-    await rider.page.goto('/#/my-registrations');
-    await expect(rider.page.getByRole('heading', { level: 1 })).toBeVisible();
-    await expect(rider.page.getByText('Turn on two-step verification to use your organizer roles.')).toHaveCount(0);
-    await verified.page.goto('/#/');
-    await expect(verified.page.getByRole('heading', { level: 1 })).toBeVisible();
-    await expect(verified.page.getByText('Turn on two-step verification to use your organizer roles.')).toHaveCount(0);
+    // Wait for the account answer the notice reads, so its absence is checked after it could have appeared.
+    const settled = async (page: typeof rider.page, url: string) => {
+      const answer = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/me');
+      await page.goto(url);
+      expect((await (await answer).json()).secondFactorRequired).toBe(false);
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+      await expect(page.getByText('Turn on two-step verification to use your organizer roles.')).toHaveCount(0);
+    };
+    await settled(rider.page, '/#/my-registrations');
+    await settled(verified.page, '/#/');
   } finally {
     await Promise.all([organizer.context.close(), rider.context.close(), verified.context.close()]);
   }
