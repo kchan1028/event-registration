@@ -2,6 +2,7 @@
 # To add a pair: put "// @covers <source glob>" at the top of the spec,
 # or add it under test_map in AGENTS.md.
 src/server/app.ts=e2e/decline-notice-delivery.spec.ts
+src/server/app.ts=e2e/organizer-mfa.spec.ts
 src/server/app.ts=e2e/registration-filters.spec.ts
 src/server/auth.ts=e2e/organizer-mfa.spec.ts
 src/server/db.ts=e2e/public-event-lock.spec.ts
@@ -14,12 +15,14 @@ src/server/savedViews.ts=e2e/registration-filters.spec.ts
 src/server/withdrawalRequests.ts=e2e/withdrawal-decline-notice.spec.ts
 src/shared/exports.ts=e2e/registration-filters.spec.ts
 src/shared/registrationFilters.ts=e2e/registration-filters.spec.ts
+src/web/App.tsx=e2e/organizer-mfa.spec.ts
 src/web/Register.tsx=e2e/rider-withdrawal.spec.ts
 src/web/Registrations.tsx=e2e/registration-filters.spec.ts
 src/web/SecondFactorNotice.tsx=e2e/organizer-mfa.spec.ts
 src/web/WithdrawalRequest.tsx=e2e/rider-withdrawal.spec.ts
 src/web/api.ts=e2e/decline-notice-delivery.spec.ts
 src/web/api.ts=e2e/rider-withdrawal.spec.ts
+src/web/auth.tsx=e2e/organizer-mfa.spec.ts
 src/web/registrations/OrganizerParticipantHistory.tsx=e2e/organizer-participant-history.spec.ts
 src/web/registrations/RiderEmailDeliveryPanel.tsx=e2e/decline-notice-delivery.spec.ts
 src/web/registrations/WithdrawalRequests.tsx=e2e/decline-notice-delivery.spec.ts
