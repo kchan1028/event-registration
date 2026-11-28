@@ -38,7 +38,7 @@ test('an organizer without two-step verification cannot open the event', { tag: 
     // The closed organizer page says why, before the rider looks for a missing event.
     const notice = organizer.getByRole('status').filter({ hasText: 'Turn on two-step verification to use your organizer roles.' });
     await expect(notice).toBeVisible();
-    await expect(notice).toContainText('Organizer pages stay closed until you add an authenticator app or passkey to your account and sign in again.');
+    await expect(notice).toContainText('Organizer pages stay closed until you add an authenticator app to your account as two-step verification and sign in again.');
     await expect(notice).toContainText('Your own registrations still work.');
     await expect(notice.getByRole('button', { name: 'Turn on two-step verification' })).toHaveCount(0);
   } finally {
@@ -113,7 +113,7 @@ test('an organizer without two-step verification sees how to turn it on; a rider
     expect((await (await prompted).json()).secondFactorRequired).toBe(true);
     const notice = organizer.page.getByRole('status').filter({ hasText: 'Turn on two-step verification to use your organizer roles.' });
     await expect(notice).toBeVisible();
-    await expect(notice).toContainText('Organizer pages stay closed until you add an authenticator app or passkey to your account and sign in again.');
+    await expect(notice).toContainText('Organizer pages stay closed until you add an authenticator app to your account as two-step verification and sign in again.');
     await expect(notice).toContainText('Your own registrations still work.');
     // The test sign-in has no account settings to open, so only signing out is offered.
     await expect(notice.getByRole('button', { name: 'Sign out to sign in again' })).toBeVisible();

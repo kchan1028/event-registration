@@ -23,8 +23,8 @@ export function SecondFactorNotice() {
   return (
     <div className="pending" role="status">
       <p>
-        <strong>Turn on two-step verification to use your organizer roles.</strong> Organizer pages stay closed until you add an authenticator app or passkey
-        to your account and sign in again. Your own registrations still work.
+        <strong>Turn on two-step verification to use your organizer roles.</strong> Organizer pages stay closed until you add an authenticator app to your account as
+        two-step verification and sign in again. Your own registrations still work.
       </p>
       <p className="row-actions">
         {session.openAccountSettings && (
