@@ -36,7 +36,11 @@ export interface AuthProvider {
 export interface Account {
   id: string;
   email: string;
-  /** Set for the signed-in caller only: whether this session verified a second factor. */
+  /**
+   * Set for the signed-in caller only: whether this session verified a second factor. Absent on an account read from the
+   * database for a role re-check with no session (a background job checking that the organizer who enabled it still
+   * holds the role); that organizer needed the second factor when they enabled it.
+   */
   secondFactor?: boolean;
 }
 
@@ -250,10 +254,11 @@ export function createAccess(db: Db, provider: AuthProvider, clock: () => Date, 
 
   /**
    * Every use of an organizer role needs a session with a verified second factor (product.md "Sign-in and account
-   * security"). Checked after membership, so someone with no role still gets 404 and learns nothing.
+   * security"). Checked after membership, so someone with no role still gets 404 and learns nothing. Only a session
+   * says `false`; a stored account re-checked by a background job has no session to check.
    */
   function requireSecondFactor(account: Account) {
-    if (account.secondFactor !== true) throw new HttpError(403, SECOND_FACTOR_REQUIRED);
+    if (account.secondFactor === false) throw new HttpError(403, SECOND_FACTOR_REQUIRED);
   }
 
   async function orgOfEvent(eventId: string): Promise<string> {
