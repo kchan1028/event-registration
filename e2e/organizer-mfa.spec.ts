@@ -1,4 +1,7 @@
 // @covers src/server/auth.ts
+// @covers src/server/app.ts
+// @covers src/web/App.tsx
+// @covers src/web/auth.tsx
 // @covers src/web/SecondFactorNotice.tsx
 import { E2E_ORGANIZER, expect, test } from './fixtures';
 import { publishReviewed } from './support/publish';
@@ -27,9 +30,17 @@ test('an organizer without two-step verification cannot open the event', { tag: 
     await route.continue({ headers });
   });
   try {
+    const prompted = organizer.waitForResponse((r) => new URL(r.url()).pathname === '/api/me');
     await organizer.goto(`/#/events/${eventId}`);
+    expect((await (await prompted).json()).secondFactorRequired).toBe(true);
     await expect(organizer.getByRole('alert')).toHaveText(SECOND_FACTOR_REQUIRED);
     await expect(organizer.getByRole('heading', { name: 'Saturday road race' })).toHaveCount(0);
+    // The closed organizer page says why, before the rider looks for a missing event.
+    const notice = organizer.getByRole('status').filter({ hasText: 'Turn on two-step verification to use your organizer roles.' });
+    await expect(notice).toBeVisible();
+    await expect(notice).toContainText('Organizer pages stay closed until you add an authenticator app or passkey to your account and sign in again.');
+    await expect(notice).toContainText('Your own registrations still work.');
+    await expect(notice.getByRole('button', { name: 'Turn on two-step verification' })).toHaveCount(0);
   } finally {
     await context.close();
   }
@@ -97,14 +108,30 @@ test('an organizer without two-step verification sees how to turn it on; a rider
   try {
     // A role is needed before the prompt applies: create an organization for the organizer.
     expect((await verified.page.request.post('/api/demo', { headers: { Authorization: `Bearer test:${E2E_ORGANIZER}` } })).ok()).toBe(true);
+    const prompted = organizer.page.waitForResponse((r) => new URL(r.url()).pathname === '/api/me');
     await organizer.page.goto('/#/');
+    expect((await (await prompted).json()).secondFactorRequired).toBe(true);
     const notice = organizer.page.getByRole('status').filter({ hasText: 'Turn on two-step verification to use your organizer roles.' });
     await expect(notice).toBeVisible();
+    await expect(notice).toContainText('Organizer pages stay closed until you add an authenticator app or passkey to your account and sign in again.');
+    await expect(notice).toContainText('Your own registrations still work.');
     // The test sign-in has no account settings to open, so only signing out is offered.
     await expect(notice.getByRole('button', { name: 'Sign out to sign in again' })).toBeVisible();
     await expect(notice.getByRole('button', { name: 'Turn on two-step verification' })).toHaveCount(0);
     await organizer.page.setViewportSize({ width: 390, height: 800 });
     expect(await organizer.page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+
+    // Hash changes keep the notice mounted, so this checks another signed-in page without a second account fetch.
+    await organizer.page.goto('/#/my-registrations');
+    await expect(organizer.page.getByRole('heading', { name: 'My registrations', level: 1 })).toBeVisible();
+    await expect(notice).toBeVisible();
+    await expect(organizer.page.getByText('No registrations yet.')).toBeVisible();
+    expect(await organizer.page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+
+    // Public pages do not mount the notice, even for this organizer.
+    await organizer.page.goto('/#/register');
+    await expect(organizer.page.getByRole('heading', { name: 'Choose an event', level: 1 })).toBeVisible();
+    await expect(organizer.page.getByText('Turn on two-step verification to use your organizer roles.')).toHaveCount(0);
 
     // Wait for the account answer the notice reads, so its absence is checked after it could have appeared.
     const settled = async (page: typeof rider.page, url: string) => {
@@ -116,6 +143,13 @@ test('an organizer without two-step verification sees how to turn it on; a rider
     };
     await settled(rider.page, '/#/my-registrations');
     await settled(verified.page, '/#/');
+
+    await organizer.page.goto('/#/');
+    await expect(notice).toBeVisible();
+    await notice.getByRole('button', { name: 'Sign out to sign in again' }).click();
+    await expect(organizer.page.getByRole('heading', { name: 'Sign in to CycleReg' })).toBeVisible();
+    await expect(organizer.page.getByText('Turn on two-step verification to use your organizer roles.')).toHaveCount(0);
+    expect(await organizer.page.evaluate(() => sessionStorage.getItem('cyclereg.test-session'))).toBeNull();
   } finally {
     await Promise.all([organizer.context.close(), rider.context.close(), verified.context.close()]);
   }
