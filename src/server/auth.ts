@@ -140,9 +140,12 @@ export function authProviderFromEnv(env: Record<string, string | undefined> = pr
     throw new Error('CLERK_SECRET_KEY is not set. Outside local development, sign-in needs Clerk; see docs/runbooks/local-setup.md.');
   }
   const parties = env.CLERK_AUTHORIZED_PARTIES?.split(',').map((s) => s.trim()).filter(Boolean) ?? [];
-  // ORGANIZER_MFA=off lets a Clerk development instance be tried before two-step verification is set up. Never in production.
+  // ORGANIZER_MFA=off lets a Clerk development instance (an `sk_test_` key) be tried before two-step verification is set
+  // up. Refused with a live key or in production, whatever else the environment says.
   const mfaOff = env.ORGANIZER_MFA === 'off';
-  if (mfaOff && env.NODE_ENV === 'production') throw new Error('ORGANIZER_MFA=off is refused in production: organizer roles need two-step verification.');
+  if (mfaOff && (env.NODE_ENV === 'production' || !secretKey.startsWith('sk_test_'))) {
+    throw new Error('ORGANIZER_MFA=off is only for a Clerk development instance (sk_test_ key) outside production: organizer roles need two-step verification.');
+  }
   if (mfaOff) console.warn('ORGANIZER_MFA=off: organizer roles work without two-step verification. Development only.');
   return clerkAuth({ secretKey, authorizedParties: parties.length ? parties : undefined, organizerMfa: !mfaOff });
 }

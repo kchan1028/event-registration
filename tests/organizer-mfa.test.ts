@@ -30,6 +30,9 @@ describe('organizer two-step verification', () => {
     verifyToken.mockResolvedValue({ sub: 'user_1', fva: [3, -1] });
     expect((await authProviderFromEnv({ ...env, ORGANIZER_MFA: 'off' }).verify(req))?.secondFactor).toBe(true);
     expect(() => authProviderFromEnv({ ...env, ORGANIZER_MFA: 'off', NODE_ENV: 'production' })).toThrow(/ORGANIZER_MFA=off/);
+    // A live key refuses it even when NODE_ENV is unset.
+    expect(() => authProviderFromEnv({ CLERK_SECRET_KEY: 'sk_live_fictional', ORGANIZER_MFA: 'off' })).toThrow(/ORGANIZER_MFA=off/);
+    expect(authProviderFromEnv({ CLERK_SECRET_KEY: 'sk_live_fictional' })).toBeTruthy();
   });
 
   it('refuses organizer roles without it, keeps non-members at 404, and leaves riders on email sign-in', async () => {
