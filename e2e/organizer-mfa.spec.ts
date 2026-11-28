@@ -122,10 +122,14 @@ test('an organizer without two-step verification sees how to turn it on; a rider
     expect(await organizer.page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 
     // Hash changes keep the notice mounted, so this checks another signed-in page without a second account fetch.
+    // Their own registrations still load without a second factor. Other specs may have left orders for this shared
+    // account, so the check is that the list loads without an error, not that it is empty.
+    const ownList = organizer.page.waitForResponse((r) => new URL(r.url()).pathname === '/api/rider/registrations');
     await organizer.page.goto('/#/my-registrations');
+    expect((await ownList).status()).toBe(200);
     await expect(organizer.page.getByRole('heading', { name: 'My registrations', level: 1 })).toBeVisible();
     await expect(notice).toBeVisible();
-    await expect(organizer.page.getByText('No registrations yet.')).toBeVisible();
+    await expect(organizer.page.getByRole('alert')).toHaveCount(0);
     expect(await organizer.page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 
     // Public pages do not mount the notice, even for this organizer.
