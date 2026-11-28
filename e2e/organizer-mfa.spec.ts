@@ -160,7 +160,8 @@ test('an organizer without two-step verification sees how to turn it on; a rider
 });
 
 test('an account given an organizer role during the session sees the notice on the next page', async ({ browser, baseURL }) => {
-  const email = 'mfa.newcomer@example.test';
+  // A fresh address each run, so a repeat run on the same database starts with no role.
+  const email = `mfa.newcomer.${Date.now()}@example.test`;
   const context = await browser.newContext({ baseURL });
   await context.addInitScript((e) => sessionStorage.setItem('cyclereg.test-session', e), email);
   const page = await context.newPage();
