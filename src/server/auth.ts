@@ -22,6 +22,8 @@ export interface SignedIn {
   providerUserId: string;
   /** The verified email, when the provider includes it; otherwise looked up once with `email()`. */
   email?: string;
+  /** This session verified a second factor (Clerk's `fva` claim). Organizer roles need it; riders and guardians do not. */
+  secondFactor: boolean;
 }
 
 export interface AuthProvider {
@@ -34,7 +36,16 @@ export interface AuthProvider {
 export interface Account {
   id: string;
   email: string;
+  /**
+   * Set for the signed-in caller only: whether this session verified a second factor. Absent on an account read from the
+   * database for a role re-check with no session (a background job checking that the organizer who enabled it still
+   * holds the role); that organizer needed the second factor when they enabled it.
+   */
+  secondFactor?: boolean;
 }
+
+/** Shown when an organizer role is used from a session without a verified second factor. */
+export const SECOND_FACTOR_REQUIRED = 'Organizer roles need two-step verification. Turn it on in your account settings, sign in again, then retry.';
 
 function bearer(req: FastifyRequest): string | null {
   const header = req.headers.authorization;
@@ -48,7 +59,7 @@ function bearer(req: FastifyRequest): string | null {
  * `pending` (sign-up tasks unfinished) counts as signed out. Clerk applies sign-in attempt
  * rate limits and lockout itself.
  */
-function clerkAuth(opts: { secretKey: string; authorizedParties?: string[] }): AuthProvider {
+function clerkAuth(opts: { secretKey: string; authorizedParties?: string[]; organizerMfa: boolean }): AuthProvider {
   const client = createClerkClient({ secretKey: opts.secretKey });
   return {
     async verify(req) {
@@ -57,7 +68,10 @@ function clerkAuth(opts: { secretKey: string; authorizedParties?: string[] }): A
       try {
         const claims = await verifyToken(token, { secretKey: opts.secretKey, authorizedParties: opts.authorizedParties });
         if (!claims.sub || (claims as { sts?: string }).sts === 'pending') return null;
-        return { providerUserId: claims.sub };
+        // `fva`: minutes since the first and second factor were verified in this session; -1 means no second factor.
+        const fva = (claims as { fva?: unknown }).fva;
+        const verified = Array.isArray(fva) && typeof fva[1] === 'number' && fva[1] >= 0;
+        return { providerUserId: claims.sub, secondFactor: !opts.organizerMfa || verified };
       } catch {
         return null;
       }
@@ -71,18 +85,18 @@ function clerkAuth(opts: { secretKey: string; authorizedParties?: string[] }): A
   };
 }
 
-const TEST_TOKEN = /^test:([a-z0-9._+-]+@[a-z0-9.-]+\.test)$/;
+const TEST_TOKEN = /^test(-no-mfa)?:([a-z0-9._+-]+@[a-z0-9.-]+\.test)$/;
 
 /**
  * Local development and browser tests only: `Authorization: Bearer test:<name>@<domain>.test`
- * signs in as that fictional address. Only `.test` addresses are accepted, and `authProviderFromEnv`
- * refuses to start it in production or on a network address.
+ * signs in as that fictional address with a verified second factor; `test-no-mfa:<address>` signs in without one.
+ * Only `.test` addresses are accepted, and `authProviderFromEnv` refuses to start it in production or on a network address.
  */
 export function testAuth(): AuthProvider {
   return {
     async verify(req) {
       const match = TEST_TOKEN.exec(bearer(req)?.toLowerCase() ?? '');
-      return match ? { providerUserId: `test|${match[1]}`, email: match[1] } : null;
+      return match ? { providerUserId: `test|${match[2]}`, email: match[2], secondFactor: !match[1] } : null;
     },
     async email(providerUserId) {
       return providerUserId.replace(/^test\|/, '');
@@ -96,7 +110,7 @@ export function testAuth(): AuthProvider {
  * Never used by the server.
  */
 export function scriptAuth(): AuthProvider {
-  const signedIn = { providerUserId: 'cli|seed-script', email: 'seed-script@cyclereg.invalid' };
+  const signedIn = { providerUserId: 'cli|seed-script', email: 'seed-script@cyclereg.invalid', secondFactor: true };
   return { verify: async () => signedIn, email: async () => signedIn.email };
 }
 
@@ -126,7 +140,14 @@ export function authProviderFromEnv(env: Record<string, string | undefined> = pr
     throw new Error('CLERK_SECRET_KEY is not set. Outside local development, sign-in needs Clerk; see docs/runbooks/local-setup.md.');
   }
   const parties = env.CLERK_AUTHORIZED_PARTIES?.split(',').map((s) => s.trim()).filter(Boolean) ?? [];
-  return clerkAuth({ secretKey, authorizedParties: parties.length ? parties : undefined });
+  // ORGANIZER_MFA=off lets a Clerk development instance (an `sk_test_` key) be tried before two-step verification is set
+  // up. Refused with a live key or in production, whatever else the environment says.
+  const mfaOff = env.ORGANIZER_MFA === 'off';
+  if (mfaOff && (env.NODE_ENV === 'production' || !secretKey.startsWith('sk_test_'))) {
+    throw new Error('ORGANIZER_MFA=off is only for a Clerk development instance (sk_test_ key) outside production: organizer roles need two-step verification.');
+  }
+  if (mfaOff) console.warn('ORGANIZER_MFA=off: organizer roles work without two-step verification. Development only.');
+  return clerkAuth({ secretKey, authorizedParties: parties.length ? parties : undefined, organizerMfa: !mfaOff });
 }
 
 /** How many of the most recent role changes the team panel shows. */
@@ -152,6 +173,11 @@ export function createAccess(db: Db, provider: AuthProvider, clock: () => Date, 
 
   /** Finds or creates the caller's account, then turns any open invitations for their email into roles and drops expired ones. */
   async function accountFor(signedIn: SignedIn): Promise<Account> {
+    const found = await findOrCreateAccount(signedIn);
+    return { ...found, secondFactor: signedIn.secondFactor };
+  }
+
+  async function findOrCreateAccount(signedIn: SignedIn): Promise<Account> {
     const existing = await db.get<Account>(`SELECT id, email FROM accounts WHERE provider_user_id = $1`, [signedIn.providerUserId]);
     if (existing) return existing;
     const email = (signedIn.email ?? (await provider.email(signedIn.providerUserId))).trim().toLowerCase();
@@ -224,8 +250,18 @@ export function createAccess(db: Db, provider: AuthProvider, clock: () => Date, 
   async function requireOrg(account: Account, organizationId: string, permission: Permission, notFound = 'Organization not found.'): Promise<Role[]> {
     const roles = await rolesIn(account.id, organizationId);
     if (roles.length === 0) throw new HttpError(404, notFound);
+    requireSecondFactor(account);
     if (!can(roles, permission)) throw new HttpError(403, 'Your role in this organization does not allow this.');
     return roles;
+  }
+
+  /**
+   * Every use of an organizer role needs a session with a verified second factor (product.md "Sign-in and account
+   * security"). Checked after membership, so someone with no role still gets 404 and learns nothing. Only a session
+   * says `false`; a stored account re-checked by a background job has no session to check.
+   */
+  function requireSecondFactor(account: Account) {
+    if (account.secondFactor === false) throw new HttpError(403, SECOND_FACTOR_REQUIRED);
   }
 
   async function orgOfEvent(eventId: string): Promise<string> {
@@ -276,6 +312,7 @@ export function createAccess(db: Db, provider: AuthProvider, clock: () => Date, 
     const roles = await rolesIn(account.id, row.organization_id);
     // A member who may not view orders learns nothing about whether this one exists.
     if (roles.length === 0 || (!allow.permission && !can(roles, 'orders.view'))) throw new HttpError(404, notFound);
+    requireSecondFactor(account);
     if (!allow.permission) throw new HttpError(403, 'Only the rider or a current authorized guardian can do this.');
     if (!can(roles, allow.permission)) throw new HttpError(403, 'Your role in this organization does not allow this.');
     return 'organizer';

@@ -3,6 +3,7 @@
 # or add it under test_map in AGENTS.md.
 src/server/app.ts=e2e/decline-notice-delivery.spec.ts
 src/server/app.ts=e2e/registration-filters.spec.ts
+src/server/auth.ts=e2e/organizer-mfa.spec.ts
 src/server/db.ts=e2e/public-event-lock.spec.ts
 src/server/db.ts=e2e/withdrawal-decline-notice.spec.ts
 src/server/email.ts=e2e/decline-notice-delivery.spec.ts
