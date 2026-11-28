@@ -11,7 +11,7 @@ export function fakeAuth(opts: { defaultEmail?: string } = {}): AuthProvider {
   const inner = testAuth();
   return {
     async verify(req) {
-      if (!req.headers.authorization && opts.defaultEmail) return { providerUserId: `test|${opts.defaultEmail}`, email: opts.defaultEmail };
+      if (!req.headers.authorization && opts.defaultEmail) return { providerUserId: `test|${opts.defaultEmail}`, email: opts.defaultEmail, secondFactor: true };
       return inner.verify(req);
     },
     email: inner.email,
@@ -22,4 +22,9 @@ export const DEFAULT_TEST_ORGANIZER = 'organizer@example.test';
 
 export function as(email: string) {
   return { authorization: `Bearer test:${email}` };
+}
+
+/** Signs in without a verified second factor, as a rider or an organizer who has not turned on two-step verification. */
+export function asWithoutMfa(email: string) {
+  return { authorization: `Bearer test-no-mfa:${email}` };
 }

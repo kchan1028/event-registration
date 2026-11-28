@@ -102,7 +102,7 @@ describe('sign-in is required', () => {
 
   it('refuses a second sign-in identity that claims an email already in use', async () => {
     let providerUserId = 'user_one';
-    const auth: AuthProvider = { verify: async () => ({ providerUserId, email: 'shared@example.test' }), email: async () => 'shared@example.test' };
+    const auth: AuthProvider = { verify: async () => ({ providerUserId, email: 'shared@example.test', secondFactor: true }), email: async () => 'shared@example.test' };
     const { app } = await testApp({ auth });
     expect((await app.inject({ method: 'GET', url: '/api/me' })).statusCode).toBe(200);
     providerUserId = 'user_two';
@@ -1943,7 +1943,7 @@ describe('choosing the sign-in provider', () => {
 
   it('uses Clerk when its secret key is set, and the local test provider otherwise on this computer', async () => {
     expect(await authProviderFromEnv({ CLERK_SECRET_KEY: 'sk_test_fictional' }).verify(testToken)).toBeNull();
-    expect(await authProviderFromEnv({}).verify(testToken)).toEqual({ providerUserId: 'test|dev@example.test', email: 'dev@example.test' });
+    expect(await authProviderFromEnv({}).verify(testToken)).toEqual({ providerUserId: 'test|dev@example.test', email: 'dev@example.test', secondFactor: true });
     expect(await authProviderFromEnv({ AUTH_MODE: 'test', CLERK_SECRET_KEY: 'sk_test_fictional' }).verify(testToken)).not.toBeNull();
   });
 
