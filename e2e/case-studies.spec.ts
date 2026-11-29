@@ -1,24 +1,30 @@
-import { expect, test } from './fixtures';
+import { expect, test, type Page } from './fixtures';
 import { parseCsv } from '../src/shared/csv';
 import type { CheckInList, CheckInRider } from '../src/shared/checkin';
 import type { StartLists } from '../src/server/startlists';
 import type { OrderView } from '../src/server/orders';
+import type { EventConfig } from '../src/shared/schema';
+import { publishReviewed } from './support/publish';
 
-test('generated omnium supports a complete rider purchase and organizer recovery journey', async ({ page }) => {
-  const seeded = await page.request.post('/api/demo/case-studies/omnium');
-  expect([200, 201]).toContain(seeded.status());
-  const eventId = 'evt_demo_case_omnium';
+interface WeekendCase {
+  eventId: string;
+  roadCode: string;
+  criteriumCode: string;
+  total: string;
+  prepareCloseOut?: (order: OrderView) => Promise<void>;
+}
 
+async function closeOutWeekend(page: Page, { eventId, roadCode, criteriumCode, total, prepareCloseOut }: WeekendCase) {
   await page.goto(`/#/register/${eventId}`);
   await page.getByLabel('Racing age').fill('40');
   await page.getByLabel('License category').selectOption('3');
   await page.getByLabel(/I want the/).check();
-  await page.getByRole('checkbox', { name: /DRW-RR-M35/ }).click();
+  await page.getByRole('checkbox', { name: new RegExp(roadCode) }).click();
   await expect(page.locator('.error-summary')).toHaveCount(0);
   await page.getByRole('button', { name: 'Continue to racer details' }).click();
   await expect(page.locator('.error-summary')).toContainText('needs an entry in every included race');
-  await page.getByRole('checkbox', { name: /DRW-CR-M35/ }).click();
-  await expect(page.locator('.tray .quote__total')).toContainText('$80.25');
+  await page.getByRole('checkbox', { name: new RegExp(criteriumCode) }).click();
+  await expect(page.locator('.tray .quote__total')).toHaveText(`Total${total}`);
   await page.getByRole('button', { name: 'Continue to racer details' }).click();
 
   await page.getByLabel('First name (required)').fill('Ávery');
@@ -27,7 +33,10 @@ test('generated omnium supports a complete rider purchase and organizer recovery
   await page.getByLabel('Contact name').fill('Jordan Example');
   await page.getByLabel('Contact phone').fill('202-555-0188');
   await page.getByRole('button', { name: 'Continue to the waiver' }).click();
-  await page.getByLabel('I have read the whole waiver').check();
+  const waiverRead = page.getByLabel('I have read the whole waiver');
+  await waiverRead.focus();
+  if (!(await waiverRead.isChecked())) await waiverRead.press('Space');
+  await expect(waiverRead).toBeChecked();
   await page.getByLabel(/Type your full name to sign/).fill('Ávery Example-Longname');
   await page.getByLabel(/agree to this waiver/).check();
   await page.getByRole('button', { name: 'Sign and review the order' }).click();
@@ -40,16 +49,18 @@ test('generated omnium supports a complete rider purchase and organizer recovery
   await page.goto(`/#/events/${eventId}/registrations`);
   await expect(page.getByRole('link', { name: 'Download entries (CSV)' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Download ledger (CSV)' })).toBeVisible();
-  const order = page.locator('.order', { hasText: 'Ávery Example-Longname' });
+  const order = page.getByRole('list', { name: 'Registrations', exact: true })
+    .getByRole('listitem').filter({ hasText: 'Ávery Example-Longname' });
   await order.getByRole('button', { name: 'Review license' }).first().click();
   await order.getByRole('button', { name: 'Mark reviewed' }).click();
   await page.getByRole('button', { name: /^All/ }).click();
-  await expect(page.locator('.order', { hasText: 'Ávery Example-Longname' })).toContainText('License reviewed');
+  await expect(order).toContainText('License reviewed');
 
   await test.step('close out the fictional weekend', async () => {
     const orders: OrderView[] = await (await page.request.get(`/api/events/${eventId}/orders`)).json();
     const weekend = orders.find((o) => o.rider.firstName === 'Ávery')!;
     expect(weekend.entries).toHaveLength(2);
+    await prepareCloseOut?.(weekend);
     for (const entry of weekend.entries.filter((e) => !e.licenseReviewed)) {
       expect((await page.request.post(`/api/order-entries/${entry.id}/license-review`, { data: { note: 'Fictional second-day license review for local rehearsal' } })).status()).toBe(200);
     }
@@ -159,7 +170,94 @@ test('generated omnium supports a complete rider purchase and organizer recovery
       expect(await frozen.text()).toBe(copy.contents);
     }
   });
+}
+
+test('generated omnium supports a complete rider purchase and organizer recovery journey', async ({ page }) => {
+  const seeded = await page.request.post('/api/demo/case-studies/omnium');
+  expect([200, 201]).toContain(seeded.status());
+  await closeOutWeekend(page, {
+    eventId: 'evt_demo_case_omnium', roadCode: 'DRW-RR-M35', criteriumCode: 'DRW-CR-M35', total: '$80.25',
+  });
 });
+
+test('Berkeley $130 package closes out across both race days', async ({ page }) => {
+  const seeded = await page.request.post('/api/demo/berkeley-events');
+  expect(seeded.status()).toBe(201);
+  const { eventIds: [eventId] } = await seeded.json();
+  const eventUrl = `/api/events/${eventId}`;
+  const { config, revision }: { config: EventConfig; revision: number } = await (await page.request.get(eventUrl)).json();
+  const category = (code: string) => config.categories.find((row) => row.timingCode === code)!;
+  const road = category('RR-M35-34');
+  const criterium = category('CR-M35-34');
+  const alternate = category('CR-M50-34');
+  expect(alternate.startGroupId).toBe(criterium.startGroupId);
+  config.startGroups.find((group) => group.id === criterium.startGroupId)!.fieldLimit = 2;
+  const save = await page.request.put(`${eventUrl}/config`, { data: { config, revision } });
+  expect(save.status(), await save.text()).toBe(200);
+  expect((await publishReviewed(page.request, eventUrl, { acknowledgeWarnings: true })).status()).toBe(200);
+
+  await closeOutWeekend(page, {
+    eventId, roadCode: road.timingCode, criteriumCode: criterium.timingCode, total: '$130',
+    prepareCloseOut: async (weekend) => {
+      await test.step('admit separate day entries, enforce the shared start limit, and move the road entry', async () => {
+        async function reserve(firstName: string, categoryIds: string[], bundleIntent?: string) {
+          const email = `${firstName.toLowerCase()}@example.test`;
+          const headers = { Authorization: `Bearer test:${email}` };
+          const result = await page.request.post(`/api/rider/events/${eventId}/orders`, {
+            headers,
+            data: {
+              categoryIds, bundleIntent, clientRequestId: crypto.randomUUID(),
+              rider: {
+                firstName, lastName: 'Example', email, team: '', racingAge: 52,
+                licenseCategory: '3', licenseType: 'annual', competitionClass: 'men',
+                collegiateDivision: null, guardian: null, emergencyContact: { name: 'Pat Example', phone: '202-555-0188' },
+              },
+              waiver: { version: config.registration.waiverVersion, read: true, agreed: true, signatureName: `${firstName} Example`, signerRole: 'rider' },
+            },
+          });
+          return { result, headers };
+        }
+
+        for (const [firstName, categoryId, totalCents] of [['Saturday', road.id, 8000], ['Sunday', alternate.id, 6000]] as const) {
+          const { result, headers } = await reserve(firstName, [categoryId]);
+          expect(result.status(), await result.text()).toBe(201);
+          const { id } = await result.json();
+          const paid = await page.request.post(`/api/orders/${id}/payment`, {
+            headers, data: { attemptId: crypto.randomUUID(), outcome: 'success' },
+          });
+          expect(paid.ok(), await paid.text()).toBe(true);
+          expect(await paid.json()).toMatchObject({ status: 'confirmed', totalCents, entries: [expect.objectContaining({ categoryId })] });
+        }
+
+        const { result, headers } = await reserve('Overflow', [road.id, criterium.id], config.registration.bundles[0].id);
+        expect(result.status(), await result.text()).toBe(409);
+        expect(await result.text()).toContain('Nothing was held');
+        expect(await (await page.request.get('/api/rider/registrations', { headers })).json()).toEqual([]);
+
+        const entry = weekend.entries.find((row) => row.categoryId === road.id)!;
+        const target = category('RR-M35-123');
+        const transfer = await page.request.post(`/api/order-entries/${entry.id}/transfer`, {
+          data: { toCategoryId: target.id, reason: 'Fictional rider requested the earlier field' },
+        });
+        expect(transfer.ok(), await transfer.text()).toBe(true);
+        const moved = (await (await page.request.get(`${eventUrl}/orders`)).json() as OrderView[]).find((order) => order.id === weekend.id);
+        expect(moved).toMatchObject({
+          totalCents: 13000,
+          entries: expect.arrayContaining([expect.objectContaining({ id: entry.id, categoryId: target.id, amountPaidCents: entry.amountPaidCents })]),
+        });
+      });
+    },
+  });
+
+  const finance = await page.request.get(`${eventUrl}/exports/finance-summary.csv`);
+  expect(finance.ok()).toBe(true);
+  const [, ...rows] = parseCsv(await finance.text());
+  const dayEntries = rows.filter((row) => row[2] === 'day' && row[5] === 'entries');
+  expect(dayEntries.map((row) => [row[3], row[6]])).toEqual(config.days.map((day, index) => [day.id, index === 0 ? '2' : '1']));
+  const money = Object.fromEntries(rows.filter((row) => row[7] === 'usd_cents').map((row) => [row[5], row[6]]));
+  expect(money).toMatchObject({ discount: '1000', received: '27000', refunded: '1000', net: '26000' });
+});
+
 test('generated empty and large cases remain usable organizer states', async ({ page }) => {
   expect([200, 201]).toContain((await page.request.post('/api/demo/case-studies/empty-event')).status());
   expect([200, 201]).toContain((await page.request.post('/api/demo/case-studies/large-event')).status());
