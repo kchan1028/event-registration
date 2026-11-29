@@ -5,6 +5,7 @@ import { refundPolicyLines, REFUND_TEMPLATES, type RefundTemplate } from '../sha
 import type { EventConfig, RefundRules } from '../shared/schema';
 import { ApiError } from './api';
 import type { Draft } from './Builder';
+import { CopiedFromChecklist, CopyAsNextEdition } from './CopyEdition';
 import { TIME_ZONES } from './format';
 import { dayHue, Field, Icon, IntInput, MoneyInput } from './ui';
 
@@ -28,6 +29,7 @@ export function EventSettings({ draft }: { draft: Draft }) {
   return (
     <div className="settings">
       <h2 className="page-title">Event setup</h2>
+      <CopiedFromChecklist config={config} />
 
       <section className="settings__section">
         <h3>Event details</h3>
@@ -328,6 +330,8 @@ export function EventSettings({ draft }: { draft: Draft }) {
           </p>
         )}
       </section>
+
+      <CopyAsNextEdition draft={draft} />
     </div>
   );
 }
