@@ -8,7 +8,8 @@ import { publishReviewed } from './support/publish';
 
 /* Organizer exports: entries and a ledger (simulated or Stripe test-mode payments, refunds), from the database. */
 
-const RIDER = { firstName: 'Pat', lastName: 'Demo', email: 'pat.demo@example.test', phone: '555-555-0142', team: '=HYPERLINK("x")', racingAge: 40, licenseCategory: '3', licenseType: 'annual', licenseNumber: 'DEMO-900', competitionClass: 'men', collegiateDivision: null, guardian: null, emergencyContact: { name: 'Robin Contact', phone: '555-555-0199' } };
+// The license number must not look like an order number (DEMO- plus random hex), or the check below can fail by chance.
+const RIDER = { firstName: 'Pat', lastName: 'Demo', email: 'pat.demo@example.test', phone: '555-555-0142', team: '=HYPERLINK("x")', racingAge: 40, licenseCategory: '3', licenseType: 'annual', licenseNumber: 'LIC-PAT-0900', competitionClass: 'men', collegiateDivision: null, guardian: null, emergencyContact: { name: 'Robin Contact', phone: '555-555-0199' } };
 
 async function setup() {
   const { app } = await testApp({ now: () => new Date('2027-03-01T18:00:00Z'), holdMinutes: 10 });
@@ -47,7 +48,7 @@ describe('organizer exports', () => {
     const col = (name: string) => header.indexOf(name);
     expect(data.map((r) => r[col('order_status')]).sort()).toEqual(['confirmed', 'confirmed', 'held']);
     expect(data.every((r) => r[col('team')].startsWith("'="))).toBe(true);
-    expect(body).not.toMatch(/@example\.test|555-555|Robin Contact|DEMO-900/);
+    expect(body).not.toMatch(/@example\.test|555-555|Robin Contact|LIC-PAT-0900/);
   });
 
   it('ledger rows add up to each order total and include logged transfers and withdrawals', async () => {

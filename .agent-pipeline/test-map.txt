@@ -2,6 +2,7 @@
 # To add a pair: put "// @covers <source glob>" at the top of the spec,
 # or add it under test_map in AGENTS.md.
 src/server/app.ts=e2e/decline-notice-delivery.spec.ts
+src/server/app.ts=e2e/entries-export-privacy.spec.ts
 src/server/app.ts=e2e/organizer-mfa.spec.ts
 src/server/app.ts=e2e/registration-filters.spec.ts
 src/server/auth.ts=e2e/organizer-mfa.spec.ts
@@ -13,6 +14,8 @@ src/server/identity.ts=e2e/organizer-participant-history.spec.ts
 src/server/orders.ts=e2e/public-event-lock.spec.ts
 src/server/savedViews.ts=e2e/registration-filters.spec.ts
 src/server/withdrawalRequests.ts=e2e/withdrawal-decline-notice.spec.ts
+src/shared/csv.ts=e2e/entries-export-privacy.spec.ts
+src/shared/exports.ts=e2e/entries-export-privacy.spec.ts
 src/shared/exports.ts=e2e/registration-filters.spec.ts
 src/shared/registrationFilters.ts=e2e/registration-filters.spec.ts
 src/web/App.tsx=e2e/organizer-mfa.spec.ts
