@@ -23,8 +23,9 @@ const DAY = 24 * 60 * 60;
 
 /**
  * Start times for the entries in one time-trial race. One rider goes at a time across the whole race: start groups run
- * in start-time order, and a group whose first start comes before the previous group's last rider has gone follows on
- * one interval after that rider. Groups without a start time or interval are left out.
+ * in start-time order. A group's configured start holds when it is later than the previous rider's start; otherwise its
+ * riders follow on one interval (the previous group's) after that rider. Groups without a start time or interval are
+ * left out.
  */
 export function timeTrialStartTimes(config: EventConfig, raceId: string, entries: readonly TimeTrialEntry[]): TimeTrialSchedule {
   const schedule: TimeTrialSchedule = { times: new Map(), pastMidnight: [] };
@@ -35,6 +36,7 @@ export function timeTrialStartTimes(config: EventConfig, raceId: string, entries
     .filter((g) => g.raceId === raceId && g.startTime && g.intervalSeconds)
     .sort((a, b) => a.startTime!.localeCompare(b.startTime!) || (a.id < b.id ? -1 : 1));
   let lastStart: number | null = null;
+  let lastInterval = 0;
   for (const group of groups) {
     const interval = group.intervalSeconds!;
     const riders = entries
@@ -45,11 +47,13 @@ export function timeTrialStartTimes(config: EventConfig, raceId: string, entries
         (a.entryId < b.entryId ? -1 : a.entryId > b.entryId ? 1 : 0),
       );
     const [h, m] = group.startTime!.split(':').map(Number);
-    let next = Math.max((h * 60 + m) * 60, lastStart === null ? 0 : lastStart + interval);
+    const configured = (h * 60 + m) * 60;
+    let next: number = lastStart === null || configured > lastStart ? configured : lastStart + lastInterval;
     for (const e of riders) {
       if (next >= DAY) schedule.pastMidnight.push(e.entryId);
       else schedule.times.set(e.entryId, clock(next));
       lastStart = next;
+      lastInterval = interval;
       next += interval;
     }
   }

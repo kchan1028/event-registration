@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { configFromTemplate, newCategory, newId } from '../src/shared/factory';
+import { configFromTemplate, newCategory } from '../src/shared/factory';
 import type { Category, EventConfig, StartGroup } from '../src/shared/schema';
 import { timeTrialStartTimes } from '../src/shared/timeTrial';
 import { validateConfig } from '../src/shared/validation';
@@ -11,8 +11,9 @@ function ttEvent() {
   const config: EventConfig = configFromTemplate({ name: 'Friday TT', template: 'road_race', startDate: '2027-04-16', timeZone: 'America/Los_Angeles', venue: '' });
   const race = config.races[0];
   race.discipline = 'time_trial';
-  const juniors: StartGroup = { id: newId('sg'), raceId: race.id, name: 'Juniors', startTime: '09:00', stagingTime: null, fieldLimit: null, intervalSeconds: 30 };
-  const seniors: StartGroup = { id: newId('sg'), raceId: race.id, name: 'Seniors', startTime: '10:00', stagingTime: null, fieldLimit: null, intervalSeconds: 60 };
+  // Fixed ids, so the order of two groups set to the same time is known (ties go by id).
+  const juniors: StartGroup = { id: 'sg-a-juniors', raceId: race.id, name: 'Juniors', startTime: '09:00', stagingTime: null, fieldLimit: null, intervalSeconds: 30 };
+  const seniors: StartGroup = { id: 'sg-b-seniors', raceId: race.id, name: 'Seniors', startTime: '10:00', stagingTime: null, fieldLimit: null, intervalSeconds: 60 };
   config.startGroups.push(juniors, seniors);
   const cat = (name: string, sortOrder: number, startGroupId: string) => {
     const c: Category = { ...newCategory(config, race.id), name, sortOrder, startGroupId, timingCode: name.toUpperCase(), length: { kind: 'distance', distance: 10, unit: 'mi', laps: null, partialFinalLap: false } };
@@ -50,7 +51,7 @@ describe('time-trial start times', () => {
     ]).times;
     expect([order.get('earlier'), order.get('later')]).toEqual(['09:00:00', '09:00:30']);
 
-    // Both groups set to 09:00: the seniors follow on after the juniors' last rider, never at the same second.
+    // Both groups set to 09:00: the seniors follow on one juniors' interval after the juniors' last rider.
     seniors.startTime = '09:00';
     const both = timeTrialStartTimes(config, race.id, [
       { entryId: 'j-a', categoryId: j1.id, registeredAt: '2027-03-01T10:00:00Z' },
@@ -58,7 +59,13 @@ describe('time-trial start times', () => {
       { entryId: 's-a', categoryId: elite.id, registeredAt: '2027-03-01T10:00:00Z' },
     ]).times;
     expect(new Set(both.values()).size).toBe(3);
-    expect(both.get('s-a')).toBe('09:01:30');
+    expect(both.get('s-a')).toBe('09:01:00');
+    // A later configured start holds when the previous group has finished: no needless delay.
+    seniors.startTime = '09:02';
+    expect(timeTrialStartTimes(config, race.id, [
+      { entryId: 'j-a', categoryId: j1.id, registeredAt: '2027-03-01T10:00:00Z' },
+      { entryId: 's-a', categoryId: elite.id, registeredAt: '2027-03-01T10:00:00Z' },
+    ]).times.get('s-a')).toBe('09:02:00');
 
     // A group starting at 23:59 with a 60-second interval: the second rider would go after midnight and gets no time.
     juniors.startTime = '23:59';
