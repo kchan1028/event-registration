@@ -806,13 +806,13 @@ Before storing real rider data, approve retention periods and deletion procedure
 
 #### Minor-data approval
 
-Open, first raised November 17, 2026, with the current API field review recorded November 25, 2026. The project owner owns acceptance. The privacy and support operators who will carry it out still need to be named. Track acceptance under [#170](https://github.com/kchan1028/event-registration/issues/170).
+Open, first raised November 17, 2026, with the current API field review recorded November 25, 2026. The project owner owns acceptance. The privacy and support operators who will carry it out still need to be named. See the prior acceptance record in [#170](https://github.com/kchan1028/event-registration/issues/170). The remaining work is outside the local scope and still applies before real minor data.
 
 - Approve the minimum evidence each authorized viewer needs. Use the [current API field review](SECURITY.md#current-order-evidence-by-viewer) to decide who needs signature name and role, accepting account ID, accepted time, declared racing age, and emergency contact. Consider keeping the full acceptance record for authorized evidence retrieval and narrowing routine list and read-only responses. Any projection change needs explicit approval and tests for the affected roles.
 - Decide retention and deletion for junior profiles, grant and invitation history, original waiver evidence, and support claim review data. Specify what stays available after account deletion, how retained evidence or foreign keys are handled, and how the decision applies to exports and restored backups. The existing 365-day decision applies to emergency-contact lookup records. Enforcement remains Planned.
 - Name the support approver and escalation owner. Define how support confirms authority, handles an opaque review reference, and resolves disputed access or deletion without giving event staff a family override. Verify authorization, evidence handling and rollback with fictional data after the procedures are approved.
 
-Fictional checks may continue under the current access model. Real minor data remains blocked until these decisions and the associated real identity and consent acceptance are recorded. Revisit at the Phase 2 exit review and before enabling real-data use.
+Fictional checks may continue under the current access model. Real minor data remains blocked until these decisions and the associated real identity and consent acceptance are recorded. Revisit before enabling real-data use if live work reopens.
 
 ### Display themes
 
@@ -944,7 +944,7 @@ Provisional assumption: every rider withdrawal needs organizer approval. No even
 
 What can proceed: withdrawal requests with approval, the decline email, and category-change requests that also go through approval.
 
-What stays blocked: a per-event setting for direct rider withdrawal, and any rider withdrawal that skips approval.
+Direct rider withdrawal without organizer approval is outside the current local scope. The existing request and approval path stays in use.
 
 Revisit when the project owner says whether direct withdrawal is allowed and what the default is.
 
@@ -958,7 +958,7 @@ Provisional assumption: no rider-to-person transfer. Organizer category transfer
 
 What can proceed: withdrawal requests and category-change requests for the same rider.
 
-What stays blocked: any rider-initiated transfer to another person.
+Rider-initiated transfers to another person are outside the current local scope. Organizer category transfers for the same rider stay available.
 
 Revisit when the project owner sets the transfer policy: who may offer it, money, recipient account and consent, and bib handling.
 
@@ -986,7 +986,7 @@ Provisional assumption: no bulk resend and no resend of a delivered confirmation
 
 What can proceed: saved views, sorting, download columns and other filters in the participant workspace.
 
-What stays blocked: a bulk confirmation resend and any resend of a delivered confirmation.
+Bulk confirmation resend and resend of a delivered confirmation are closed for the local scope. Both would require the policy decisions above if reopened.
 
 Revisit when the project owner sets which records qualify, the stopped-address rule, the limit, and the address used.
 
@@ -1058,7 +1058,7 @@ Decided November 19, 2026 by the project owner ([#151](https://github.com/kchan1
 
 ### Uncertain reservation support decision
 
-Open, raised November 16, 2026; owner: project owner (technical and registration support input unassigned). The status-check and release path is decided below. An unresolved outcome may already hold capacity, so abandoning the request and starting again can create another hold. Checkout keeps the original request and disables edits while offering retry and organizer-contact guidance; it does not abandon it automatically. A developer-independent recovery procedure still needs named contacts and an [automated rehearsal](docs/testing/test-plan.md#5-manual-checks) with fictional staff accounts (rehearsal method decided by the project owner, November 26, 2026); operational acceptance by the named contacts stays separate. Revisit before the controlled pilot and its operational rehearsal. The owner approved displaying the original accepted category addenda during recovery on November 19, 2026 ([issue #131](https://github.com/kchan1028/event-registration/issues/131)). The local browser saves the displayed terms with the pending draft and keeps them read-only. Older drafts show an unavailable notice when their original text is missing. How a newly opened offer link should be explained or reapplied after recovery remains open. Its banner can describe an offer excluded from the pending request, and applying it after rejection currently requires reopening the link. Revisit that decision with the same owner before the controlled pilot and its operational rehearsal.
+Open, raised November 16, 2026; owner: project owner (technical and registration support input unassigned). The status-check and release path is decided below. An unresolved outcome may already hold capacity, so abandoning the request and starting again can create another hold. Checkout keeps the original request and disables edits while offering retry and organizer-contact guidance; it does not abandon it automatically. A developer-independent recovery procedure still needs named contacts and an [automated rehearsal](docs/testing/test-plan.md#5-manual-checks) with fictional staff accounts (rehearsal method decided by the project owner, November 26, 2026); operational acceptance by the named contacts stays separate. Revisit before the controlled pilot and its operational rehearsal. The owner approved displaying the original accepted category addenda during recovery on November 19, 2026 ([issue #131](https://github.com/kchan1028/event-registration/issues/131)). The local browser saves the displayed terms with the pending draft and keeps them read-only. Older drafts show an unavailable notice when their original text is missing. How a newly opened offer link should be explained or reapplied after recovery remains open. Its banner can describe an offer excluded from the pending request, and applying it after rejection currently requires reopening the link. The new-offer follow-up is closed for local scope. Revisit it if live work reopens.
 
 Resolved consent follow-up (raised November 19, 2026; resolved November 22, 2026; owner: project owner): changed addenda need renewed acceptance. The owner approved fixing [#340](https://github.com/kchan1028/event-registration/issues/340), which states that rule and that the server checks it under the event lock. A reservation request carries the title and text of each addendum as accepted, and the server refuses it when the published text differs. Replay of a committed order still returns that order. Implemented locally. The main waiver had the same gap when its text changed under an unchanged version. Publishing now refuses that ([#346](https://github.com/kchan1028/event-registration/issues/346), fixed November 22, 2026), so accepting real waivers depends on the other waiver and federation gates.
 
