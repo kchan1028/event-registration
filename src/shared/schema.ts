@@ -190,6 +190,8 @@ export const eventConfigSchema = z.object({
       version: z.number().int().min(1).nullable(),
       eventName: z.string().max(120),
       copiedAt: z.string().max(40),
+      /** Set when the copy was made from an organization template rather than straight from an event. */
+      template: z.object({ id, name: z.string().max(80), version: z.number().int().min(1) }).optional(),
       review: z.array(z.string().max(300)).max(20),
     }).optional(),
   }),

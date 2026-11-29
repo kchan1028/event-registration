@@ -964,6 +964,23 @@ export const MIGRATIONS: string[] = [
     created_at timestamptz NOT NULL
   );
   CREATE UNIQUE INDEX saved_registration_views_name ON saved_registration_views(event_id, account_id, lower(name));`,
+  // 65: an organization's saved event setups (templates). Each row is a frozen snapshot of a published version; saving
+  // the same name again adds the next version, so a template never changes events already made from it.
+  `CREATE TABLE organization_templates (
+    id text PRIMARY KEY,
+    organization_id text NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    name text NOT NULL CHECK (char_length(name) BETWEEN 1 AND 80),
+    version integer NOT NULL CHECK (version >= 1),
+    -- Provenance only, kept as text so the record survives if the source event is later removed.
+    source_event_id text NOT NULL,
+    source_version integer NOT NULL CHECK (source_version >= 1),
+    season integer NOT NULL,
+    rule_source text NOT NULL,
+    config_json jsonb NOT NULL,
+    created_by text NOT NULL REFERENCES accounts(id),
+    created_at timestamptz NOT NULL
+  );
+  CREATE UNIQUE INDEX organization_templates_version ON organization_templates(organization_id, lower(name), version);`,
 ];
 
 /** timestamptz values come back as ISO 8601 UTC strings instead of Date objects. */
