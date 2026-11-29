@@ -77,6 +77,7 @@ export function createStartLists(db: Db, repo: Repo, orders: Orders, clock: () =
           raceName: race.name,
           raceDate: day?.date ?? '',
           startGroup: sg?.name ?? '',
+          startGroupId: sg?.id ?? '',
           startTime: sg?.startTime ?? null,
           classificationCode: cat.classifications[0]?.code || cat.timingCode || '',
           categoryName: cat.name,
@@ -142,6 +143,8 @@ export function createStartLists(db: Db, repo: Repo, orders: Orders, clock: () =
           changesSinceLock: lockedSnap ? diffRows(lockedSnap.rows_json, rows) : null,
           raceId: race.id,
           raceName: race.name,
+          /** An individual time trial: before the lock, its riders can be moved within their start group. */
+          timeTrial: race.discipline === 'time_trial',
           date: config.days.find((d) => d.id === race.dayId)?.date ?? '',
           rows,
           snapshots: snapshotSummaries(snaps).reverse(),

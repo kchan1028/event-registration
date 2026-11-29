@@ -395,6 +395,7 @@ export interface MemberList {
 export interface StartListRace {
   raceId: string;
   raceName: string;
+  timeTrial: boolean;
   date: string;
   rows: StartListRow[];
   snapshots: { version: number; createdAt: string; publishedVersion: number; riders: number; changesFromPrevious: StartListDiff | null }[];
@@ -566,6 +567,8 @@ export const api = {
   startLists: (eventId: string) => request<StartListOverview>('GET', `/api/events/${eventId}/start-lists`),
   snapshotStartList: (eventId: string, raceId: string) => request<{ version: number; riders: number }>('POST', `/api/events/${eventId}/start-lists/${raceId}/snapshots`),
   changeImpact: (eventId: string) => request<{ revision: number; publishedVersion: number | null; impact: ChangeImpact | null; waiverChanged: boolean }>('GET', `/api/events/${eventId}/impact`),
+  setTimeTrialOrder: (eventId: string, raceId: string, startGroupId: string, entryIds: string[]) =>
+    request<StartListRow[]>('PUT', `/api/events/${eventId}/start-lists/${raceId}/time-trial-order`, { startGroupId, entryIds }),
   lockStartList: (eventId: string, raceId: string) => request<{ version: number; riders: number; lockedAt: string }>('POST', `/api/events/${eventId}/start-lists/${raceId}/lock`),
   startListCsvUrl: (eventId: string, raceId: string, snapshot?: number) => `/api/events/${eventId}/start-lists/${raceId}/csv${snapshot ? `?snapshot=${snapshot}` : ''}`,
 };
