@@ -30,6 +30,11 @@ export interface StartListRow {
   competitionClass: string;
   licenseStatus: 'reviewed' | 'needs_review';
   checkedIn: boolean;
+  /**
+   * The omnium (overall) code when an organizer accepted this order's nomination and this entry is one of the nominated
+   * races; empty otherwise. Snapshots saved before this column existed have none. No points or results are implied.
+   */
+  overallCode?: string;
 }
 
 export const CSV_COLUMNS: { key: keyof StartListRow; header: string }[] = [
@@ -49,6 +54,7 @@ export const CSV_COLUMNS: { key: keyof StartListRow; header: string }[] = [
   { key: 'competitionClass', header: 'competition_class' },
   { key: 'licenseStatus', header: 'license_status' },
   { key: 'checkedIn', header: 'checked_in' },
+  { key: 'overallCode', header: 'overall_code' },
   { key: 'entryId', header: 'entry_id' },
   { key: 'riderId', header: 'rider_id' },
 ];

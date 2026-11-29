@@ -46,6 +46,7 @@ Cancellation download labels are Implemented locally: filenames and HTTP headers
 | `competition_class` | Competition class the rider gave | `women`, `men`, `other`, or blank | `men` |
 | `license_status` | Whether an organizer reviewed the license | `reviewed` or `needs_review` | `needs_review` |
 | `checked_in` | Checked in for that race day | `Y` or `N` | `Y` |
+| `overall_code` | The omnium (overall) code when an organizer accepted the rider's package nomination and this entry is one of its nominated races; blank otherwise, and in snapshots saved before November 28, 2026. An identifier only: no points or results are worked out | Text | `BERKELEY-OMNIUM` |
 | `entry_id` | Stable ID for this entry | Text | `oe_2ca41be52185` |
 | `rider_id` | Rider grouping ID. For linked orders, the earliest order ID is used. A saved snapshot keeps the ID recorded when it was saved. The revision panel does not list a change to this field alone. | Text | `ord_343502c91430` |
 

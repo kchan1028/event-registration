@@ -37,12 +37,20 @@ export function createStartLists(db: Db, repo: Repo, orders: Orders, clock: () =
     const checkIns = await db.all<{ order_id: string; day_id: string }>(`SELECT order_id, day_id FROM check_ins WHERE event_id = $1`, [eventId]);
     const confirmed = (await orders.listOrders(eventId)).filter((o) => o.status === 'confirmed');
     const riderKey = await identity.keyOf(eventId); // linked orders are one rider: same rider ID, bib, and check-in
-    return { config, version, settings, bibs, checkIns, confirmed, riderKey };
+    // Orders whose omnium nomination an organizer accepted in their latest review.
+    const accepted = new Set((await db.all<{ order_id: string }>(
+      `SELECT order_id FROM (
+         SELECT DISTINCT ON (r.order_id) r.order_id, r.decision FROM omnium_nomination_reviews r JOIN orders o ON o.id = r.order_id
+         WHERE o.event_id = $1 ORDER BY r.order_id, r.seq DESC
+       ) latest WHERE decision = 'accepted'`,
+      [eventId],
+    )).map((r) => r.order_id));
+    return { config, version, settings, bibs, checkIns, confirmed, riderKey, accepted };
   }
   type Loaded = Awaited<ReturnType<typeof load>>;
 
   /** Current rows for one race: confirmed orders only; released or cancelled entries drop out. */
-  function currentRows({ config, settings, bibs, checkIns, confirmed, riderKey }: Loaded, raceId: string): StartListRow[] {
+  function currentRows({ config, settings, bibs, checkIns, confirmed, riderKey, accepted }: Loaded, raceId: string): StartListRow[] {
     const race = requireRace(config, raceId);
     const day = config.days.find((d) => d.id === race.dayId);
     const scope = bibScopeKey(settings, race.dayId);
@@ -75,6 +83,7 @@ export function createStartLists(db: Db, repo: Repo, orders: Orders, clock: () =
           competitionClass: o.rider.competitionClass ?? '',
           licenseStatus: e.licenseReviewed ? 'reviewed' : 'needs_review',
           checkedIn: checkedInIds.has(riderKey(o.id)),
+          overallCode: accepted.has(o.id) && o.quote.bundle?.omnium?.categoryIds.includes(e.categoryId) ? o.quote.bundle.omnium.code : '',
         });
       }
     }

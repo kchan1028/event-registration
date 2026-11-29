@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { parseCsv } from '../src/shared/csv';
 import type { EventConfig } from '../src/shared/schema';
 import { as } from './support/auth';
 import { testApp } from './support/db';
@@ -97,5 +98,32 @@ describe('omnium nomination review', () => {
     frozen = false;
     expect((await app.inject({ method: 'POST', url: `${url}/${held.id}/review`, payload: { decision: 'declined', reason: 'Withdrew from the criterium' } })).statusCode).toBe(200);
     expect(await current()).toMatchObject({ entriesActive: false, needsReview: false });
+  });
+
+  it('puts the omnium code in the timer export only for an accepted nomination\u2019s nominated entries', async () => {
+    const { app } = await testApp({ now: () => new Date('2027-03-15T18:00:00Z') });
+    const { eventId } = (await app.inject({ method: 'POST', url: '/api/demo/berkeley-omnium' })).json<{ eventId: string }>();
+    const { config } = (await app.inject({ url: `/api/events/${eventId}` })).json<{ config: EventConfig }>();
+    expect((await publishReviewed(app, `/api/events/${eventId}`, { acknowledgeWarnings: true })).statusCode).toBe(200);
+    const id = (code: string) => config.categories.find((c) => c.timingCode === code)!.id;
+    const waiver = { version: config.registration.waiverVersion, read: true, agreed: true, signatureName: 'Test Rider', signerRole: 'rider' };
+    const held = (await app.inject({ method: 'POST', url: `/api/rider/events/${eventId}/orders`, payload: { clientRequestId: 'export-package', categoryIds: [id('RR-M35-34'), id('CR-M35-34')], rider: RIDER, waiver, bundleIntent: config.registration.bundles[0].id } })).json<{ id: string; entries: { id: string }[] }>();
+    expect((await app.inject({ method: 'POST', url: `/api/orders/${held.id}/payment`, payload: { attemptId: 'export-package-pay', outcome: 'success' } })).statusCode).toBe(200);
+    const other = (await app.inject({ method: 'POST', url: `/api/rider/events/${eventId}/orders`, payload: { clientRequestId: 'export-single', categoryIds: [id('RR-E3')], rider: { ...RIDER, firstName: 'Solo', email: 'solo@example.test' }, waiver: { ...waiver, signatureName: 'Solo Rider' } } })).json<{ id: string }>();
+    expect((await app.inject({ method: 'POST', url: `/api/orders/${other.id}/payment`, payload: { attemptId: 'export-single-pay', outcome: 'success' } })).statusCode).toBe(200);
+
+    const roadRace = config.races.find((r) => r.discipline === 'road_race')!.id;
+    const overall = async () => {
+      const [header, ...rows] = parseCsv((await app.inject({ url: `/api/events/${eventId}/start-lists/${roadRace}/csv` })).body);
+      return rows.map((r) => [r[header.indexOf('first_name')], r[header.indexOf('overall_code')]]).sort();
+    };
+    // Awaiting review: nobody carries the code yet.
+    expect(await overall()).toEqual([['Solo', ''], ['Test', '']]);
+    const url = `/api/events/${eventId}/omnium-nominations/${held.id}/review`;
+    expect((await app.inject({ method: 'POST', url, payload: { decision: 'accepted', reason: 'Both races entered' } })).statusCode).toBe(200);
+    expect(await overall()).toEqual([['Solo', ''], ['Test', 'BERKELEY-OMNIUM']]);
+    // A later decline takes it out again.
+    expect((await app.inject({ method: 'POST', url, payload: { decision: 'declined', reason: 'Changed after review' } })).statusCode).toBe(200);
+    expect(await overall()).toEqual([['Solo', ''], ['Test', '']]);
   });
 });
