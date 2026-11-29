@@ -177,3 +177,37 @@ test('a copy of a published event uses that publication, not a later draft edit'
   await expect(page.getByLabel('Venue')).toHaveValue(config.event.venue);
   expect(config.event.venue).not.toBe('Draft-only venue');
 });
+
+test('a finished copy does not open when the setup address changed before its section left the screen', async ({ page }) => {
+  const { eventId } = await (await page.request.post('/api/demo')).json();
+  await page.goto(`/#/events/${eventId}/setup`);
+  await page.getByLabel('Name of the new event').fill('Address changed 2027');
+  const leftFor = `#/events/${eventId}/registrations`;
+  // replaceState updates the address without telling the app, so this section is still on screen when the copy
+  // answers. A real page change does that for a moment, before the screen catches up.
+  await page.evaluate((nextHash) => {
+    const original = window.fetch.bind(window);
+    window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const response = await original(input, init);
+      if (url.endsWith('/copy')) history.replaceState(null, '', nextHash);
+      return response;
+    };
+  }, leftFor);
+
+  const done = page.waitForResponse((response) => response.url().endsWith('/copy') && response.request().method() === 'POST');
+  await page.getByRole('button', { name: 'Copy as next edition' }).click();
+  expect((await done).status()).toBe(201);
+  // The handler runs after the response arrives. Give it time to open the copy if it ignores the address.
+  await page.waitForTimeout(500);
+  await expect(page).toHaveURL(new RegExp(`#/events/${eventId}/registrations$`));
+  await expect(page.getByRole('heading', { name: 'Event setup', level: 2 })).toBeVisible();
+  await expect(page.getByLabel('Name of the new event')).toHaveValue('Address changed 2027');
+  await expect(page.getByRole('region', { name: 'Review this copy before publishing' })).toHaveCount(0);
+
+  // The copy is kept either way, and shows up with the organization's other events.
+  await page.getByRole('link', { name: 'CycleReg, back to organizations' }).click();
+  const copyLink = page.getByRole('link', { name: /Address changed 2027/ });
+  await expect(copyLink).toBeVisible();
+  await expect(copyLink).toContainText('Draft');
+});
