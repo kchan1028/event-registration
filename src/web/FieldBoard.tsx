@@ -76,6 +76,7 @@ export function FieldBoard({ draft, raceId, onSelect, selectedId }: { draft: Dra
 }
 
 function Clip({ group, draft, cats, groups, editing, setEditing, onSelect, selectedId }: { group: StartGroup; draft: Draft; cats: Category[]; groups: StartGroup[]; editing: boolean; setEditing: (id: string | null) => void; onSelect: (id: string) => void; selectedId: string | null }) {
+  const timeTrial = draft.config.races.find((r) => r.id === group.raceId)?.discipline === 'time_trial';
   const { config, update } = draft;
   const patch = (p: Partial<StartGroup>) => update((c) => ({ ...c, startGroups: c.startGroups.map((g) => (g.id === group.id ? { ...g, ...p } : g)) }));
   const remove = () =>
@@ -92,6 +93,7 @@ function Clip({ group, draft, cats, groups, editing, setEditing, onSelect, selec
         <span className="clip__time num">{group.startTime ? formatTime(group.startTime).replace(' ', ' ') : '--:--'}</span>
         <h4 className="clip__name" id={`clip-${group.id}`}>
           {group.name || 'Unnamed start group'}
+          {timeTrial && group.intervalSeconds ? <span className="muted small"> · every {group.intervalSeconds} s</span> : null}
         </h4>
         {!draft.readOnly && (
           <button className="btn btn--ghost btn--small" aria-expanded={editing} onClick={() => setEditing(editing ? null : group.id)}>
@@ -103,7 +105,13 @@ function Clip({ group, draft, cats, groups, editing, setEditing, onSelect, selec
         <div className="clip__form">
           <Field label="Name">{(id) => <input id={id} className="input" value={group.name} onChange={(e) => patch({ name: e.target.value })} maxLength={80} />}</Field>
           <div className="form-row form-row--3">
-            <Field label="Start time">{(id) => <input id={id} type="time" className="input" value={group.startTime ?? ''} onChange={(e) => patch({ startTime: e.target.value || null })} />}</Field>
+            <Field label={timeTrial ? 'First rider starts' : 'Start time'}>{(id) => <input id={id} type="time" className="input" value={group.startTime ?? ''} onChange={(e) => patch({ startTime: e.target.value || null })} />}</Field>
+            {/* A time trial sends riders one at a time; each start group sets its own gap, 10 to 300 seconds. */}
+            {timeTrial && (
+              <Field label="Seconds between riders" hint="10 to 300">
+                {(id, d) => <IntInput id={id} describedBy={d} value={group.intervalSeconds ?? null} min={10} max={300} onCommit={(v) => patch({ intervalSeconds: v })} />}
+              </Field>
+            )}
             <Field label="Staging">{(id) => <input id={id} type="time" className="input" value={group.stagingTime ?? ''} onChange={(e) => patch({ stagingTime: e.target.value || null })} />}</Field>
             <Field label="Field limit" hint="Blank: no shared limit">
               {(id, d) => <IntInput id={id} describedBy={d} value={group.fieldLimit} min={1} onCommit={(v) => patch({ fieldLimit: v })} />}
