@@ -123,6 +123,68 @@ describe('rider withdrawal requests', () => {
     expect((await ask('Again', 'withdraw-request-0009')).statusCode).toBe(409);
   });
 
+  it('scopes bulk withdrawal preview and apply, refuses stale rows, and preserves one entry change on retry', async () => {
+    const databaseUrl = await testDatabaseUrl();
+    const { app, eventId, organizationId, orderId, ask, entryStatus, rider, setNow } = await setup({ databaseUrl });
+    const { id } = (await ask('Moving away')).json<{ id: string }>();
+    const { eventId: otherEvent } = (await app.inject({ method: 'POST', url: '/api/demo' })).json<{ eventId: string }>();
+    const base = `/api/events/${eventId}/withdrawal-requests`;
+    const post = (action: string, payload: object, headers?: Record<string, string>) =>
+      app.inject({ method: 'POST', url: `${base}/${action}`, payload, headers });
+    const preview = async () => {
+      const response = await post('bulk-preview', { ids: [id, 'missing'] });
+      expect(response.statusCode, response.body).toBe(200);
+      const [ready, refused] = response.json();
+      expect(ready).toMatchObject({ id, request: { status: 'open' }, fingerprint: expect.any(String) });
+      expect(refused).toEqual({ id: 'missing', error: 'Withdrawal request not found.' });
+      return { id, fingerprint: ready.fingerprint as string };
+    };
+
+    const reviewed = await preview();
+    expect((await post('bulk-preview', { ids: [id] }, rider)).statusCode).toBe(404);
+    expect((await post('bulk-approve', { selection: [reviewed] }, rider)).statusCode).toBe(404);
+    const financeEmail = 'bulk.finance@example.test';
+    expect((await app.inject({
+      method: 'POST', url: `/api/organizations/${organizationId}/members`, payload: { email: financeEmail, role: 'finance' },
+    })).statusCode).toBeLessThan(300);
+    expect((await post('bulk-preview', { ids: [id] }, as(financeEmail))).statusCode).toBe(403);
+    expect((await post('bulk-approve', { selection: [reviewed] }, as(financeEmail))).statusCode).toBe(403);
+    const foreign = await app.inject({
+      method: 'POST', url: `/api/events/${otherEvent}/withdrawal-requests/bulk-preview`, payload: { ids: [id] },
+    });
+    expect(foreign.json()).toEqual([{ id, error: 'Withdrawal request not found.' }]);
+    const foreignApply = await app.inject({
+      method: 'POST', url: `/api/events/${otherEvent}/withdrawal-requests/bulk-approve`, payload: { selection: [reviewed] },
+    });
+    expect(foreignApply.json()).toEqual([{ id, error: 'Withdrawal request not found.' }]);
+
+    setNow('2027-04-20T18:00:00Z');
+    expect((await post('bulk-approve', { selection: [reviewed] })).json()).toEqual([
+      { id, error: 'This request changed after the preview. Review it again.' },
+    ]);
+    expect(await entryStatus()).toBe('confirmed');
+    const fresh = await preview();
+    const selection = [fresh, { id: 'missing', fingerprint: fresh.fingerprint }];
+    expect((await post('bulk-approve', { selection })).json()).toEqual([
+      { id, approved: true }, { id: 'missing', error: 'Withdrawal request not found.' },
+    ]);
+    expect((await post('bulk-approve', { selection: [fresh] })).json()).toEqual([
+      { id, error: 'This request was already approved.' },
+    ]);
+    expect(await entryStatus()).toBe('withdrawn');
+    const order = (await app.inject({ url: `/api/orders/${orderId}` })).json();
+    expect(order.entries[0].changes).toEqual([expect.objectContaining({ kind: 'withdraw', reason: 'Rider request: Moving away' })]);
+    expect((await app.inject({ url: `/api/orders/${orderId}/refunds` })).json().refunds).toEqual([]);
+    const db = openDb(databaseUrl);
+    try {
+      const audit = await db.get(`SELECT w.decided_by, w.entry_change_id, c.entry_id
+        FROM withdrawal_requests w JOIN entry_changes c ON c.id = w.entry_change_id WHERE w.id = $1`, [id]);
+      expect(audit).toMatchObject({ decided_by: expect.any(String), entry_change_id: expect.any(String), entry_id: order.entries[0].id });
+    } finally {
+      await db.close();
+    }
+  });
+
   it('declining keeps the entry and lets the rider ask again later', async () => {
     const { app, eventId, ask, entryStatus } = await setup();
     const request = (await ask('Schedule clash')).json<{ id: string }>();

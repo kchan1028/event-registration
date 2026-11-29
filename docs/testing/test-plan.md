@@ -359,6 +359,10 @@ Focused coverage lives in `tests/pricing.test.ts`, `tests/eligibility.test.ts`, 
 
 Applies once help from [product.md](../../product.md#7-self-service-help-and-guidance) is built; nothing exists to test yet. For a change that adds or edits a guide, help link, or error message: check that each bold label in the guide exists on its screen, that a role-restricted guide is not linked for other roles, that opening help keeps a held place and entered details, and that the support contact is reachable from an unrecoverable error on a phone-width screen, by keyboard, without signing in. Guidance must be visible without hover. Run the browser spec for the changed screen and `e2e/accessibility.spec.ts`.
 
+### Bulk withdrawal approval
+
+Run `tests/withdrawal-requests.test.ts` and `e2e/withdrawal-requests-queue.spec.ts`. Verify that preview reads only the selected event, that role denial applies to preview and approval, and that a changed request needs review again. Mix an eligible request with a refusal and verify per-request results, one attributed approval and entry change on retry, and no refund.
+
 ## 3. Independent verification
 
 The agent that writes a change never verifies it alone.

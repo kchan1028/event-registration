@@ -1,9 +1,9 @@
 // @covers src/web/registrations/WithdrawalRequests.tsx
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test } from './fixtures';
+import { expect, test, type Page } from './fixtures';
 import { publishReviewed } from './support/publish';
 
-test('an organizer approves one rider withdrawal request and declines another with a reason', async ({ page }) => {
+async function withdrawalQueue(page: Page) {
   const { eventId } = await (await page.request.post('/api/demo')).json();
   const eventUrl = `/api/events/${eventId}`;
   expect((await publishReviewed(page.request, eventUrl, { acknowledgeWarnings: true })).status()).toBe(200);
@@ -28,8 +28,13 @@ test('an organizer approves one rider withdrawal request and declines another wi
       expectedReturnAs: preview.entitlement?.returnAs ?? null, expectedAmountCents: preview.entitlement?.amountCents ?? null,
     } });
     expect(asked.status(), await asked.text()).toBe(201);
-    return { orderId: order.id as string, entryId };
+    return { orderId: order.id as string, entryId, requestId: (await asked.json()).id as string };
   };
+  return { eventId, eventUrl, category, askFor };
+}
+
+test('an organizer approves one rider withdrawal request and declines another with a reason', async ({ page }) => {
+  const { eventId, eventUrl, category, askFor } = await withdrawalQueue(page);
   const robin = await askFor('Robin', 'Injured, cannot race');
   const casey = await askFor('Casey', 'Changed my plans');
 
@@ -85,6 +90,35 @@ test('an organizer approves one rider withdrawal request and declines another wi
   const entryStatus = async (orderId: string) => (await (await page.request.get(`/api/orders/${orderId}`)).json()).entries[0].status;
   expect(await entryStatus(robin.orderId)).toBe('withdrawn');
   expect(await entryStatus(casey.orderId)).toBe('confirmed');
+  expect((await (await page.request.get(`/api/orders/${robin.orderId}/refunds`)).json()).refunds).toEqual([]);
+});
+
+test('bulk withdrawal approval reports a stale request and withdraws only the other entry', async ({ page }) => {
+  const { eventId, eventUrl, askFor } = await withdrawalQueue(page);
+  const robin = await askFor('Robin', 'Cannot attend');
+  const casey = await askFor('Casey', 'Changed my plans');
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.goto(`/#/events/${eventId}/registrations`);
+  const section = page.getByRole('region', { name: /Withdrawal requests/ });
+  await section.getByText('Approve withdrawals together', { exact: true }).click();
+  const selection = section.getByRole('group', { name: 'Select withdrawal requests' });
+  await selection.getByRole('checkbox', { name: /Robin Fictional/ }).check();
+  await selection.getByRole('checkbox', { name: /Casey Fictional/ }).check();
+  await selection.getByRole('button', { name: 'Preview selected withdrawals' }).click();
+  const preview = section.getByRole('region', { name: 'Withdrawal approval preview' });
+  await expect(preview).toContainText('Refunds are handled separately');
+  await expect(preview.getByText(/Ready to withdraw/)).toHaveCount(2);
+  expect((await new AxeBuilder({ page }).include('[aria-label="Withdrawal approval preview"]').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  expect((await page.request.post(`${eventUrl}/withdrawal-requests/${casey.requestId}/decline`, {
+    data: { reason: 'Already resolved at the desk' },
+  })).ok()).toBe(true);
+  await preview.getByRole('button', { name: 'Approve 2 withdrawals' }).click();
+  const results = section.getByRole('list', { name: 'Withdrawal approval results' });
+  await expect(results.getByRole('listitem').filter({ hasText: 'Robin Fictional' })).toContainText('Withdrawn.');
+  await expect(results.getByRole('listitem').filter({ hasText: 'Casey Fictional' })).toContainText('already declined');
+  const order = await (await page.request.get(`/api/orders/${robin.orderId}`)).json();
+  expect(order.entries[0]).toMatchObject({ status: 'withdrawn', changes: [expect.objectContaining({ kind: 'withdraw' })] });
   expect((await (await page.request.get(`/api/orders/${robin.orderId}/refunds`)).json()).refunds).toEqual([]);
 });
 

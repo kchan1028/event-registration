@@ -945,6 +945,19 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
     return nominations();
   });
   app.get('/api/events/:id/withdrawal-requests', async (req) => withdrawalRequests.list((await onEvent(req, 'entries.manage')).id));
+  app.post('/api/events/:id/withdrawal-requests/bulk-preview', async (req) => {
+    const { id } = await onEvent(req, 'entries.manage');
+    const ids = z.object({ ids: z.array(idStr).min(1).max(50) }).strict().parse(req.body).ids;
+    return withdrawalRequests.previewBulk(id, [...new Set(ids)]);
+  });
+  app.post('/api/events/:id/withdrawal-requests/bulk-approve', async (req) => {
+    const { id } = await onEvent(req, 'entries.manage');
+    const { selection } = z.object({
+      selection: z.array(z.object({ id: idStr, fingerprint: z.string().regex(/^[0-9a-f]{64}$/) }).strict()).min(1).max(50)
+        .refine((rows) => new Set(rows.map((row) => row.id)).size === rows.length, 'Select each request once.'),
+    }).strict().parse(req.body);
+    return withdrawalRequests.approveBulk(id, me(req).id, selection);
+  });
   app.post('/api/events/:id/withdrawal-requests/:rid/approve', async (req) => {
     const { id } = await onEvent(req, 'entries.manage');
     const { rid } = z.object({ rid: idStr }).parse(req.params);

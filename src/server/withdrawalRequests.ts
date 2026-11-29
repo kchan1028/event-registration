@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { newId } from '../shared/factory';
 import { todayIn } from '../shared/pricing';
 import { refundPolicyEntitlement } from '../shared/refundPolicy';
@@ -81,6 +82,12 @@ const toView = (r: Row): WithdrawalRequest => ({
   createdAt: new Date(r.created_at).toISOString(), decidedAt: r.decided_at ? new Date(r.decided_at).toISOString() : null,
 });
 
+export type BulkWithdrawalPreview =
+  | { id: string; request: WithdrawalRequest; policy: WithdrawalPolicyPreview; fingerprint: string }
+  | { id: string; error: string };
+
+export type BulkWithdrawalResult = { id: string; approved: true } | { id: string; error: string };
+
 export function createWithdrawalRequests(db: Db, repo: Repo, orders: Orders, clock: () => Date, senderAddress?: string) {
   async function facts(entryId: string) {
     const e = await db.get<EntryFacts>(
@@ -119,7 +126,64 @@ export function createWithdrawalRequests(db: Db, repo: Repo, orders: Orders, clo
     return row;
   }
 
-  return {
+  async function approvalRow(eventId: string, id: string, withdrawalOnly = false) {
+    const row = await one(id);
+    if (row.event_id !== eventId) throw new HttpError(404, 'Withdrawal request not found.');
+    if (withdrawalOnly && row.kind !== 'withdraw') throw new HttpError(409, 'Review category changes individually.');
+    if (row.status !== 'open') throw new HttpError(409, `This request was already ${row.status}.`);
+    // The rider asked about one category and has not asked to leave a different one.
+    if ((await facts(row.entry_id)).category_id !== row.category_id) {
+      throw new HttpError(409, 'This entry moved to another category after the rider asked. Decline this request and check with the rider.');
+    }
+    return row;
+  }
+
+  async function bulkPreviewRow(eventId: string, id: string): Promise<BulkWithdrawalPreview> {
+    try {
+      const row = await approvalRow(eventId, id, true);
+      const request = toView(row);
+      const policy = await preview(row.entry_id);
+      const fingerprint = createHash('sha256').update(JSON.stringify({ request, policy })).digest('hex');
+      return { id, request, policy, fingerprint };
+    } catch (error) {
+      if (!(error instanceof HttpError) || ![404, 409].includes(error.status)) throw error;
+      return { id, error: error.message };
+    }
+  }
+
+  const requests = {
+    async previewBulk(eventId: string, ids: string[]) {
+      return db.transaction(async () => {
+        await db.lock(eventLock(eventId));
+        const results: BulkWithdrawalPreview[] = [];
+        for (const id of ids) results.push(await bulkPreviewRow(eventId, id));
+        return results;
+      });
+    },
+
+    async approveBulk(eventId: string, accountId: string, selection: { id: string; fingerprint: string }[]): Promise<BulkWithdrawalResult[]> {
+      return db.transaction(async () => {
+        await db.lock(eventLock(eventId));
+        const results: BulkWithdrawalResult[] = [];
+        for (const { id, fingerprint } of selection) {
+          const current = await bulkPreviewRow(eventId, id);
+          if ('error' in current) {
+            results.push(current);
+          } else if (current.fingerprint !== fingerprint) {
+            results.push({ id, error: 'This request changed after the preview. Review it again.' });
+          } else {
+            try {
+              await requests.approve(eventId, id, accountId);
+              results.push({ id, approved: true });
+            } catch (error) {
+              if (!(error instanceof HttpError) || ![404, 409].includes(error.status)) throw error;
+              results.push({ id, error: error.message });
+            }
+          }
+        }
+        return results;
+      });
+    },
     preview,
 
     /** The open request for an entry, if any, so the rider sees it is waiting. */
@@ -242,13 +306,7 @@ export function createWithdrawalRequests(db: Db, repo: Repo, orders: Orders, clo
     async approve(eventId: string, id: string, accountId: string): Promise<WithdrawalRequest> {
       return db.transaction(async () => {
         await db.lock(eventLock(eventId));
-        const row = await one(id);
-        if (row.event_id !== eventId) throw new HttpError(404, 'Withdrawal request not found.');
-        if (row.status !== 'open') throw new HttpError(409, `This request was already ${row.status}.`);
-        // The rider asked about one category; if the entry has since been transferred, they have not asked to leave the new one.
-        if ((await facts(row.entry_id)).category_id !== row.category_id) {
-          throw new HttpError(409, 'This entry moved to another category after the rider asked. Decline this request and check with the rider.');
-        }
+        const row = await approvalRow(eventId, id);
         // The existing organizer action rechecks everything; if the move is no longer possible, the request stays open.
         // The rider agreed to a price, so the transfer is refused if the price it records (worked out once, inside it) differs.
         if (row.kind === 'transfer') {
@@ -282,6 +340,7 @@ export function createWithdrawalRequests(db: Db, repo: Repo, orders: Orders, clo
       });
     },
   };
+  return requests;
 }
 
 export type WithdrawalRequests = ReturnType<typeof createWithdrawalRequests>;

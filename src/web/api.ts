@@ -1,3 +1,4 @@
+import type { BulkWithdrawalPreview, BulkWithdrawalResult } from '../server/withdrawalRequests';
 import type { RegistrationFilter } from '../shared/registrationFilters';
 import type { PublicCancellationStatus, CancellationExecution, CancellationExecutionInput, CancellationExecutionCheck, CancellationSelection, CancellationConfirmationPreview, CancellationConfirmationInput, CancellationConfirmation } from '../shared/cancellations';
 import type { LimitUsage } from '../shared/capacity';
@@ -465,6 +466,10 @@ export const api = {
   saveView: (eventId: string, name: string, filter: RegistrationFilter) => request<{ savedId: string; views: SavedView[] }>('POST', `/api/events/${eventId}/saved-views`, { name, filter }),
   deleteView: (eventId: string, viewId: string) => request<SavedView[]>('DELETE', `/api/events/${eventId}/saved-views/${encodeURIComponent(viewId)}`),
   withdrawalRequests: (eventId: string) => request<WithdrawalRequest[]>('GET', `/api/events/${eventId}/withdrawal-requests`),
+  previewBulkWithdrawals: (eventId: string, ids: string[]) =>
+    request<BulkWithdrawalPreview[]>('POST', `/api/events/${eventId}/withdrawal-requests/bulk-preview`, { ids }),
+  approveBulkWithdrawals: (eventId: string, selection: { id: string; fingerprint: string }[]) =>
+    request<BulkWithdrawalResult[]>('POST', `/api/events/${eventId}/withdrawal-requests/bulk-approve`, { selection }),
   approveWithdrawalRequest: (eventId: string, id: string) => request<WithdrawalRequest>('POST', `/api/events/${eventId}/withdrawal-requests/${encodeURIComponent(id)}/approve`),
   declineWithdrawalRequest: (eventId: string, id: string, reason: string) => request<WithdrawalRequest>('POST', `/api/events/${eventId}/withdrawal-requests/${encodeURIComponent(id)}/decline`, { reason }),
   resolutions: (eventId: string) => request<ResolutionItem[]>('GET', `/api/events/${eventId}/resolutions`),
