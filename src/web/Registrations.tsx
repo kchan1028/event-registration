@@ -18,6 +18,7 @@ import { OrganizerParticipantHistory } from './registrations/OrganizerParticipan
 import { SameRider } from './registrations/SameRider';
 import { FinanceDownloads } from './registrations/FinanceDownloads';
 import { ReservationLookup } from './registrations/ReservationLookup';
+import { RegistrationPace } from './registrations/RegistrationPace';
 import { Summary } from './registrations/Summary';
 import { Waitlists } from './registrations/Waitlists';
 import { DownloadLink, Pending } from './ui';
@@ -90,6 +91,7 @@ export function Registrations({ draft }: { draft: Draft }) {
 
       {published && can(roles, 'export.ledger') && <FinanceDownloads key={eventId} eventId={eventId} />}
       {published && <Summary eventId={eventId} refreshKey={orders} />}
+      {published && can(roles, 'orders.view') && <RegistrationPace key={eventId} eventId={eventId} />}
       {published && canManage && <ParticipantCount key={eventId} eventId={eventId} refreshKey={orders} />}
       {published && orders !== null && can(roles, 'payments.refund') && <CancellationPreview eventId={eventId} revision={draft.data.revision} publishedVersion={draft.data.publishedVersion} orders={orders} onExecutionSaved={reload} />}
 

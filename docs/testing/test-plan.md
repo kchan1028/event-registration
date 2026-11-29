@@ -280,7 +280,7 @@ The Berkeley case in the same spec creates its own fictional organization and ev
 
 ### Prior-year registration pace
 
-Run `tests/registration-pace.test.ts` for local midnight, confirmed and unpaid orders, counts after a withdrawal, comparison choices, and cross-organization refusal.
+Run `tests/registration-pace.test.ts` for local midnight, confirmed and unpaid orders, counts after a withdrawal, comparison choices, and cross-organization refusal. Run `e2e/registration-pace-screen.spec.ts` for the comparison, access by role, and failure recovery in Registrations.
 
 ### Concurrent bib allocation
 
