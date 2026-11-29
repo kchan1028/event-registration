@@ -38,3 +38,24 @@ test('an organizer copies a published event as its next edition and sees what to
   await page.setViewportSize({ width: 390, height: 900 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
+
+test('leaving Event setup while a copy is being made does not pull the organizer to the copy', async ({ page }) => {
+  const { eventId } = await (await page.request.post('/api/demo')).json();
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route('**/copy', async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto(`/#/events/${eventId}/setup`);
+  await page.getByLabel('Name of the new event').fill('Elsewhere 2027');
+  const done = page.waitForResponse((r) => r.url().endsWith('/copy'));
+  await page.getByRole('button', { name: 'Copy as next edition' }).click();
+  await page.goto(`/#/events/${eventId}/registrations`);
+  release();
+  expect((await done).status()).toBe(201);
+  // Give the page time to act on the answer before checking that it stayed put.
+  await page.waitForTimeout(500);
+  await expect(page.getByRole('heading', { name: 'Registrations', level: 2 })).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`#/events/${eventId}/registrations$`));
+});

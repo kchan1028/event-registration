@@ -35,9 +35,12 @@ export function CopyAsNextEdition({ draft }: { draft: Draft }) {
   const copy = async () => {
     setBusy(true);
     setError(null);
+    // Open the copy only if the organizer is still on this page when it is ready; the copy is saved either way and
+    // appears with the organization's events.
+    const startedOn = window.location.hash;
     try {
       const created = await api.copyEvent(draft.data.id, name.trim());
-      navigate({ page: 'event', eventId: created.id, view: 'setup' });
+      if (window.location.hash === startedOn) navigate({ page: 'event', eventId: created.id, view: 'setup' });
     } catch (e) {
       setError((e as ApiError).message);
       setBusy(false);
