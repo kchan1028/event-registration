@@ -67,6 +67,39 @@ describe('omnium nomination review', () => {
     expect((await app.inject({ url, headers: as('outsider@example.test') })).statusCode).toBe(404);
   });
 
+  it('reopens a review only when a nominated entry changes after it', async () => {
+    // A ticking clock, so each step happens after the one before.
+    let tick = Date.parse('2027-03-15T18:00:00Z');
+    let frozen = false;
+    const { app } = await testApp({ now: () => new Date(frozen ? tick : (tick += 1000)) });
+    const { eventId } = (await app.inject({ method: 'POST', url: '/api/demo/berkeley-omnium' })).json<{ eventId: string }>();
+    const { config } = (await app.inject({ url: `/api/events/${eventId}` })).json<{ config: EventConfig }>();
+    expect((await publishReviewed(app, `/api/events/${eventId}`, { acknowledgeWarnings: true })).statusCode).toBe(200);
+    const id = (code: string) => config.categories.find((c) => c.timingCode === code)!.id;
+    const waiver = { version: config.registration.waiverVersion, read: true, agreed: true, signatureName: 'Test Rider', signerRole: 'rider' };
+    // The package plus a second criterium entry that is not part of the nomination.
+    const held = (await app.inject({ method: 'POST', url: `/api/rider/events/${eventId}/orders`, payload: { clientRequestId: 'package-plus-extra', categoryIds: [id('RR-M35-34'), id('CR-M35-34'), id('CR-M35-123')], rider: RIDER, waiver, bundleIntent: config.registration.bundles[0].id } })).json<{ id: string; entries: { id: string; categoryId: string }[] }>();
+    expect((await app.inject({ method: 'POST', url: `/api/orders/${held.id}/payment`, payload: { attemptId: 'package-plus-extra-pay', outcome: 'success' } })).statusCode).toBe(200);
+    const url = `/api/events/${eventId}/omnium-nominations`;
+    const current = async () => (await app.inject({ url })).json<(Nomination & { needsReview: boolean })[]>()[0];
+    expect((await current()).needsReview).toBe(true);
+    // From here the clock stands still, so the review and the withdrawals below share one instant: a tie asks for another look.
+    frozen = true;
+    expect((await app.inject({ method: 'POST', url: `${url}/${held.id}/review`, payload: { decision: 'accepted', reason: 'Both races entered' } })).statusCode).toBe(200);
+    expect((await current()).needsReview).toBe(false);
+
+    const withdraw = (categoryId: string) => app.inject({ method: 'POST', url: `/api/order-entries/${held.entries.find((e) => e.categoryId === categoryId)!.id}/withdraw`, payload: { reason: 'Fictional withdrawal for the test' } });
+    // The extra entry is not nominated: withdrawing it does not reopen the review.
+    expect((await withdraw(id('CR-M35-123'))).statusCode).toBeLessThan(300);
+    expect(await current()).toMatchObject({ entriesActive: true, needsReview: false });
+    // A nominated entry withdrawn after the review reopens it, until it is reviewed again.
+    expect((await withdraw(id('CR-M35-34'))).statusCode).toBeLessThan(300);
+    expect(await current()).toMatchObject({ entriesActive: false, needsReview: true });
+    frozen = false;
+    expect((await app.inject({ method: 'POST', url: `${url}/${held.id}/review`, payload: { decision: 'declined', reason: 'Withdrew from the criterium' } })).statusCode).toBe(200);
+    expect(await current()).toMatchObject({ entriesActive: false, needsReview: false });
+  });
+
   it('puts the omnium code in the timer export only for an accepted nomination\u2019s nominated entries', async () => {
     const { app } = await testApp({ now: () => new Date('2027-03-15T18:00:00Z') });
     const { eventId } = (await app.inject({ method: 'POST', url: '/api/demo/berkeley-omnium' })).json<{ eventId: string }>();

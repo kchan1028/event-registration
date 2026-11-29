@@ -25,8 +25,10 @@ export interface OmniumNomination {
   riderName: string;
   code: string;
   label: string;
-  /** Every nominated race entry is still held or confirmed. False means the organizer should look again. */
+  /** Every nominated race entry is still held or confirmed. */
   entriesActive: boolean;
+  /** No review yet, or a nominated entry changed after the latest review, so an organizer should review it. */
+  needsReview: boolean;
   /** The current review, or null while it awaits one. */
   review: NominationReview | null;
   /** Every review, oldest first. */
@@ -56,18 +58,29 @@ export function createOmniumNominations(db: Db, clock: () => Date) {
          WHERE o.event_id = $1 ORDER BY r.seq`,
         [eventId],
       );
+      // Withdrawals and transfers, to tell a review made before a change to a nominated entry from one made after it.
+      const changes = await db.all<{ order_id: string; from_category_id: string; created_at: string }>(
+        `SELECT order_id, from_category_id, created_at FROM entry_changes WHERE event_id = $1`, [eventId],
+      );
       return nominated.map((o) => {
         const omnium = o.quote.bundle!.omnium!;
         const history = rows.filter((r) => r.order_id === o.id).map((r) => ({ decision: r.decision, reason: r.reason, reviewedBy: r.email, reviewedAt: r.reviewed_at }));
         const active = (categoryId: string) => o.entries.some((e) => e.categoryId === categoryId && (e.status === 'confirmed' || e.status === 'held'));
+        const entriesActive = omnium.categoryIds.every(active);
+        const latest = history.at(-1) ?? null;
+        // Only changes to the nominated entries count; an unrelated entry on the same order does not reopen the review.
+        const nominatedChanges = changes.filter((c) => c.order_id === o.id && omnium.categoryIds.includes(c.from_category_id)).map((c) => new Date(c.created_at).getTime());
+        const lastChange = nominatedChanges.length ? Math.max(...nominatedChanges) : undefined;
         return {
           orderId: o.id,
           orderNumber: o.orderNumber,
           riderName: `${o.rider.firstName} ${o.rider.lastName}`.trim(),
           code: omnium.code,
           label: omnium.label,
-          entriesActive: omnium.categoryIds.every(active),
-          review: history.at(-1) ?? null,
+          entriesActive,
+          // A change at the same instant as the latest review counts as after it, so a tie asks for another look.
+          needsReview: !latest || (!entriesActive && lastChange !== undefined && lastChange >= new Date(latest.reviewedAt).getTime()),
+          review: latest,
           history,
         };
       });
