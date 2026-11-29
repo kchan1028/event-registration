@@ -17,7 +17,7 @@ export interface StartListRow {
   raceName: string;
   raceDate: string;
   startGroup: string;
-  startTime: string | null; // 24-hour "08:05"
+  startTime: string | null; // 24-hour "08:05"; in a time trial, the rider's own "08:05:30", or null past midnight
   classificationCode: string;
   categoryName: string;
   raceLength: string; // as configured, e.g. "45 min + 3 laps"; never an invented distance or finish time

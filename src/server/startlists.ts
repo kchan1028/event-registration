@@ -1,4 +1,5 @@
 import { cancellationExportState, cancellationExportFilename, type CancellationExportState } from './cancellationClosure';
+import { timeTrialStartTimes } from '../shared/timeTrial';
 import { bibScopeKey } from '../shared/checkin';
 import { newId } from '../shared/factory';
 import { formatLength } from '../shared/format';
@@ -57,12 +58,14 @@ export function createStartLists(db: Db, repo: Repo, orders: Orders, clock: () =
     const activeBibs = new Map(bibs.filter((r) => r.scope === scope).map((r) => [r.order_id, r.bib]));
     const checkedInIds = new Set(checkIns.filter((r) => r.day_id === race.dayId).map((r) => r.order_id));
     const rows: StartListRow[] = [];
+    const categoryOf = new Map<string, string>();
     for (const o of confirmed) {
       for (const e of o.entries) {
         if (e.status !== 'confirmed') continue;
         const cat = config.categories.find((c) => c.id === e.categoryId);
         if (!cat || cat.raceId !== raceId) continue;
         const sg = config.startGroups.find((g) => g.id === cat.startGroupId);
+        categoryOf.set(e.id, cat.id);
         rows.push({
           entryId: e.id,
           riderId: riderKey(o.id),
@@ -86,6 +89,12 @@ export function createStartLists(db: Db, repo: Repo, orders: Orders, clock: () =
           overallCode: accepted.has(o.id) && o.quote.bundle?.omnium?.categoryIds.includes(e.categoryId) ? o.quote.bundle.omnium.code : '',
         });
       }
+    }
+    // A time trial sends riders one at a time, so each row gets the rider's own start time instead of the group's.
+    if (race.discipline === 'time_trial') {
+      const registeredAt = new Map(confirmed.flatMap((o) => o.entries.map((e) => [e.id, o.createdAt] as const)));
+      const { times } = timeTrialStartTimes(config, raceId, rows.map((r) => ({ entryId: r.entryId, categoryId: categoryOf.get(r.entryId)!, registeredAt: registeredAt.get(r.entryId)! })));
+      for (const r of rows) r.startTime = times.get(r.entryId) ?? null;
     }
     return sortRows(rows);
   }
