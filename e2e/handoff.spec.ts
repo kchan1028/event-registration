@@ -1,3 +1,16 @@
+// @covers src/web/Team.tsx
+// @covers src/web/CheckIn.tsx
+// @covers src/web/StartLists.tsx
+// @covers src/web/CopyEdition.tsx
+// @covers src/web/EventSettings.tsx
+// @covers src/web/Publish.tsx
+// @covers src/web/api.ts
+// @covers src/server/auth.ts
+// @covers src/server/app.ts
+// @covers src/server/checkin.ts
+// @covers src/server/startlists.ts
+// @covers src/shared/copyEvent.ts
+// @covers src/shared/csv.ts
 import { E2E_ORGANIZER, expect, test } from './fixtures';
 import type { CheckInList } from '../src/shared/checkin';
 import { parseCsv } from '../src/shared/csv';
@@ -77,6 +90,78 @@ test('successor takes ownership in a separate account while outgoing roles remai
     expect(csv.status()).toBe(200);
     expect(await csv.text()).toContain(ready.entries[0].id);
   } finally { await context.close(); }
+});
+
+test('a successor copies the event, changes the venue and publishes without changing the original', { tag: '@smoke' }, async ({ page, browser }) => {
+  const { organizationId, eventId } = await (await page.request.post('/api/demo')).json();
+  const eventUrl = `/api/events/${eventId}`;
+  expect((await publishReviewed(page.request, eventUrl, { acknowledgeWarnings: true })).status()).toBe(200);
+  expect((await page.request.post(`${eventUrl}/check-in-demo-riders`)).ok()).toBe(true);
+  const published = await (await page.request.get(eventUrl)).json();
+  const originalVenue = published.config.event.venue as string;
+  expect(originalVenue).not.toBe('Fictional successor venue');
+  const sourceOrders = await (await page.request.get(`${eventUrl}/orders`)).json() as { id: string }[];
+  expect(sourceOrders.length).toBeGreaterThan(0);
+  const sourceOrderIds = sourceOrders.map((order) => order.id).sort();
+
+  const successorEmail = 'successor.edition@example.test';
+  const context = await browser.newContext({ extraHTTPHeaders: { Authorization: `Bearer test:${successorEmail}` } });
+  try {
+    const successor = await context.newPage();
+    await successor.addInitScript((email) => sessionStorage.setItem('cyclereg.test-session', email), successorEmail);
+    await successor.goto('/');
+    await expect(successor.getByRole('heading', { name: 'Your organizations' })).toBeVisible();
+    expect((await page.request.post(`/api/organizations/${organizationId}/members`, {
+      data: { email: successorEmail, role: 'registration_manager' },
+    })).status()).toBe(200);
+    expect((await page.request.post(`/api/organizations/${organizationId}/ownership-transfer`, {
+      data: { email: successorEmail },
+    })).status()).toBe(200);
+    const members = await (await successor.request.get(`/api/organizations/${organizationId}/members`)).json();
+    expect(members.members.filter((member: { role: string }) => member.role === 'owner').map((member: { email: string }) => member.email)).toEqual([successorEmail]);
+
+    await successor.goto(`/#/events/${eventId}/setup`);
+    await successor.getByLabel('Name of the new event').fill('Fictional Weekend Next Edition');
+    await successor.getByRole('button', { name: 'Copy as next edition' }).click();
+    await expect(successor.getByLabel('Event name')).toHaveValue('Fictional Weekend Next Edition');
+    await expect(successor.getByLabel('Venue')).toHaveValue(originalVenue);
+    const checklist = successor.getByRole('region', { name: 'Review this copy before publishing' });
+    await expect(checklist).toContainText(`Copied from ${published.config.event.name} (published version ${published.publishedVersion})`);
+    await expect(checklist).toContainText('No riders, registrations, payments or signatures were copied.');
+    const copyId = /#\/events\/([^/]+)\/setup$/.exec(successor.url())![1];
+    expect(copyId).not.toBe(eventId);
+    const copyUrl = `/api/events/${copyId}`;
+    const orders = await successor.request.get(`${copyUrl}/orders`);
+    expect(orders.ok()).toBe(true);
+    expect(await orders.json()).toEqual([]);
+
+    await successor.getByLabel('Venue').fill('Fictional successor venue');
+    await expect.poll(async () => {
+      const { config } = await (await successor.request.get(copyUrl)).json();
+      return config.event.venue;
+    }).toBe('Fictional successor venue');
+    await successor.goto(`/#/events/${copyId}/publish`);
+    await expect(successor.getByRole('region', { name: 'Review this copy before publishing' })).toBeVisible();
+    const publication = await publishReviewed(successor.request, copyUrl, { acknowledgeWarnings: true });
+    const publicationText = await publication.text();
+    expect(publication.status(), publicationText).toBe(200);
+    expect(JSON.parse(publicationText).publishedVersion).toBe(1);
+
+    const original = await (await successor.request.get(eventUrl)).json();
+    expect(original.publishedVersion).toBe(published.publishedVersion);
+    expect(original.config.event.venue).toBe(originalVenue);
+    const publishedOriginal = await (await successor.request.get(`${eventUrl}/versions/${published.publishedVersion}`)).json();
+    expect(publishedOriginal.version).toBe(published.publishedVersion);
+    expect(publishedOriginal.config.event.venue).toBe(originalVenue);
+    const stillThere = await (await successor.request.get(`${eventUrl}/orders`)).json() as { id: string }[];
+    expect(stillThere.map((order) => order.id).sort()).toEqual(sourceOrderIds);
+
+    const publishedCopy = await (await successor.request.get(`${copyUrl}/versions/1`)).json();
+    expect(publishedCopy.config.event.name).toBe('Fictional Weekend Next Edition');
+    expect(publishedCopy.config.event.venue).toBe('Fictional successor venue');
+  } finally {
+    await context.close();
+  }
 });
 
 test('timer role downloads a locked start list and sees the desk revision', async ({ page, browser }) => {
