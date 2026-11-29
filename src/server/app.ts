@@ -933,7 +933,11 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
     const { id, orderId } = await onEvent(req, 'entries.manage', z.object({ id: idStr, orderId: idStr }));
     const { decision, reason } = z.object({
       decision: z.enum(['accepted', 'declined']),
-      reason: z.string().trim().min(3, 'Give a reason of at least 3 characters.').max(300).refine((s) => !s.includes('\u0000'), 'Remove the hidden character from the reason.'),
+      // Counted in characters (code points), as the database counts them, so an emoji is one character.
+      reason: z.string().trim()
+        .refine((s) => [...s].length >= 3, 'Give a reason of at least 3 characters.')
+        .refine((s) => [...s].length <= 300, 'Shorten the reason to 300 characters.')
+        .refine((s) => !s.includes('\u0000'), 'Remove the hidden character from the reason.'),
     }).parse(req.body);
     const account = me(req);
     await omniumNominations.review(id, orderId, decision, reason, account.id, () => access.requireEventUntilSaved(account, id, 'entries.manage'));

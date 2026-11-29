@@ -38,6 +38,9 @@ describe('omnium nomination review', () => {
     expect(accepted.json<Nomination[]>()[0].review).toMatchObject({ decision: 'accepted', reason: 'Both races entered in the masters field' });
     expect((await review(nominated.id, 'declined', 'no')).statusCode).toBe(400);
     expect((await review(nominated.id, 'maybe', 'Not a decision')).statusCode).toBe(400);
+    // Two emoji are two characters, not four: refused as too short with 400, never a server error.
+    expect((await review(nominated.id, 'declined', '🚴🚴')).statusCode).toBe(400);
+    expect((await review(nominated.id, 'declined', '🚴'.repeat(301))).statusCode).toBe(400);
     // An order without a nomination has nothing to review.
     expect((await review(single.id, 'accepted', 'Not nominated')).statusCode).toBe(409);
 
