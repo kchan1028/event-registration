@@ -7,6 +7,7 @@ import { formatCents, formatLength, formatTime, sortCategories, startGroupFor } 
 import type { Category } from '../shared/schema';
 import type { Draft } from './Builder';
 import { byDisplayGroup } from './format';
+import { PresetPicker } from './PresetPicker';
 import { Icon, parseMoney } from './ui';
 
 /** Copies a category in the draft and opens the copy in the editor. */
@@ -33,6 +34,8 @@ export function CategoryTable({ draft, raceId, selectedId, onSelect }: { draft: 
   const allPicked = cats.length > 0 && pickedHere.length === cats.length;
 
   const groups = byDisplayGroup(config, cats, 'No display group');
+  const [presetsOpen, setPresetsOpen] = useState(false);
+  const [presetMsg, setPresetMsg] = useState('');
 
   const add = () => {
     const cat = newCategory(config, raceId);
@@ -46,11 +49,27 @@ export function CategoryTable({ draft, raceId, selectedId, onSelect }: { draft: 
         <h3 id="schedule-title">Category schedule</h3>
         <p className="section-head__note">What riders buy. Display group headers only arrange the list; they never set limits.</p>
         {!readOnly && (
-          <button className="btn btn--primary btn--small" onClick={add}>
-            <Icon name="plus" /> Add category
-          </button>
+          <span className="row-actions">
+            <button className="btn btn--primary btn--small" onClick={add}>
+              <Icon name="plus" /> Add category
+            </button>
+            <button className="btn btn--secondary btn--small" aria-expanded={presetsOpen} onClick={() => { setPresetsOpen((o) => !o); setPresetMsg(''); }}>
+              Add from presets
+            </button>
+          </span>
         )}
       </div>
+      {!readOnly && presetsOpen && (
+        <PresetPicker
+          draft={draft}
+          raceId={raceId}
+          onClose={(added) => {
+            setPresetsOpen(false);
+            setPresetMsg(added ? `Added ${added} ${added === 1 ? 'category' : 'categories'} from presets. Each is marked for review.` : '');
+          }}
+        />
+      )}
+      <p className={presetMsg ? 'note' : 'sr-only'} role="status">{presetMsg}</p>
 
       {!readOnly && pickedHere.length > 0 && <BulkEdit draft={draft} ids={pickedHere} counts={counts} onDone={() => setPicked([])} />}
 
