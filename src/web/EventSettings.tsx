@@ -140,6 +140,7 @@ export function EventSettings({ draft }: { draft: Draft }) {
           discount. An entry never gets two discounts.
         </p>
         {config.registration.bundles.map((b) => {
+          const overall = b.omnium;
           const patch = (p: Partial<typeof b>) => update((c) => ({ ...c, registration: { ...c.registration, bundles: c.registration.bundles.map((x) => (x.id === b.id ? { ...x, ...p } : x)) } }));
           return (
             <fieldset className="day-block bundle" key={b.id}>
@@ -161,6 +162,22 @@ export function EventSettings({ draft }: { draft: Draft }) {
                   </label>
                 ))}
               </div>
+              <label className="check">
+                <input type="checkbox" checked={!!overall} onChange={(e) => patch({
+                  omnium: e.target.checked ? { label: 'Overall participation', code: 'OVERALL' } : undefined,
+                })} />
+                Offer overall participation
+              </label>
+              {overall && (
+                <div className="form-row">
+                  <Field label="Overall participation name" hint="Shown to riders who choose this package.">
+                    {(id, describedBy) => <input id={id} aria-describedby={describedBy} className="input" maxLength={80} value={overall.label} onChange={(e) => patch({ omnium: { ...overall, label: e.target.value } })} />}
+                  </Field>
+                  <Field label="Overall timing code" hint="Printed in the timer export after a nomination is accepted.">
+                    {(id, describedBy) => <input id={id} aria-describedby={describedBy} className="input" maxLength={24} value={overall.code} onChange={(e) => patch({ omnium: { ...overall, code: e.target.value } })} />}
+                  </Field>
+                </div>
+              )}
               <button className="btn btn--ghost btn--small btn--danger" onClick={() => update((c) => ({ ...c, registration: { ...c.registration, bundles: c.registration.bundles.filter((x) => x.id !== b.id) } }))}>
                 <Icon name="trash" /> Remove bundle
               </button>

@@ -1,0 +1,114 @@
+// @covers src/web/Register.tsx
+// @covers src/shared/pricing.ts
+import { expect, test, type Page } from './fixtures';
+import { publishReviewed } from './support/publish';
+
+/**
+ * Overall participation is offered on the package (product.md "Omnium and stage-race setup").
+ * The discount can apply on its own. A nomination is recorded only when the rider checks the package.
+ */
+
+type HeldBody = { bundleIntent: string | null; rider: { firstName: string } };
+type PaidOrder = {
+  status: string;
+  totalCents: number;
+  rider: { firstName: string; lastName: string };
+  quote: {
+    subtotalCents: number;
+    discountCents: number;
+    bundle: { name: string; discountCents: number; omnium?: { code: string; label: string; status: string } } | null;
+  };
+};
+
+async function chooseMastersPair(page: Page) {
+  await page.getByLabel('Racing age').fill('40');
+  await page.getByLabel('License category').selectOption('3');
+  await page.getByRole('checkbox', { name: /RR-M35-34/ }).click();
+  await page.getByRole('checkbox', { name: /CR-M35-34/ }).click();
+  await expect(page.locator('.tray .quote__total')).toHaveText('Total$130');
+  await expect(page.locator('.tray .quote__saved')).toContainText('You save $10');
+}
+
+async function payFor(page: Page, firstName: string, email: string) {
+  await page.getByRole('button', { name: 'Continue to racer details' }).click();
+  await page.getByLabel('First name (required)').fill(firstName);
+  await page.getByLabel('Last name (required)').fill('Fictional');
+  await page.getByLabel('Email for the receipt (required)').fill(email);
+  await page.getByLabel('Contact name').fill('Pat Fictional');
+  await page.getByLabel('Contact phone').fill('555-555-0199');
+  await page.getByRole('button', { name: 'Continue to the waiver' }).click();
+  const waiverRead = page.getByLabel('I have read the whole waiver');
+  const waiverText = page.getByLabel('Waiver text. Scroll to the end to enable signing.');
+  const needsScroll = await waiverText.evaluate((element) => element.scrollHeight > element.clientHeight + 4);
+  if (needsScroll) await waiverText.press('End');
+  await expect(waiverRead).toBeChecked();
+  await page.getByLabel(/Type your full name to sign/).fill(`${firstName} Fictional`);
+  await page.getByLabel(/agree to this waiver/).check();
+  await page.getByRole('button', { name: 'Sign and review the order' }).click();
+  await page.getByRole('button', { name: /Complete simulated payment \(\$130\)/ }).click();
+  await expect(page.getByRole('heading', { name: 'You’re entered' })).toBeVisible();
+}
+
+test('a rider is nominated for overall participation only by choosing the package', { tag: '@smoke' }, async ({ page }) => {
+  const created = await page.request.post('/api/demo/berkeley-omnium');
+  expect(created.status(), await created.text()).toBe(201);
+  const { eventId } = await created.json() as { eventId: string };
+  const eventUrl = `/api/events/${eventId}`;
+  expect((await publishReviewed(page.request, eventUrl, { acknowledgeWarnings: true })).status()).toBe(200);
+  const { config } = await (await page.request.get(eventUrl)).json() as {
+    config: { registration: { bundles: { id: string }[] } };
+  };
+  const bundleId = config.registration.bundles[0].id;
+  const held: HeldBody[] = [];
+  page.on('request', (request) => {
+    if (request.method() !== 'POST' || !/\/api\/rider\/events\/[^/]+\/orders$/.test(new URL(request.url()).pathname)) return;
+    held.push(request.postDataJSON() as HeldBody);
+  });
+
+  await page.goto(`/#/register/${eventId}`);
+  const offer = page.getByRole('checkbox', { name: /Request overall participation for Berkeley Omnium podium/ });
+  await expect(offer).toBeVisible();
+  await expect(offer).not.toBeChecked();
+  await chooseMastersPair(page);
+  await expect(offer).not.toBeChecked();
+  await payFor(page, 'Quinn', 'quinn.automatic@example.test');
+
+  const orders = async () => (await (await page.request.get(`${eventUrl}/orders`)).json()) as PaidOrder[];
+  const quinn = (await orders()).find((order) => order.rider.firstName === 'Quinn');
+  expect(quinn).toMatchObject({
+    status: 'confirmed',
+    totalCents: 13000,
+    quote: { subtotalCents: 14000, discountCents: 1000, bundle: { name: 'Berkeley Omnium package + podium nomination', discountCents: 1000 } },
+  });
+  expect(quinn?.quote.bundle?.omnium).toBeUndefined();
+  expect(await (await page.request.get(`${eventUrl}/omnium-nominations`)).json()).toEqual([]);
+  await page.goto(`/#/events/${eventId}/registrations`);
+  await expect(page.getByRole('region', { name: /^Omnium nominations/ })).toHaveCount(0);
+
+  await page.evaluate((id) => sessionStorage.removeItem(`cyclereg.register.${id}`), eventId);
+  await page.goto(`/#/register/${eventId}`);
+  await expect(offer).toBeVisible();
+  await offer.check();
+  await chooseMastersPair(page);
+  await payFor(page, 'Riley', 'riley.explicit@example.test');
+
+  const riley = (await orders()).find((order) => order.rider.firstName === 'Riley');
+  expect(riley?.quote.bundle?.omnium).toMatchObject({
+    code: 'BERKELEY-OMNIUM',
+    label: 'Berkeley Omnium podium',
+    status: 'needs_review',
+  });
+  const nominations = await (await page.request.get(`${eventUrl}/omnium-nominations`)).json() as { riderName: string; label: string; code: string }[];
+  expect(nominations.map((row) => row.riderName)).toEqual(['Riley Fictional']);
+  expect(nominations[0]).toMatchObject({ label: 'Berkeley Omnium podium', code: 'BERKELEY-OMNIUM' });
+  await page.goto(`/#/events/${eventId}/registrations`);
+  const section = page.getByRole('region', { name: /^Omnium nominations/ });
+  await expect(section.getByRole('heading', { level: 3 })).toHaveText('Omnium nominations (1 to review)');
+  await expect(section).toContainText('Riley Fictional');
+  await expect(section).toContainText('Berkeley Omnium podium');
+  await expect(section).not.toContainText('Quinn Fictional');
+  expect(held.map((body) => [body.rider.firstName, body.bundleIntent])).toEqual([
+    ['Quinn', null],
+    ['Riley', bundleId],
+  ]);
+});

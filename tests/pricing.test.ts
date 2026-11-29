@@ -242,7 +242,11 @@ describe('Berkeley Omnium package', () => {
   it('discounts both races and nominates exactly the bundled entries for podium review', () => {
     const c = buildBerkeleyOmniumEvent().config;
     const ids = [id(c, 'RR-M35-34'), id(c, 'CR-M35-34')];
-    const q = quote(c, ids, '2027-03-15');
+    const bundleId = c.registration.bundles[0].id;
+    const automatic = quote(c, ids, '2027-03-15');
+    expect(automatic.totalCents).toBe(13000);
+    expect(automatic.bundle?.omnium).toBeUndefined();
+    const q = quote(c, ids, '2027-03-15', null, null, bundleId);
     expect([q.subtotalCents, q.discountCents, q.totalCents]).toEqual([14000, 1000, 13000]);
     expect(q.bundle?.omnium).toEqual({ code: 'BERKELEY-OMNIUM', label: 'Berkeley Omnium podium', categoryIds: ids, status: 'needs_review' });
     for (const categoryId of ids) {
@@ -250,7 +254,7 @@ describe('Berkeley Omnium package', () => {
       expect(single.bundle).toBeNull();
       expect(single.discountCents).toBe(0);
     }
-    const extra = quote(c, [...ids, id(c, 'CR-E4')], '2027-03-15');
+    const extra = quote(c, [...ids, id(c, 'CR-E4')], '2027-03-15', null, null, bundleId);
     expect(extra.totalCents).toBe(15000);
     expect(extra.bundle?.omnium?.categoryIds).toHaveLength(2);
     expect(extra.lines.find((l) => l.categoryId === id(c, 'CR-E4'))?.totalCents).toBe(2000);
