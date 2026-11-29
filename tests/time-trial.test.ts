@@ -25,7 +25,7 @@ function ttEvent() {
 describe('time-trial start times', () => {
   it('orders by category schedule, then registration time, and spaces riders by the group interval', () => {
     const { config, race, j1, j2, elite } = ttEvent();
-    const times = timeTrialStartTimes(config, race.id, [
+    const { times } = timeTrialStartTimes(config, race.id, [
       { entryId: 'e-j17-early', categoryId: j2.id, registeredAt: '2027-03-01T10:00:00Z' },
       { entryId: 'e-j15-late', categoryId: j1.id, registeredAt: '2027-03-05T10:00:00Z' },
       { entryId: 'e-j15-early', categoryId: j1.id, registeredAt: '2027-03-02T10:00:00Z' },
@@ -41,14 +41,46 @@ describe('time-trial start times', () => {
     expect(times.get('e-elite-2')).toBe('10:01:00');
   });
 
+  it('compares registration instants, runs overlapping groups one rider at a time, and gives no time past midnight', () => {
+    const { config, race, juniors, seniors, j1, elite } = ttEvent();
+    // The same instant written two ways sorts as equal; the earlier instant wins even when written with an offset.
+    const order = timeTrialStartTimes(config, race.id, [
+      { entryId: 'later', categoryId: j1.id, registeredAt: '2027-03-01T10:00:00.500Z' },
+      { entryId: 'earlier', categoryId: j1.id, registeredAt: '2027-03-01T02:00:00-08:00' },
+    ]).times;
+    expect([order.get('earlier'), order.get('later')]).toEqual(['09:00:00', '09:00:30']);
+
+    // Both groups set to 09:00: the seniors follow on after the juniors' last rider, never at the same second.
+    seniors.startTime = '09:00';
+    const both = timeTrialStartTimes(config, race.id, [
+      { entryId: 'j-a', categoryId: j1.id, registeredAt: '2027-03-01T10:00:00Z' },
+      { entryId: 'j-b', categoryId: j1.id, registeredAt: '2027-03-02T10:00:00Z' },
+      { entryId: 's-a', categoryId: elite.id, registeredAt: '2027-03-01T10:00:00Z' },
+    ]).times;
+    expect(new Set(both.values()).size).toBe(3);
+    expect(both.get('s-a')).toBe('09:01:30');
+
+    // A group starting at 23:59 with a 60-second interval: the second rider would go after midnight and gets no time.
+    juniors.startTime = '23:59';
+    juniors.intervalSeconds = 60;
+    seniors.startTime = '23:00';
+    const late = timeTrialStartTimes(config, race.id, [
+      { entryId: 'first', categoryId: j1.id, registeredAt: '2027-03-01T10:00:00Z' },
+      { entryId: 'second', categoryId: j1.id, registeredAt: '2027-03-02T10:00:00Z' },
+    ]);
+    expect(late.times.get('first')).toBe('23:59:00');
+    expect(late.times.has('second')).toBe(false);
+    expect(late.pastMidnight).toEqual(['second']);
+  });
+
   it('gives no times outside a time trial or for a group without an interval', () => {
     const { config, race, juniors, j1 } = ttEvent();
     const entries = [{ entryId: 'e1', categoryId: j1.id, registeredAt: '2027-03-01T10:00:00Z' }];
     juniors.intervalSeconds = null;
-    expect(timeTrialStartTimes(config, race.id, entries).size).toBe(0);
+    expect(timeTrialStartTimes(config, race.id, entries).times.size).toBe(0);
     juniors.intervalSeconds = 30;
     race.discipline = 'road_race';
-    expect(timeTrialStartTimes(config, race.id, entries).size).toBe(0);
+    expect(timeTrialStartTimes(config, race.id, entries).times.size).toBe(0);
   });
 
   it('blocks publishing a TT start group without an interval, and warns about a TT category without a distance', () => {

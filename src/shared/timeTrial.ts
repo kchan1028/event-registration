@@ -2,9 +2,8 @@ import type { EventConfig } from './schema';
 
 /**
  * Individual time-trial start times (product.md "Omnium and stage-race setup", owner decisions November 29, 2026).
- * Riders go one at a time. Each start group runs from its own first start time; within it, riders are ordered by the
- * category schedule, then by when they registered (earliest first). Each rider starts at the group's first start time
- * plus their position times the group's interval. Team time trials are not supported.
+ * Riders go one at a time. Within a start group, riders are ordered by the category schedule, then by when they
+ * registered (earliest first), and spaced by the group's interval from its first start time. Team time trials are not supported.
  */
 export interface TimeTrialEntry {
   entryId: string;
@@ -13,27 +12,49 @@ export interface TimeTrialEntry {
   registeredAt: string;
 }
 
-/** Start time per entry as `HH:MM:SS`, for the entries in one time-trial race whose start group has a time and interval. */
-export function timeTrialStartTimes(config: EventConfig, raceId: string, entries: readonly TimeTrialEntry[]): Map<string, string> {
-  const times = new Map<string, string>();
+export interface TimeTrialSchedule {
+  /** Start time per entry as `HH:MM:SS` on the race day. */
+  times: Map<string, string>;
+  /** Entries whose turn would fall after midnight: they get no time, so the organizer can move a start earlier. */
+  pastMidnight: string[];
+}
+
+const DAY = 24 * 60 * 60;
+
+/**
+ * Start times for the entries in one time-trial race. One rider goes at a time across the whole race: start groups run
+ * in start-time order, and a group whose first start comes before the previous group's last rider has gone follows on
+ * one interval after that rider. Groups without a start time or interval are left out.
+ */
+export function timeTrialStartTimes(config: EventConfig, raceId: string, entries: readonly TimeTrialEntry[]): TimeTrialSchedule {
+  const schedule: TimeTrialSchedule = { times: new Map(), pastMidnight: [] };
   const race = config.races.find((r) => r.id === raceId);
-  if (race?.discipline !== 'time_trial') return times;
+  if (race?.discipline !== 'time_trial') return schedule;
   const categories = new Map(config.categories.map((c) => [c.id, c]));
-  for (const group of config.startGroups.filter((g) => g.raceId === raceId)) {
-    if (!group.startTime || !group.intervalSeconds) continue;
+  const groups = config.startGroups
+    .filter((g) => g.raceId === raceId && g.startTime && g.intervalSeconds)
+    .sort((a, b) => a.startTime!.localeCompare(b.startTime!) || (a.id < b.id ? -1 : 1));
+  let lastStart: number | null = null;
+  for (const group of groups) {
+    const interval = group.intervalSeconds!;
     const riders = entries
       .filter((e) => categories.get(e.categoryId)?.startGroupId === group.id)
       .sort((a, b) =>
         categories.get(a.categoryId)!.sortOrder - categories.get(b.categoryId)!.sortOrder ||
-        a.registeredAt.localeCompare(b.registeredAt) ||
+        Date.parse(a.registeredAt) - Date.parse(b.registeredAt) ||
         (a.entryId < b.entryId ? -1 : a.entryId > b.entryId ? 1 : 0),
       );
-    const [h, m] = group.startTime.split(':').map(Number);
-    const first = (h * 60 + m) * 60;
-    riders.forEach((e, i) => times.set(e.entryId, clock(first + i * group.intervalSeconds!)));
+    const [h, m] = group.startTime!.split(':').map(Number);
+    let next = Math.max((h * 60 + m) * 60, lastStart === null ? 0 : lastStart + interval);
+    for (const e of riders) {
+      if (next >= DAY) schedule.pastMidnight.push(e.entryId);
+      else schedule.times.set(e.entryId, clock(next));
+      lastStart = next;
+      next += interval;
+    }
   }
-  return times;
+  return schedule;
 }
 
 const clock = (seconds: number) =>
-  [Math.floor(seconds / 3600) % 24, Math.floor(seconds / 60) % 60, seconds % 60].map((n) => String(n).padStart(2, '0')).join(':');
+  [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60].map((n) => String(n).padStart(2, '0')).join(':');
