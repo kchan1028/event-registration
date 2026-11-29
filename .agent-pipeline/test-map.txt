@@ -3,16 +3,19 @@
 # or add it under test_map in AGENTS.md.
 src/server/app.ts=e2e/decline-notice-delivery.spec.ts
 src/server/app.ts=e2e/entries-export-privacy.spec.ts
+src/server/app.ts=e2e/omnium-nominations.spec.ts
 src/server/app.ts=e2e/org-templates.spec.ts
 src/server/app.ts=e2e/organizer-mfa.spec.ts
 src/server/app.ts=e2e/registration-filters.spec.ts
 src/server/auth.ts=e2e/organizer-mfa.spec.ts
+src/server/db.ts=e2e/omnium-nominations.spec.ts
 src/server/db.ts=e2e/org-templates.spec.ts
 src/server/db.ts=e2e/public-event-lock.spec.ts
 src/server/db.ts=e2e/withdrawal-decline-notice.spec.ts
 src/server/email.ts=e2e/decline-notice-delivery.spec.ts
 src/server/email.ts=e2e/withdrawal-decline-notice.spec.ts
 src/server/identity.ts=e2e/organizer-participant-history.spec.ts
+src/server/omniumNominations.ts=e2e/omnium-nominations.spec.ts
 src/server/orders.ts=e2e/public-event-lock.spec.ts
 src/server/orgTemplates.ts=e2e/org-templates.spec.ts
 src/server/savedViews.ts=e2e/registration-filters.spec.ts
