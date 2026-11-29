@@ -138,7 +138,7 @@ test('an organizer saves a published setup and starts a draft with no riders', {
   const copiedAt = draft.config.event.copiedFrom!.copiedAt;
   const dateText = await page.evaluate((iso) => new Date(iso).toLocaleDateString(), copiedAt);
   const checklist = page.getByRole('region', { name: 'Review this copy before publishing' });
-  await expect(checklist).toContainText(`Copied from ${source.config.event.name} (published version 1) on ${dateText}.`);
+  await expect(checklist).toContainText(`Started from the template “Weekend setup”, version 1, saved from ${source.config.event.name} (published version 1) on ${dateText}.`);
   await expect(checklist).toContainText('No riders, registrations, payments or signatures were copied.');
   const review = draft.config.event.copiedFrom!.review;
   const items = checklist.getByRole('listitem');

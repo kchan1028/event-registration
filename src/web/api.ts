@@ -352,6 +352,18 @@ export async function downloadFile(url: string): Promise<void> {
   saveBlob(name, await res.blob());
 }
 
+/** An organization's saved event setup (src/server/orgTemplates.ts). */
+export interface OrgTemplate {
+  id: string;
+  name: string;
+  version: number;
+  sourceEventId: string;
+  sourceVersion: number;
+  season: number;
+  ruleSource: string;
+  createdAt: string;
+}
+
 export interface MemberList {
   /** Server time when the list was assembled. Older servers can omit it. */
   asOf?: string;
@@ -404,6 +416,9 @@ export const api = {
   createOrganization: (name: string) => request<{ id: string; name: string }>('POST', '/api/organizations', { name }),
   createEvent: (orgId: string, input: CreateEventInput) => request<EventPayload>('POST', `/api/organizations/${orgId}/events`, input),
   copyEvent: (eventId: string, name: string) => request<EventPayload>('POST', `/api/events/${eventId}/copy`, { name }),
+  saveTemplate: (eventId: string, name: string) => request<OrgTemplate>('POST', `/api/events/${eventId}/templates`, { name }),
+  orgTemplates: (orgId: string) => request<OrgTemplate[]>('GET', `/api/organizations/${orgId}/templates`),
+  eventFromTemplate: (orgId: string, templateId: string, name: string) => request<EventPayload>('POST', `/api/organizations/${orgId}/templates/${templateId}/events`, { name }),
   createDemo: () => request<{ organizationId: string; eventId: string }>('POST', '/api/demo'),
   createOmnium: () => request<{ organizationId: string; eventId: string }>('POST', '/api/demo/berkeley-omnium'),
   event: (id: string) => request<EventPayload>('GET', `/api/events/${id}`),

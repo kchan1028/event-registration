@@ -8,6 +8,7 @@ import { useLoad } from './useLoad';
 import { Field, Icon, Pending, ThemeToggle } from './ui';
 import { AccountMenu } from './auth';
 import { TeamPanel } from './Team';
+import { StartFromTemplate } from './OrgTemplates';
 import { can, ROLE_LABELS, type Role } from '../shared/roles';
 
 const TEMPLATE_LABELS: Record<Template, { title: string; detail: string }> = {
@@ -181,7 +182,12 @@ export function Home() {
                     ))}
                   </ul>
                 )}
-                {can(org.roles, 'event.edit') && <CreateEvent orgId={org.id} onError={setError} />}
+                {can(org.roles, 'event.edit') && (
+                  <>
+                    <CreateEvent orgId={org.id} onError={setError} />
+                    <StartFromTemplate orgId={org.id} onError={setError} />
+                  </>
+                )}
                 {can(org.roles, 'members.manage') && <TeamPanel orgId={org.id} orgName={org.name} />}
               </article>
             ))}

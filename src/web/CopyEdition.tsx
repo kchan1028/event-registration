@@ -16,7 +16,8 @@ export function CopiedFromChecklist({ config }: { config: EventConfig }) {
     <section className="pending" aria-labelledby="copied-from-heading">
       <h3 id="copied-from-heading">Review this copy before publishing</h3>
       <p className="small">
-        Copied from {from.eventName}
+        {from.template ? `Started from the template “${from.template.name}”, version ${from.template.version}, saved from ` : 'Copied from '}
+        {from.eventName}
         {from.version === null ? ' (its unpublished draft)' : ` (published version ${from.version})`} on {new Date(from.copiedAt).toLocaleDateString()}. No riders,
         registrations, payments or signatures were copied.
       </p>
