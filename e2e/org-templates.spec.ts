@@ -87,6 +87,14 @@ test('an organizer saves a published setup and starts a draft with no riders', {
     eventName: source.config.event.name,
     template: { id: saved.id, name: 'Weekend setup', version: 1 },
   });
+  // Every collection survives the copy, so the id and reference checks below are not passing on empty lists.
+  for (const key of ['days', 'races', 'displayGroups', 'startGroups', 'categories', 'capacityPools'] as const) {
+    expect(draft.config[key]).toHaveLength(source.config[key].length);
+  }
+  expect(draft.config.registration.bundles).toHaveLength(source.config.registration.bundles.length);
+  expect(draft.config.categories.length).toBeGreaterThan(0);
+  expect(draft.config.registration.bundles.length).toBeGreaterThan(0);
+  expect(draft.config.event.copiedFrom!.review.length).toBeGreaterThan(0);
   expect(draft.config.categories.every((category) => category.registration.opensAt === null && category.registration.closesAt === null)).toBe(true);
   for (const key of ['days', 'races', 'displayGroups', 'startGroups', 'categories'] as const) {
     expect(sharesId(source.config[key], draft.config[key])).toBe(false);
