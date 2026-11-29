@@ -34,12 +34,14 @@ function trimNumber(n: number): string {
 export const NO_START_TIME_SORT_KEY = '99:99';
 
 /** 24-hour "08:05" to "8:05 AM". */
+/** "08:05" as "8:05 AM". A time trial's per-rider "08:05:30" keeps its seconds: "8:05:30 AM". */
 export function formatTime(t: string | null): string {
   if (!t) return 'No start time';
-  const [h, m] = t.split(':').map(Number);
+  const [h, m, s] = t.split(':').map(Number);
   const suffix = h >= 12 ? 'PM' : 'AM';
   const h12 = h % 12 === 0 ? 12 : h % 12;
-  return `${h12}:${String(m).padStart(2, '0')} ${suffix}`;
+  const seconds = s === undefined ? '' : `:${String(s).padStart(2, '0')}`;
+  return `${h12}:${String(m).padStart(2, '0')}${seconds} ${suffix}`;
 }
 
 export function formatDate(iso: string): string {

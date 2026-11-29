@@ -33,7 +33,7 @@ Cancellation download labels are Implemented locally: filenames and HTTP headers
 |---|---|---|---|
 | `race_date` | Date of the race | `YYYY-MM-DD` | `2027-04-17` |
 | `race` | Race name as configured | Text | `Demo Harbor Criterium: pricing and eligibility lab` |
-| `start_time` | Start group's start time | 24-hour `HH:MM`, local time | `09:00` |
+| `start_time` | Start group's start time. In an individual time trial (November 29, 2026), each rider's own start time with seconds (`09:00:30`), in start order; blank for a rider whose turn would fall after midnight | 24-hour `HH:MM`, local time | `09:00` |
 | `start_group` | Riders who start together | Text | `Men Cat 4/5` |
 | `category_code` | Timer classification code for scoring and awards | Text | `DVC-M45` |
 | `category` | Registration category name riders see | Text | `Men Cat 4/5` |
