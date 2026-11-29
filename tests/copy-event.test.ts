@@ -21,6 +21,18 @@ describe('copying an event as its next edition', () => {
     const { eventId } = (await app.inject({ method: 'POST', url: '/api/demo' })).json<{ eventId: string }>();
     const { config } = (await app.inject({ url: `/api/events/${eventId}` })).json<{ config: EventConfig }>();
 
+    // A race and a category that share an id still get different fresh ids, each reference resolving to its own kind.
+    {
+      const shared = structuredClone(config);
+      const raceId = shared.races[0].id;
+      const cat = shared.categories.find((c) => c.raceId !== raceId)!;
+      shared.categories = shared.categories.map((c) => (c === cat ? { ...c, id: raceId } : c));
+      const out = copyEventConfig(shared, { eventId, version: 1, eventName: 'x' }, 'x', '2027-01-05T12:00:00.000Z');
+      const newRace = out.races[0].id;
+      const newCat = out.categories[shared.categories.indexOf(shared.categories.find((c) => c.id === raceId)!)];
+      expect(newCat.id).not.toBe(newRace);
+      expect(out.categories.filter((c) => c.raceId === newRace).length).toBe(shared.categories.filter((c) => c.raceId === raceId).length);
+    }
     // Ordinary text equal to an id is left alone: only id fields and references are rewritten.
     config.categories[0].description = config.categories[1].id;
     const copy = copyEventConfig(config, { eventId, version: 3, eventName: config.event.name }, 'Next season', '2027-01-05T12:00:00.000Z');

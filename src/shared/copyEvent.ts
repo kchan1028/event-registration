@@ -20,38 +20,42 @@ export interface CopySource {
 }
 
 export function copyEventConfig(source: EventConfig, from: CopySource, name: string, copiedAt: string): EventConfig {
-  const ids = new Map<string, string>();
-  const fresh = (prefix: string) => (old: { id: string }) => ids.set(old.id, newId(prefix));
-  source.days.forEach(fresh('day'));
-  source.races.forEach(fresh('race'));
-  source.displayGroups.forEach(fresh('grp'));
-  source.startGroups.forEach(fresh('start'));
-  source.capacityPools.forEach(fresh('pool'));
-  source.registration.bundles.forEach(fresh('bundle'));
-  for (const c of source.categories) {
-    ids.set(c.id, newId('cat'));
-    c.questions?.forEach(fresh('q'));
-  }
-  // Only id fields and the fields that reference them are rewritten, so ordinary text (a name, a description) is never
-  // changed even if it happens to equal an id. Eligibility path ids are local to their category and stay as they are.
-  const to = (old: string) => ids.get(old) ?? old;
-  const toNullable = (old: string | null) => (old === null ? null : to(old));
+  // One map per kind of part, so a race and a category that happen to share an id cannot be confused, and every
+  // reference is resolved against the kind of part it points to. Only id fields and references are rewritten, so
+  // ordinary text (a name, a description) is never changed. Eligibility path ids are local to their category and stay.
+  const mapOf = (prefix: string, items: { id: string }[]) => {
+    const map = new Map(items.map((x) => [x.id, newId(prefix)]));
+    return (old: string) => map.get(old) ?? old;
+  };
+  const day = mapOf('day', source.days);
+  const race = mapOf('race', source.races);
+  const group = mapOf('grp', source.displayGroups);
+  const start = mapOf('start', source.startGroups);
+  const category = mapOf('cat', source.categories);
+  const pool = mapOf('pool', source.capacityPools);
+  const bundle = mapOf('bundle', source.registration.bundles);
   const config = structuredClone(source);
-  for (const d of config.days) d.id = to(d.id);
-  for (const r of config.races) Object.assign(r, { id: to(r.id), dayId: to(r.dayId) });
-  for (const g of config.displayGroups) g.id = to(g.id);
-  for (const s of config.startGroups) Object.assign(s, { id: to(s.id), raceId: to(s.raceId) });
+  for (const d of config.days) d.id = day(d.id);
+  for (const r of config.races) Object.assign(r, { id: race(r.id), dayId: day(r.dayId) });
+  for (const g of config.displayGroups) g.id = group(g.id);
+  for (const s of config.startGroups) Object.assign(s, { id: start(s.id), raceId: race(s.raceId) });
   for (const c of config.categories) {
-    Object.assign(c, { id: to(c.id), raceId: to(c.raceId), displayGroupId: toNullable(c.displayGroupId), startGroupId: toNullable(c.startGroupId) });
-    for (const q of c.questions ?? []) q.id = to(q.id);
+    Object.assign(c, {
+      id: category(c.id),
+      raceId: race(c.raceId),
+      displayGroupId: c.displayGroupId === null ? null : group(c.displayGroupId),
+      startGroupId: c.startGroupId === null ? null : start(c.startGroupId),
+    });
+    // Nothing else in the configuration refers to a question, so each simply gets a fresh id.
+    for (const q of c.questions ?? []) q.id = newId('q');
   }
   for (const p of config.capacityPools) {
-    Object.assign(p, { id: to(p.id), memberCategoryIds: p.memberCategoryIds.map(to), memberStartGroupIds: p.memberStartGroupIds.map(to) });
+    Object.assign(p, { id: pool(p.id), memberCategoryIds: p.memberCategoryIds.map(category), memberStartGroupIds: p.memberStartGroupIds.map(start) });
   }
-  for (const b of config.registration.bundles) Object.assign(b, { id: to(b.id), raceIds: b.raceIds.map(to) });
+  for (const b of config.registration.bundles) Object.assign(b, { id: bundle(b.id), raceIds: b.raceIds.map(race) });
   for (const rate of config.registration.riderRates ?? []) {
-    if (rate.categoryIds) rate.categoryIds = rate.categoryIds.map(to);
-    for (const price of rate.racePrices) price.raceId = to(price.raceId);
+    if (rate.categoryIds) rate.categoryIds = rate.categoryIds.map(category);
+    for (const price of rate.racePrices) price.raceId = race(price.raceId);
   }
 
   config.event.name = name;
