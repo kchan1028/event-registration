@@ -199,11 +199,15 @@ export const eventConfigSchema = z.object({
   registration: registrationSettingsSchema.prefault(DEFAULT_REGISTRATION_SETTINGS),
   days: z.array(z.object({ id, date, label: z.string().max(60) })).min(1).max(7),
   races: z
-    .array(z.object({ id, dayId: id, name: z.string().max(120), discipline: z.enum(['road_race', 'criterium']), course: z.string().max(200) }))
+    .array(z.object({ id, dayId: id, name: z.string().max(120), discipline: z.enum(['road_race', 'criterium', 'time_trial']), course: z.string().max(200) }))
     .max(20),
   displayGroups: z.array(z.object({ id, name: z.string().max(80), sortOrder: z.number().int() })).max(40),
   startGroups: z
-    .array(z.object({ id, raceId: id, name: z.string().max(80), startTime: time.nullable(), stagingTime: time.nullable(), fieldLimit: limit }))
+    .array(z.object({
+      id, raceId: id, name: z.string().max(80), startTime: time.nullable(), stagingTime: time.nullable(), fieldLimit: limit,
+      /** Time trials only: seconds between riders, 10 to 300. In a TT race, `startTime` is when the first rider goes. */
+      intervalSeconds: z.number().int().min(10).max(300).nullable().optional(),
+    }))
     .max(100),
   categories: z.array(categorySchema).max(300),
   capacityPools: z

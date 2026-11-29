@@ -512,7 +512,7 @@ function Rail({ draft, route, activeRaceId, errors, warnings }: { draft: Draft; 
   );
 }
 
-const DISCIPLINE: Record<string, string> = { road_race: 'Road race', criterium: 'Criterium' };
+const DISCIPLINE: Record<string, string> = { road_race: 'Road race', criterium: 'Criterium', time_trial: 'Time trial' };
 
 function RaceHeader({ draft, raceId }: { draft: Draft; raceId: string }) {
   const { config } = draft;

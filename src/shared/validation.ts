@@ -60,6 +60,10 @@ export function validateConfig(config: EventConfig, entries: readonly CapacityEn
     if (!race) add('error', `sg.${sg.id}.race`, `${label} belongs to a race that no longer exists.`, { kind: 'startGroup', id: sg.id });
     if (!sg.name.trim()) add('error', `sg.${sg.id}.name`, 'A start group needs a name.', { kind: 'startGroup', id: sg.id });
     if (!sg.startTime) add('error', `sg.${sg.id}.time`, `${label} needs a start time.`, { kind: 'startGroup', id: sg.id });
+    // Time trials send riders one at a time, so each start group needs the gap between riders.
+    if (race?.discipline === 'time_trial' && !sg.intervalSeconds) {
+      add('error', `sg.${sg.id}.interval`, `${label} needs the seconds between riders (10 to 300) for the time trial.`, { kind: 'startGroup', id: sg.id });
+    }
     if (members.length === 0) add('warning', `sg.${sg.id}.empty`, `${label} has no categories.`, { kind: 'startGroup', id: sg.id });
     if (sg.stagingTime && sg.startTime && sg.stagingTime > sg.startTime) {
       add('error', `sg.${sg.id}.staging`, `${label}: staging time is after the start time.`, { kind: 'startGroup', id: sg.id });
@@ -134,6 +138,8 @@ export function validateConfig(config: EventConfig, entries: readonly CapacityEn
     if (cat.length.kind === 'unset') add('error', `cat.${cat.id}.length`, `${name} needs a race length (distance, laps, or duration).`, t);
     else if (race?.discipline === 'road_race' && cat.length.kind === 'duration') {
       add('warning', `cat.${cat.id}.length-kind`, `${name} is a road race measured by time, which is unusual.`, t);
+    } else if (race?.discipline === 'time_trial' && cat.length.kind !== 'distance') {
+      add('warning', `cat.${cat.id}.length-kind`, `${name} is a time trial; set its distance.`, t);
     }
 
     const paths = cat.eligibility.paths;
