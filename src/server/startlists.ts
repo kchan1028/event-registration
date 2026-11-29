@@ -159,8 +159,9 @@ export function createStartLists(db: Db, repo: Repo, orders: Orders, clock: () =
 
     /** Lock a race's start list: save a snapshot of the current list and record the lock against it. */
     /**
-     * Saves the organizer's start order for one time-trial start group: the listed confirmed entries go first in this
-     * order, and any entry not listed follows in the default order. Each entry may appear once.
+     * Saves the organizer's start order for one time-trial start group, before the race's start list is locked: the
+     * listed confirmed entries go first in this order, and any entry not listed follows in the default order. Each entry
+     * may appear once.
      */
     async setTimeTrialOrder(eventId: string, raceId: string, startGroupId: string, entryIds: string[], accountId: string) {
       return db.transaction(async () => {
@@ -168,6 +169,9 @@ export function createStartLists(db: Db, repo: Repo, orders: Orders, clock: () =
         const loaded = await load(eventId);
         const race = requireRace(loaded.config, raceId);
         if (race.discipline !== 'time_trial') throw new HttpError(409, 'Only a time trial has a rider-by-rider start order.');
+        // Owner decision: the order can be changed before the start list is locked. After that, riders see the locked
+        // times, so a new order would contradict what was sent.
+        if (await currentLock(eventId, raceId)) throw new HttpError(409, 'This start list is locked, so the start order can no longer change. Riders have the locked times.');
         const group = loaded.config.startGroups.find((g) => g.id === startGroupId && g.raceId === raceId);
         if (!group) throw new HttpError(404, 'That start group is not in this race.');
         if (new Set(entryIds).size !== entryIds.length) throw new HttpError(400, 'Each rider can appear once in the start order.');

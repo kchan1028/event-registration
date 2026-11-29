@@ -47,6 +47,12 @@ describe('time-trial start order', () => {
     const critGroup = config.startGroups.find((g) => g.raceId === crit.id)!;
     expect((await app.inject({ method: 'PUT', url: `/api/events/${eventId}/start-lists/${crit.id}/time-trial-order`, payload: { startGroupId: critGroup.id, entryIds: [] } })).statusCode).toBe(409);
 
+    // Once the start list is locked, the order is fixed: riders have the locked times.
+    expect((await app.inject({ method: 'POST', url: `/api/events/${eventId}/start-lists/${race.id}/lock` })).statusCode).toBeLessThan(300);
+    const locked = await app.inject({ method: 'PUT', url, payload: { startGroupId: group.id, entryIds: [...reversed].reverse() } });
+    expect(locked.statusCode).toBe(409);
+    expect((await rowsOf()).filter((r) => r.group === groupName).map((r) => r.entryId)).toEqual(reversed);
+
     // A check-in volunteer cannot change start lists.
     const volunteer = 'order.volunteer@example.test';
     expect((await app.inject({ method: 'POST', url: `/api/organizations/${organizationId}/members`, payload: { email: volunteer, role: 'check_in_volunteer' } })).statusCode).toBeLessThan(300);

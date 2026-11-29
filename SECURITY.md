@@ -60,7 +60,7 @@ Financial-preflight reads require current event finance authority and an event-s
 
 ## Time-trial start order (Implemented locally)
 
-`PUT /api/events/:id/start-lists/:raceId/time-trial-order` needs the `startlists` permission (non-members get 404) and accepts only confirmed entries in that time-trial start group, each once. It stores entry ids only and changes no entry, payment or readiness.
+`PUT /api/events/:id/start-lists/:raceId/time-trial-order` needs the `startlists` permission (non-members get 404) and accepts only confirmed entries in that time-trial start group, each once, and only before the race's start list is locked. It stores entry ids only and changes no entry, payment or readiness.
 
 ## Omnium nomination review (Implemented locally)
 
