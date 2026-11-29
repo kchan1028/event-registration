@@ -2,7 +2,7 @@
 // @covers src/shared/pricing.ts
 import { expect, test } from './fixtures';
 
-test('an organizer can set and remove overall participation on a package', async ({ page }) => {
+test('an organizer can set and remove overall participation on a package', { tag: '@smoke' }, async ({ page }) => {
   const created = await page.request.post('/api/demo/berkeley-omnium');
   expect(created.status(), await created.text()).toBe(201);
   const { eventId } = await created.json() as { eventId: string };
