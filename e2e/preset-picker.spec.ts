@@ -162,3 +162,42 @@ test('closing the preset picker adds nothing, and one added preset blocks publis
   await expect(page.locator('#main').getByRole('button', { name: /Junior boys 15-16: Added from the Berkeley Omnium example \(2026 season\)/ })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Publish version 1' })).toBeDisabled();
 });
+
+test('a weekend can use different collegiate, junior, and women’s presets on each day', async ({ page }) => {
+  const org = await page.request.post('/api/organizations', { data: { name: 'Fictional Preset Weekend' } });
+  expect(org.status(), await org.text()).toBe(201);
+  const { id: organizationId } = await org.json() as { id: string };
+  const draft = await page.request.post(`/api/organizations/${organizationId}/events`, {
+    data: { name: 'Fictional Preset Weekend', template: 'weekend', startDate: '2027-05-01', timeZone: 'America/Los_Angeles', venue: '' },
+  });
+  expect(draft.status(), await draft.text()).toBe(201);
+  const { id: eventId, config } = await draft.json() as { id: string; config: Config };
+  const [road, criterium] = config.races;
+  const selections = [
+    { raceId: road.id, names: ['Collegiate men A', 'Junior girls 15-16', "Women's Long Race"] },
+    { raceId: criterium.id, names: ["Women's Collegiate C/D", 'Junior 15-16', "Women's 4/Novice"] },
+  ];
+
+  for (const { raceId, names } of selections) {
+    await page.goto(`/#/events/${eventId}/race/${raceId}`);
+    await page.getByRole('button', { name: 'Add from presets' }).click();
+    const picker = page.getByRole('region', { name: 'Add categories from presets' });
+    for (const name of names) {
+      await picker.getByRole('checkbox', { name, exact: true }).check();
+    }
+    await picker.getByRole('button', { name: 'Add 3 categories' }).click();
+    for (const name of names) {
+      await expect(page.locator('.cat-row').filter({ hasText: name })).toBeVisible();
+    }
+    await expect(page.locator('.save')).toContainText('All changes saved');
+  }
+
+  const updated = await page.request.get(`/api/events/${eventId}`);
+  expect(updated.status(), await updated.text()).toBe(200);
+  const { config: saved } = await updated.json() as { config: Config };
+  for (const { raceId, names } of selections) {
+    const categories = saved.categories.filter((category) => category.raceId === raceId);
+    expect(categories.map((category) => category.name).sort()).toEqual([...names].sort());
+    expect(categories.every((category) => category.needsReview)).toBe(true);
+  }
+});
