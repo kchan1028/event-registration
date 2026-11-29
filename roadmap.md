@@ -555,6 +555,8 @@ Deliverables:
 
 Copied setups and saved-template drafts require checklist acknowledgement on first publication. The server checks the saved revision and preserves the recorded source on draft saves. Broader stage-race and template case-study coverage remains open.
 
+The [three-stage package check](e2e/omnium-timer-export.spec.ts) verifies the $160 time trial, road race, and criterium package locally with fictional riders. It covers standalone prices, rejection of the whole package when the time trial is full, 30-second time trial starts, and the reviewed overall code on each stage’s timer export. The test configures one category per stage through the organizer API. Dedicated organizer controls for cross-day category mappings remain open.
+
 Local exit gate: Verify the listed technical deliverables and the scripted successor handoff. The Berkeley rehearsal has passed. Stage-race setup, participant workflows, reporting, credits and remaining template checks stay open.
 
 Adoption is closed for the current scope. If reopened, the committee explicitly chooses adoption based on demonstrated workload savings and operational readiness. Migrate only before registration opens, unless an exceptional migration plan has been separately agreed. Never assume existing waiver signatures or payment credentials can be moved.
