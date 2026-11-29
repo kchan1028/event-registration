@@ -878,6 +878,7 @@ function ChooseRaces({ ev, draft, update, kiosk }: { ev: PublicEvent; draft: Dra
                 <input type="checkbox" checked={draft.bundleIntent === b.id} disabled={draft.bundleIntent !== b.id && unavailableBundleIds.includes(b.id)} onChange={(e) => update((d) => ({ ...d, bundleIntent: e.target.checked ? b.id : null }))} />
                 <span>
                   I want the <strong>{b.name}</strong> ({b.priceCents !== null ? packageRates(config, b).length ? 'one entry per race; see the Omnium pricing comparison' : `${formatCents(b.priceCents)} for one race each day` : `save ${formatCents(b.discountCents)}`})
+                  {b.omnium && <>. Request overall participation for {b.omnium.label}.</>}
                 </span>
               </label>
               {unavailableBundleIds.includes(b.id) && <p className="small text-warn">This package includes a cancelled race and is unavailable for a new registration. Uncheck it if it was previously selected.</p>}

@@ -156,7 +156,7 @@ export function quote(config: EventConfig, categoryIds: readonly string[], onDat
     best.picked.forEach((l) => inBundle.add(l));
     appliedBundle = {
       id: best.b.id, name: best.b.name, discountCents: applied,
-      ...(best.b.omnium ? { omnium: {
+      ...(best.b.omnium && best.b.id === bundleIntent ? { omnium: {
         ...best.b.omnium,
         categoryIds: best.picked.map((l) => l.categoryId),
         status: 'needs_review' as const,

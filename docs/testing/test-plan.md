@@ -330,7 +330,7 @@ The desk shift in `e2e/handoff.spec.ts` uses separate fictional volunteer accoun
 
 ### Registration correction and reservation recovery
 
-Check package intent in `tests/orders.test.ts` and `e2e/checkout.spec.ts`. An explicit package needs an eligible entry in every included race. An incomplete, removed or inapplicable package holds nothing. A valid explicit choice is priced even when another package would save more. Clearing a removed package is an explicit action. Existing recorded reservations recover their original quote after the package is removed.
+Check package intent in `tests/orders.test.ts` and `e2e/checkout.spec.ts`. An explicit package needs an eligible entry in every included race. An incomplete, removed or inapplicable package holds nothing. A valid explicit choice is priced even when another package would save more. Clearing a removed package is an explicit action. Existing recorded reservations recover their original quote after the package is removed. Run `e2e/overall-settings.spec.ts` to verify that an organizer can enable, edit, and remove overall participation. Check `tests/pricing.test.ts` for automatic savings without a nomination and explicit package checkout with a nomination.
 
 Racer details should align paired inputs when either field shows helper text or an inline error. The checkout validation recovery test checks desktop alignment and single-column reflow at 360px in Chromium.
 
