@@ -6,6 +6,7 @@ import type { EventConfig, RefundRules } from '../shared/schema';
 import { ApiError } from './api';
 import type { Draft } from './Builder';
 import { CopiedFromChecklist, CopyAsNextEdition } from './CopyEdition';
+import { SaveAsTemplate } from './OrgTemplates';
 import { TIME_ZONES } from './format';
 import { dayHue, Field, Icon, IntInput, MoneyInput } from './ui';
 
@@ -332,6 +333,7 @@ export function EventSettings({ draft }: { draft: Draft }) {
       </section>
 
       <CopyAsNextEdition draft={draft} />
+      <SaveAsTemplate draft={draft} />
     </div>
   );
 }
