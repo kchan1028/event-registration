@@ -52,8 +52,15 @@ test('organizers add the same masters presets as separate road race starts and a
 
   const { config } = (await (await page.request.get(`/api/events/${created.id}`)).json()) as { config: Config };
   const inRace = (id: string) => config.categories.filter((c) => c.raceId === id);
+  const names = ['Masters 35+ 3/4', 'Masters 50+ 3/4'];
+  const startOf = (c: { startGroupId: string | null }) => config.startGroups.find((s) => s.id === c.startGroupId);
+  // Road race: both categories saved, each in its own existing start.
+  expect(inRace(rr.id).map((c) => c.name).sort()).toEqual(names);
+  expect(inRace(rr.id).every((c) => startOf(c))).toBe(true);
   expect(new Set(inRace(rr.id).map((c) => c.startGroupId)).size).toBe(2);
+  // Criterium: both categories saved, both in the one named shared start.
+  expect(inRace(crit.id).map((c) => c.name).sort()).toEqual(names);
+  expect(inRace(crit.id).map((c) => startOf(c)?.name)).toEqual(['Masters 35+/50+ 3/4', 'Masters 35+/50+ 3/4']);
   expect(new Set(inRace(crit.id).map((c) => c.startGroupId)).size).toBe(1);
-  expect(config.startGroups.find((s) => s.id === inRace(crit.id)[0].startGroupId)!.name).toBe('Masters 35+/50+ 3/4');
   expect(config.categories.every((c) => c.needsReview)).toBe(true);
 });
