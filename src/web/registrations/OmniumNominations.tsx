@@ -14,10 +14,12 @@ export function OmniumNominations({ eventId, refreshKey }: { eventId: string; re
   // After a review is saved the list is read again. Reviews on different rows can finish in any order, but a read
   // started later sees every review saved before it began, so only the most recently started read is shown.
   const reads = useRef(0);
+  // Once the review is saved the form is done, even if reading the list again fails: then the list the save returned
+  // is shown, so a retry never records the same review twice.
   const review = async (orderId: string, decision: 'accepted' | 'declined', reason: string) => {
-    await api.reviewOmniumNomination(eventId, orderId, decision, reason);
+    const saved = await api.reviewOmniumNomination(eventId, orderId, decision, reason);
     const mine = ++reads.current;
-    const list = await api.omniumNominations(eventId);
+    const list = await api.omniumNominations(eventId).catch(() => saved);
     if (mine === reads.current) setItems(list);
   };
   if (!items || items.length === 0) return error ? <p className="alert alert--error">{error}</p> : null;

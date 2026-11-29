@@ -69,7 +69,8 @@ describe('omnium nomination review', () => {
   it('reopens a review only when a nominated entry changes after it', async () => {
     // A ticking clock, so each step happens after the one before.
     let tick = Date.parse('2027-03-15T18:00:00Z');
-    const { app } = await testApp({ now: () => new Date((tick += 1000)) });
+    let frozen = false;
+    const { app } = await testApp({ now: () => new Date(frozen ? tick : (tick += 1000)) });
     const { eventId } = (await app.inject({ method: 'POST', url: '/api/demo/berkeley-omnium' })).json<{ eventId: string }>();
     const { config } = (await app.inject({ url: `/api/events/${eventId}` })).json<{ config: EventConfig }>();
     expect((await publishReviewed(app, `/api/events/${eventId}`, { acknowledgeWarnings: true })).statusCode).toBe(200);
@@ -81,6 +82,8 @@ describe('omnium nomination review', () => {
     const url = `/api/events/${eventId}/omnium-nominations`;
     const current = async () => (await app.inject({ url })).json<(Nomination & { needsReview: boolean })[]>()[0];
     expect((await current()).needsReview).toBe(true);
+    // From here the clock stands still, so the review and the withdrawals below share one instant: a tie asks for another look.
+    frozen = true;
     expect((await app.inject({ method: 'POST', url: `${url}/${held.id}/review`, payload: { decision: 'accepted', reason: 'Both races entered' } })).statusCode).toBe(200);
     expect((await current()).needsReview).toBe(false);
 
@@ -91,6 +94,7 @@ describe('omnium nomination review', () => {
     // A nominated entry withdrawn after the review reopens it, until it is reviewed again.
     expect((await withdraw(id('CR-M35-34'))).statusCode).toBeLessThan(300);
     expect(await current()).toMatchObject({ entriesActive: false, needsReview: true });
+    frozen = false;
     expect((await app.inject({ method: 'POST', url: `${url}/${held.id}/review`, payload: { decision: 'declined', reason: 'Withdrew from the criterium' } })).statusCode).toBe(200);
     expect(await current()).toMatchObject({ entriesActive: false, needsReview: false });
   });

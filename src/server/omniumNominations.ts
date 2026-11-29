@@ -78,7 +78,8 @@ export function createOmniumNominations(db: Db, clock: () => Date) {
           code: omnium.code,
           label: omnium.label,
           entriesActive,
-          needsReview: !latest || (!entriesActive && lastChange !== undefined && lastChange > new Date(latest.reviewedAt).getTime()),
+          // A change at the same instant as the latest review counts as after it, so a tie asks for another look.
+          needsReview: !latest || (!entriesActive && lastChange !== undefined && lastChange >= new Date(latest.reviewedAt).getTime()),
           review: latest,
           history,
         };
