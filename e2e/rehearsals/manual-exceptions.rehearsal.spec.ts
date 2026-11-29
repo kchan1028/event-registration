@@ -6,6 +6,7 @@ import type { CheckInList } from '../../src/shared/checkin';
 import { publishReviewed } from '../support/publish';
 import { REHEARSAL_DATABASE_URL } from './database';
 import { rolePage } from './roles';
+import { reviewFictionalLicenses } from './license-review';
 
 test.use({ trace: 'on', screenshot: 'on' });
 
@@ -98,14 +99,7 @@ test('@rehearsal manual license and waiver exceptions keep the bib at the desk u
       await lead.page.goto(`/#/events/${demo.eventId}/registrations`);
       await lead.page.getByRole('button', { name: /License review/ }).click();
       const order = lead.page.locator('.order', { hasText: 'Dana Demo' });
-      const reviews = order.getByRole('button', { name: 'Review license' });
-      await expect(reviews.first()).toBeVisible();
-      const count = await reviews.count();
-      for (let i = 0; i < count; i += 1) {
-        await order.getByRole('button', { name: 'Review license' }).first().click();
-        await expect(order.getByRole('group', { name: /^Review the license for/ }).getByRole('textbox')).toHaveCount(0);
-        await order.getByRole('button', { name: 'Mark reviewed' }).click();
-      }
+      await reviewFictionalLicenses(lead.page, order);
       await shot(lead.page, '04-license-reviewed');
     });
 
