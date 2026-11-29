@@ -59,6 +59,8 @@ export function copyEventConfig(source: EventConfig, from: CopySource, name: str
   }
 
   config.event.name = name;
+  // A read-only research example's copy is an ordinary draft the organizer can build on.
+  delete config.event.researchOnly;
   for (const c of config.categories) c.registration = { opensAt: null, closesAt: null };
 
   const review = [

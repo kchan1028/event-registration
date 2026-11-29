@@ -61,6 +61,7 @@ describe('copying an event as its next edition', () => {
     for (const b of copy.registration.bundles) expect(b.raceIds.every((id) => has(copy.races, id))).toBe(true);
 
     expect(copy.event.name).toBe('Next season');
+    expect(copyEventConfig({ ...config, event: { ...config.event, researchOnly: true } }, { eventId, version: 1, eventName: 'x' }, 'x', 'x').event.researchOnly).toBeUndefined();
     expect(copy.event.copiedFrom).toMatchObject({ eventId, version: 3, eventName: config.event.name, copiedAt: '2027-01-05T12:00:00.000Z' });
     expect(copy.event.copiedFrom!.review.join(' ')).toMatch(/dates.*Registration windows were cleared/s);
     // The source is left as it was.
