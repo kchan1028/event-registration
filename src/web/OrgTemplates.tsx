@@ -37,7 +37,7 @@ export function SaveAsTemplate({ draft }: { draft: Draft }) {
       {published && (
         <>
           <div className="form-row">
-            <Field label="Template name">{(id) => <input id={id} className="input" value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />}</Field>
+            <Field label="Template name">{(id) => <input id={id} className="input" value={name} maxLength={80} disabled={busy} onChange={(e) => setName(e.target.value)} />}</Field>
           </div>
           <button type="button" className="btn btn--secondary btn--small" disabled={busy || !name.trim()} onClick={() => void save()}>
             {busy ? 'Saving…' : 'Save as template'}
