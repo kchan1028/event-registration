@@ -80,6 +80,11 @@ describe('category presets', () => {
     categoryPresets()[0].name = 'Changed';
     expect(categoryPresets()[0].name).not.toBe('Changed');
 
+    // The returned preview does not share lists with the categories it added.
+    const applied = applyPresets(start, rr.id, ['M35-34'], { kind: 'separate' });
+    applied.config.categories[0].eligibility.paths[0].licenseCategories.push('5');
+    expect(applied.preview.added[0].eligibility[0].licenseCategories).toEqual(['3', '4']);
+
     expect(() => previewPresets(start, 'race_missing', MASTERS)).toThrow(/Choose a race/);
     expect(() => applyPresets(start, 'race_missing', MASTERS, { kind: 'separate' })).toThrow(/Choose a race/);
   });

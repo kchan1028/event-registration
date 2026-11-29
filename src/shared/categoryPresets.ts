@@ -98,7 +98,7 @@ export function applyPresets(config: EventConfig, raceId: string, keys: readonly
       name: p.name,
       timingCode: p.key,
       displayGroupId: groupId(p.group),
-      eligibility: { paths: p.eligibility.map((path) => ({ ...blankPath(), ...path })), organizerReview: false, guardianRequired: p.guardianRequired },
+      eligibility: { paths: p.eligibility.map((path) => ({ ...blankPath(), ...structuredClone(path) })), organizerReview: false, guardianRequired: p.guardianRequired },
       startGroupId: own.id,
       classifications: [{ code: p.key, label: p.name }],
       needsReview: true,
