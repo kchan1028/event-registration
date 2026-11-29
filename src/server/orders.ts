@@ -248,12 +248,22 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
         [ids],
       ),
     );
+    // Time trials: each rider's own start time from the race's current lock (owner decision: riders see it only after
+    // the start list is locked). Read from the locked snapshot, so the time shown is the one that was sent.
+    const lockedStarts = new Map<string, string | null>();
+    for (const r of await db.all<{ rows_json: { entryId: string; startTime: string | null }[] }>(
+      `SELECT s.rows_json FROM (
+         SELECT DISTINCT ON (event_id, race_id) event_id, race_id, snapshot_version FROM start_list_locks
+         WHERE event_id = ANY($1) ORDER BY event_id, race_id, locked_at DESC, seq DESC
+       ) l JOIN start_list_snapshots s ON s.event_id = l.event_id AND s.race_id = l.race_id AND s.version = l.snapshot_version`,
+      [[...new Set(rows.map((r) => r.event_id))]],
+    )) for (const row of r.rows_json) lockedStarts.set(row.entryId, row.startTime);
     return rows.map((row) => {
       const config = configs.get(`${row.event_id}:${row.published_version}`)!;
       // A transfer can move an entry to a category added in a later published version.
       const latestVersion = latestByEvent.get(row.event_id);
       const latest = latestVersion ? configs.get(`${row.event_id}:${latestVersion}`)! : config;
-      return { ...buildView(row, config, latest, entries.get(row.id) ?? [], changes.get(row.id) ?? [], corrections.get(row.id) ?? []), paidWith: paidWith.get(row.id) ?? null,
+      return { ...buildView(row, config, latest, entries.get(row.id) ?? [], changes.get(row.id) ?? [], corrections.get(row.id) ?? [], lockedStarts), paidWith: paidWith.get(row.id) ?? null,
         refunds: (refunds.get(row.id) ?? []).map((r) => ({ id: r.id, entryId: r.entry_id, amountCents: r.amount_cents, status: r.status, at: r.created_at, duplicateCharge: r.duplicate_charge })),
         bibs: [...new Set((activeBibs.get(row.id) ?? []).map((b) => b.bib))],
       };
@@ -271,7 +281,7 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
     return selfRegistrationAccountId === null ? order : { ...order, selfRegistrationConfirmed: true };
   }
 
-  function buildView(row: OrderRow, config: EventConfig, latest: EventConfig, rows: EntryRow[], changes: ChangeRow[], corrections: CorrectionRow[]) {
+  function buildView(row: OrderRow, config: EventConfig, latest: EventConfig, rows: EntryRow[], changes: ChangeRow[], corrections: CorrectionRow[], lockedStarts: Map<string, string | null>) {
     const findCat = (id: string) => config.categories.find((c) => c.id === id) ?? latest.categories.find((c) => c.id === id);
     const rider = row.rider_json;
     const waiver = row.waiver_json;
@@ -299,7 +309,9 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
         dayName: day?.label ?? '',
         /** Position in the published day list. A missing day sorts after the days that remain. */
         dayIndex: dayIndex >= 0 ? dayIndex : cfg.days.length,
-        startTime: sg?.startTime ?? null,
+        /** True for an individual time trial: `startTime` is then the rider's own, set only once the start list is locked. */
+        timeTrial: race?.discipline === 'time_trial',
+        startTime: race?.discipline === 'time_trial' ? (lockedStarts.get(e.id) ?? null) : (sg?.startTime ?? null),
         status: e.status === 'held' && status === 'expired' ? 'released' : e.status,
         licenseReviewed: e.license_reviewed,
         walkUp: e.walk_up_marked_at !== null,

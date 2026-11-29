@@ -1796,7 +1796,8 @@ export function OrderPage({ orderId, kiosk = false }: { orderId: string; kiosk?:
               </p>
               <p className="muted small">
                 {e.raceName}
-                {e.startTime ? ` · starts ${formatTime(e.startTime)}` : ''}
+                {e.startTime ? ` · ${e.timeTrial ? 'your start' : 'starts'} ${formatTime(e.startTime)}` : ''}
+                {e.timeTrial && !e.startTime ? ' · your start time is set when the organizer locks the start list' : ''}
               </p>
               {confirmed && e.status === 'withdrawn' && <p className="small">Withdrawn by the organizer. This entry no longer races.</p>}
               {confirmed && e.status === 'cancelled' && <p className="small">Cancelled by the organizer. This entry no longer races.</p>}
