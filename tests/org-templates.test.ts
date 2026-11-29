@@ -22,6 +22,8 @@ describe('organization templates', () => {
     const first = (await save('Weekend setup')).json<{ id: string; version: number; sourceVersion: number; season: number }>();
     expect(first).toMatchObject({ version: 1, sourceVersion: 1 });
     expect((await save('')).statusCode).toBe(400);
+    expect((await save('Weekend\u0000Setup')).statusCode).toBe(400);
+    expect((await app.inject({ method: 'POST', url: `/api/events/${eventId}/copy`, payload: { name: 'Copy\u0000' } })).statusCode).toBe(400);
 
     // Change the source and publish again; saving the same name (any case) adds version 2.
     const source = (await app.inject({ url: `/api/events/${eventId}` })).json<Event>();

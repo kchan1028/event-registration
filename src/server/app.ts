@@ -364,7 +364,7 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
   // about riders, payments or signatures. Copies the latest published version, or the draft if it was never published.
   app.post('/api/events/:id/copy', async (req, reply) => {
     const { id } = await onEvent(req, 'event.edit');
-    const { name } = z.object({ name: z.string().trim().min(1, 'Name the new event.').max(120) }).parse(req.body);
+    const { name } = z.object({ name: z.string().trim().min(1, 'Name the new event.').max(120).refine((s) => !s.includes('\u0000'), 'Remove the hidden character from the name.') }).parse(req.body);
     const draft = await repo.getEvent(id);
     // The version number and the configuration come from the same published record, so a publish in between cannot
     // pair a newer configuration with an older number.
@@ -376,7 +376,9 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
   });
 
   // Organization templates: save an event's published setup, list them, and start a new draft from one. Editors only.
-  const templateName = z.object({ name: z.string().trim().min(1, 'Name the template.').max(80) });
+  // A NUL character cannot be stored in a PostgreSQL text column, so a name with one is refused here with 400.
+  const noNul = (s: string) => !s.includes('\u0000');
+  const templateName = z.object({ name: z.string().trim().min(1, 'Name the template.').max(80).refine(noNul, 'Remove the hidden character from the name.') });
   app.post('/api/events/:id/templates', async (req, reply) => {
     const { id } = await onEvent(req, 'event.edit');
     const { name } = templateName.parse(req.body);
@@ -391,7 +393,7 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
   app.post('/api/organizations/:id/templates/:templateId/events', async (req, reply) => {
     const { id, templateId } = z.object({ id: idStr, templateId: idStr }).parse(req.params);
     await access.requireOrg(me(req), id, 'event.edit');
-    const { name } = z.object({ name: z.string().trim().min(1, 'Name the new event.').max(120) }).parse(req.body);
+    const { name } = z.object({ name: z.string().trim().min(1, 'Name the new event.').max(120).refine(noNul, 'Remove the hidden character from the name.') }).parse(req.body);
     const record = await orgTemplates.createEvent(id, templateId, name);
     return reply.status(201).send(await eventPayload(record.id, true));
   });
