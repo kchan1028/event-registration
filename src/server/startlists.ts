@@ -203,12 +203,31 @@ export function createStartLists(db: Db, repo: Repo, orders: Orders, clock: () =
       });
     },
 
-    /** Lock a race's start list: save a snapshot of the current list and record the lock against it. */
-    async lock(eventId: string, raceId: string) {
+    /**
+     * Lock a race's start list: save a snapshot of the current list and record the lock against it. For a time trial,
+     * each start group's order is also frozen as locked (owner decision: fixed after the first lock), so a rider who
+     * registers later goes at the end of their group instead of moving ahead of riders who already have their times.
+     */
+    async lock(eventId: string, raceId: string, accountId: string) {
       return db.transaction(async () => {
         await db.lock(eventLock(eventId));
         const snap = await this.snapshot(eventId, raceId, null);
         const t = nowIso();
+        const loaded = await load(eventId);
+        if (requireRace(loaded.config, raceId).discipline === 'time_trial') {
+          const byGroup = new Map<string, string[]>();
+          for (const r of currentRows(loaded, raceId)) {
+            if (!r.startGroupId) continue;
+            byGroup.set(r.startGroupId, [...(byGroup.get(r.startGroupId) ?? []), r.entryId]);
+          }
+          for (const [startGroupId, entryIds] of byGroup) {
+            await db.run(
+              `INSERT INTO time_trial_start_orders (event_id, start_group_id, entry_ids, updated_by, updated_at) VALUES ($1, $2, $3, $4, $5)
+               ON CONFLICT (event_id, start_group_id) DO UPDATE SET entry_ids = EXCLUDED.entry_ids, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at`,
+              [eventId, startGroupId, JSON.stringify(entryIds), accountId, t],
+            );
+          }
+        }
         await db.run(`INSERT INTO start_list_locks (id, event_id, race_id, snapshot_version, locked_at) VALUES ($1, $2, $3, $4, $5)`, [newId('lock'), eventId, raceId, snap.version, t]);
         return { ...snap, lockedAt: t };
       });

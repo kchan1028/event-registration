@@ -27,7 +27,8 @@ describe('time-trial start order', () => {
     };
     const before = await rowsOf();
     // A start group with at least two riders.
-    const groupName = before.map((r) => r.group).find((g, _, all) => all.filter((x) => x === g).length >= 2)!;
+    // At least three riders, so one can withdraw and the order checks below still compare two or more.
+    const groupName = before.map((r) => r.group).find((g, _, all) => all.filter((x) => x === g).length >= 3)!;
     const group = config.startGroups.find((g) => g.raceId === race.id && g.name === groupName)!;
     const inGroup = before.filter((r) => r.group === groupName);
     const reversed = [...inGroup].reverse().map((r) => r.entryId);
@@ -65,6 +66,22 @@ describe('time-trial start order', () => {
     const locked = await app.inject({ method: 'PUT', url, payload: { startGroupId: group.id, entryIds: [...reversed].reverse() } });
     expect(locked.statusCode).toBe(409);
     expect((await rowsOf()).filter((r) => r.group === groupName).map((r) => r.entryId)).toEqual(reversed);
+
+    // A rider who registers after the lock goes at the end of the group; locked riders keep their times.
+    const lockedRows = (await rowsOf()).filter((r) => r.group === groupName);
+    const cat = config.categories.find((c) => c.startGroupId === group.id && c.status === 'active' && !c.eligibility.guardianRequired)!;
+    const path = cat.eligibility.paths[0];
+    const age = path?.minAge ?? (path?.maxAge !== null && path?.maxAge !== undefined ? path.maxAge : 40);
+    const late = await app.inject({ method: 'POST', url: `/api/rider/events/${eventId}/orders`, payload: {
+      clientRequestId: 'late-tt-rider', categoryIds: [cat.id],
+      rider: { firstName: 'Late', lastName: 'Rider', email: 'late.rider@example.test', team: '', racingAge: age, licenseCategory: path?.licenseCategories[0] ?? '3', licenseType: 'annual', competitionClass: path?.genderClass === 'women' ? 'women' : 'men', collegiateDivision: path?.collegiateDivisions[0] ?? null, guardian: null, emergencyContact: { name: 'Pat Fictional', phone: '555-555-0199' } },
+      waiver: { version: config.registration.waiverVersion, read: true, agreed: true, signatureName: 'Late Rider', signerRole: 'rider' },
+    } });
+    expect(late.statusCode, late.body).toBe(201);
+    expect((await app.inject({ method: 'POST', url: `/api/orders/${late.json<{ id: string }>().id}/payment`, payload: { attemptId: 'late-tt-pay', outcome: 'success' } })).statusCode).toBe(200);
+    const withLate = (await rowsOf()).filter((r) => r.group === groupName);
+    expect(withLate.slice(0, lockedRows.length)).toEqual(lockedRows);
+    expect(withLate).toHaveLength(lockedRows.length + 1);
 
     // A check-in volunteer cannot change start lists.
     const volunteer = 'order.volunteer@example.test';
