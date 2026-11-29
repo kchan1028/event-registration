@@ -58,6 +58,10 @@ describe('category presets', () => {
     const twice = applyPresets(once, rr.id, MASTERS, { kind: 'shared', name: 'Shared' });
     expect(twice.config.categories.filter((c) => c.name === 'Masters 35+ 3/4')).toHaveLength(1);
     expect(twice.config.categories).toHaveLength(2);
+    // A renamed category that keeps the example's prefixed code is still the same field.
+    const renamed = structuredClone(start);
+    renamed.categories = [{ ...once.categories[0], name: 'Older masters 3/4', timingCode: 'RR-M35-34' }];
+    expect(previewPresets(renamed, rr.id, ['M35-34']).alreadyInRace.map((p) => p.key)).toEqual(['M35-34']);
     // Nothing left to add: no empty shared start is created.
     const none = applyPresets(twice.config, rr.id, MASTERS, { kind: 'shared', name: 'Empty' });
     expect(none.config.startGroups.some((s) => s.name === 'Empty')).toBe(false);

@@ -22,6 +22,9 @@ export interface CategoryPreset {
 
 let library: CategoryPreset[] | null = null;
 
+/** The Berkeley example prefixes field codes with RR- (road race) or CR- (criterium); presets drop it. */
+const withoutRacePrefix = (code: string) => code.replace(/^(RR|CR)-/i, '');
+
 /**
  * The preset library. One preset per field name, so the same masters preset serves a road race and a criterium.
  * Each call returns its own copy, so nothing a caller changes reaches the library or another draft.
@@ -34,7 +37,7 @@ export function categoryPresets(): CategoryPreset[] {
   for (const c of config.categories) {
     if (byName.has(c.name)) continue;
     byName.set(c.name, {
-      key: c.timingCode.replace(/^(RR|CR)-/, ''),
+      key: withoutRacePrefix(c.timingCode),
       name: c.name,
       group: groupName(c.displayGroupId),
       eligibility: c.eligibility.paths.map(({ id: _id, ...path }) => path),
@@ -58,7 +61,8 @@ export function previewPresets(config: EventConfig, raceId: string, keys: readon
   if (!config.races.some((r) => r.id === raceId)) throw new Error('Choose a race in this event before adding presets.');
   const inRace = config.categories.filter((c) => c.raceId === raceId);
   const names = new Set(inRace.map((c) => c.name.trim().toLowerCase()));
-  const codes = new Set(inRace.map((c) => c.timingCode.trim().toLowerCase()).filter(Boolean));
+  // Codes are compared without the example's race prefix, so `RR-M35-34` and the `M35-34` preset are the same field.
+  const codes = new Set(inRace.map((c) => withoutRacePrefix(c.timingCode.trim()).toLowerCase()).filter(Boolean));
   const chosen = categoryPresets().filter((p) => keys.includes(p.key));
   const taken = (p: CategoryPreset) => names.has(p.name.toLowerCase()) || codes.has(p.key.toLowerCase());
   return { added: chosen.filter((p) => !taken(p)), alreadyInRace: chosen.filter(taken) };
