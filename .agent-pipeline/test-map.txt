@@ -23,6 +23,7 @@ src/web/Register.tsx=e2e/rider-withdrawal.spec.ts
 src/web/Registrations.tsx=e2e/registration-filters.spec.ts
 src/web/SecondFactorNotice.tsx=e2e/organizer-mfa.spec.ts
 src/web/WithdrawalRequest.tsx=e2e/rider-withdrawal.spec.ts
+src/web/api.ts=e2e/copy-event.spec.ts
 src/web/api.ts=e2e/decline-notice-delivery.spec.ts
 src/web/api.ts=e2e/rider-withdrawal.spec.ts
 src/web/auth.tsx=e2e/organizer-mfa.spec.ts
