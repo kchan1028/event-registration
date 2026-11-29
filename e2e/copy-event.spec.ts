@@ -38,6 +38,16 @@ test('an organizer copies a published event as its next edition and sees what to
   await expect(page.getByRole('region', { name: 'Review this copy before publishing' })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 900 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  const publish = page.getByRole('button', { name: 'Publish version 1' });
+  const reviewed = page.getByRole('checkbox', { name: 'I reviewed the copied setup checklist' });
+  const warnings = page.getByRole('checkbox', { name: /I have reviewed the \d+ warnings?/ });
+  if (await warnings.isVisible()) await warnings.check();
+  await expect(reviewed).toBeEnabled();
+  await expect(publish).toBeDisabled();
+  await reviewed.check();
+  await publish.click();
+  await expect(page.getByText(/Published as version 1/)).toBeVisible();
+  await expect(reviewed).toHaveCount(0);
 });
 
 test('leaving Event setup while a copy is being made does not pull the organizer to the copy', async ({ page }) => {

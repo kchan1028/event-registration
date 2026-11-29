@@ -39,7 +39,7 @@ export interface Draft {
   update: (fn: (c: EventConfig) => EventConfig) => void;
   addTestEntries: (categoryId: string, count: number) => Promise<TestEntryResult>;
   clearTestEntries: () => Promise<number>;
-  publish: (reviewed: PublishReview, acknowledgeWarnings: boolean, acknowledgeImpact?: boolean, waiverChangeReason?: string) => Promise<number>;
+  publish: (reviewed: PublishReview, acknowledgeWarnings: boolean, acknowledgeImpact?: boolean, waiverChangeReason?: string, acknowledgeCopiedReview?: boolean) => Promise<number>;
   reload: () => void;
 }
 
@@ -161,9 +161,9 @@ function useDraft(eventId: string) {
   }, [eventId, setData]);
 
   const publish = useCallback(
-    async (reviewed: PublishReview, acknowledgeWarnings: boolean, acknowledgeImpact = false, waiverChangeReason?: string) => {
+    async (reviewed: PublishReview, acknowledgeWarnings: boolean, acknowledgeImpact = false, waiverChangeReason?: string, acknowledgeCopiedReview?: boolean) => {
       if (!(await flush())) throw new ApiError(409, 'The latest changes could not be saved, so nothing was published.');
-      const payload = await api.publish(eventId, reviewed, acknowledgeWarnings, acknowledgeImpact, waiverChangeReason);
+      const payload = await api.publish(eventId, reviewed, acknowledgeWarnings, acknowledgeImpact, waiverChangeReason, acknowledgeCopiedReview);
       setData(payload);
       return payload.publishedVersion;
     },
