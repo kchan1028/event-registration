@@ -6,7 +6,7 @@ import { publishReviewed } from './support/publish';
 
 // Riders see their own time-trial start time only after the start list is locked (owner decision, November 29, 2026).
 
-type Order = { id: string; entries: { id: string; raceId: string; timeTrial: boolean; startTime: string | null }[] };
+type Order = { id: string; entries: { id: string; raceId: string; timeTrial: boolean; startListLocked: boolean; startTime: string | null }[] };
 
 describe('time-trial start time on the order', () => {
   it('shows no time before the lock, then the locked time; a mass-start race keeps its group time', async () => {
@@ -27,14 +27,14 @@ describe('time-trial start time on the order', () => {
     const read = async () => (await app.inject({ url: `/api/orders/${order.id}` })).json<Order>();
 
     // Before the lock: a time trial, with no time yet.
-    expect((await read()).entries.find((e) => e.id === ttEntry().id)).toMatchObject({ timeTrial: true, startTime: null });
+    expect((await read()).entries.find((e) => e.id === ttEntry().id)).toMatchObject({ timeTrial: true, startListLocked: false, startTime: null });
 
     // After the lock: the time sent in the locked start list.
     expect((await app.inject({ method: 'POST', url: `/api/events/${eventId}/start-lists/${race.id}/lock` })).statusCode).toBeLessThan(300);
     const [header, ...rows] = parseCsv((await app.inject({ url: `/api/events/${eventId}/start-lists/${race.id}/csv` })).body);
     const sent = rows.find((r) => r[header.indexOf('entry_id')] === ttEntry().id)![header.indexOf('start_time')];
     expect(sent).toMatch(/^\d{2}:\d{2}:\d{2}$/);
-    expect((await read()).entries.find((e) => e.id === ttEntry().id)).toMatchObject({ timeTrial: true, startTime: sent });
+    expect((await read()).entries.find((e) => e.id === ttEntry().id)).toMatchObject({ timeTrial: true, startListLocked: true, startTime: sent });
 
     // A criterium entry keeps its start group's time, as before.
     const crit = config.races.find((r) => r.discipline === 'criterium')!;
