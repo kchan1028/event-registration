@@ -108,6 +108,7 @@ Describe every feature, phase, or behavior with one of these words. Do not use "
 | Implemented | Code or documentation exists in `main` | The commit or file |
 | Verified | Implemented, and its acceptance criteria or exit gate have been checked | Test results, rehearsal notes, or sign-off from the accountable role, linked from `roadmap.md` |
 | Blocked | Cannot proceed until a named dependency is resolved | The dependency and its owner |
+| Closed for local scope | Canceled or removed from the current scope | The owner decision and any evidence gaps |
 
 Only Verified work counts as complete on the roadmap. When README text describes behavior, it must match the status in `roadmap.md`.
 

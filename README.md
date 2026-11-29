@@ -269,14 +269,14 @@ Out of scope at first: timing hardware, results and omnium points scoring, ranki
 | Organizer registration tools: waitlists, transfers and withdrawals, same-rider linking, entries and ledger CSV exports | Implemented November 14, 2026; automated tests in CI. See [checkout](roadmap.md#rider-checkout) and [check-in](roadmap.md#check-in) in roadmap.md |
 | Demo purchase flow fixtures (fake data) | Implemented November 14, 2026; used by the rider demo |
 | Timer export review packet | Implemented November 14, 2026; not yet sent. See [docs/timer-export-review.md](docs/timer-export-review.md) |
-| Phase 1 usability test kit | Implemented November 14, 2026. The facilitated owner walkthrough is complete. Fresh participant sessions are deferred. See [docs/usability/](docs/usability/README.md) |
+| Phase 1 usability test kit | Implemented for optional research. The facilitated walkthrough is recorded and recruitment is closed. See [docs/usability/](docs/usability/README.md) |
 | Phase 0 discovery kit | Implemented November 14, 2026. One interview done ([D01](docs/discovery/interviews/D01.md)); no measurements yet; USAC questions sent November 15, 2026, no answer yet. See [docs/discovery/](docs/discovery/README.md) |
 | Stack | Chosen for the current local build only: [ADR 0001](docs/decisions/0001-stack-for-category-builder-milestone.md) |
 | Email sign-in, organizations, and organizer roles | Implemented (Phase 2, Clerk free plan), including ownership hand-over, a role history with who made each change, and 14-day invitations an owner can resend by email (test-only: recorded locally, or sent through the Resend to listed test recipients); organizer MFA and sensitive-action re-verification are the final pre-launch security gate |
 | My registrations and explicit guardian access | Implemented locally: up to two guardians through private invitation APIs and acknowledged acceptance on My registrations; read-only junior viewing. Private guardian removal APIs require a reason and acknowledgement. Guardian invitation creation/cancellation, removal and history controls are available on My registrations. Support-approved age-18 claim API is Implemented locally and disabled by default until explicitly configured; same-name former-guardian junior checkout is blocked for support review. Creating an invitation records one email. Test mode sends it once while the invitation is still open. Local mode does not send it. A live send and disputed-access restoration remain Planned. A claim screen is blocked on an [open decision](product.md#support-claim-screen) |
 | Real payments, USA Cycling checks, MFA, hosting | Not built |
 
-**Next milestone: Phase 0 exit gate, plus the rest of Phase 1.** Phase 0 shows whether a recurring volunteer workload problem exists and whether a custom product has a credible advantage over improving the current setup; if not, the roadmap says to stop the build. Every Phase 1 deliverable is built. What remains for the Phase 1 exit gate is running the usability tests with the [test kit](docs/usability/README.md). The first actions are in [roadmap.md](roadmap.md#next-actions).
+**Current scope is local-only.** Use fictional data and automated verification. See the [roadmap decision](roadmap.md#local-only-close-out) for closed work and remaining technical milestones.
 
 ## Documentation
 

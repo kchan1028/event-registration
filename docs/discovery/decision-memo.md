@@ -1,14 +1,8 @@
 # Phase 0 decision memo
 
-Status: In progress. Evidence collection started November 14, 2026 with interview [D01](interviews/D01.md); no decision yet. Fill this in at the end of Phase 0 and link it from the Phase 0 row in [roadmap.md](../../roadmap.md#delivery-status).
+Status: Closed for local scope, November 29, 2026.
 
-Decision: _Continue to Phase 1 / Improve the current workflow and stop the build_  
-Decided by: _product owner, role_  
-Date: _date_
-
-## Summary
-
-_Two or three sentences: the decision, the main reason, and the biggest remaining risk._
+Decision: The product owner chose to continue local development and automated verification. The remaining interviews, direct observations and pilot selection are canceled. The original discovery criteria below remain unverified. Existing evidence, including [D01](interviews/D01.md), is retained for any future reopening. See the [roadmap decision](../../roadmap.md#local-only-close-out).
 
 ## Exit-gate conditions
 
