@@ -961,6 +961,20 @@ What stays blocked: any rider-initiated transfer to another person.
 
 Revisit when the project owner sets the transfer policy: who may offer it, money, recipient account and consent, and bib handling.
 
+### Passkeys as an organizer second factor
+
+Deferred, raised November 28, 2026; owner: project owner ("no MFA yet"). [ADR 0003](docs/decisions/0003-sign-in-and-mfa.md) and the roadmap name "passkey or authenticator app" for organizer MFA. Clerk verifies a passkey as the first factor by default, so a passkey sign-in does not satisfy the server's second-factor check, and the organizer notice names an authenticator app.
+
+Why it matters: an organizer who adds only a passkey would stay blocked from organizer pages.
+
+Provisional assumption: an authenticator app is the organizer second factor; ADR 0003 stays unchanged until MFA is set up.
+
+What can proceed: the server check and the organizer notice (both Implemented locally).
+
+What stays blocked: sensitive-action re-verification and any further MFA work, until the owner sets up MFA.
+
+Revisit when the owner turns on MFA in Clerk and says whether passkeys should count.
+
 ### Bulk confirmation resend
 
 Open, raised November 28, 2026; owner: project owner. [Participant management](#participant-management) lists confirmation resend among the record actions an organizer can apply to several selected registrations. Today an organizer can only retry a registration confirmation whose delivery is uncertain, inside the provider's repeat-safe window. A resend to a rider who never got the message, or lost it, would be a new email for an already-delivered confirmation.
