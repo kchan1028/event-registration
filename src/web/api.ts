@@ -403,6 +403,7 @@ export const api = {
   organizations: () => request<OrganizationSummary[]>('GET', '/api/organizations'),
   createOrganization: (name: string) => request<{ id: string; name: string }>('POST', '/api/organizations', { name }),
   createEvent: (orgId: string, input: CreateEventInput) => request<EventPayload>('POST', `/api/organizations/${orgId}/events`, input),
+  copyEvent: (eventId: string, name: string) => request<EventPayload>('POST', `/api/events/${eventId}/copy`, { name }),
   createDemo: () => request<{ organizationId: string; eventId: string }>('POST', '/api/demo'),
   createOmnium: () => request<{ organizationId: string; eventId: string }>('POST', '/api/demo/berkeley-omnium'),
   event: (id: string) => request<EventPayload>('GET', `/api/events/${id}`),

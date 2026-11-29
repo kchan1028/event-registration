@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { CopiedFromChecklist } from './CopyEdition';
 import { WAIVER_REASON_MAX, WAIVER_REASON_MIN, waiverReasonProblem, type ChangeImpact, type ImpactKind } from '../shared/impact';
 import { countIssues, type Issue } from '../shared/validation';
 import { api, ApiError } from './api';
@@ -105,6 +106,7 @@ export function Publish({ draft, onOpenIssue }: { draft: Draft; onOpenIssue: (i:
   return (
     <div className="settings">
       <h2 className="page-title">Review and publish</h2>
+      <CopiedFromChecklist config={draft.config} />
       <p className="lede">Publishing saves a numbered, unchangeable copy of this configuration. Errors must be fixed first; warnings need your acknowledgement.</p>
 
       <div className="publish-status">
