@@ -1108,6 +1108,12 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
     return reply.status(201).send(await startLists.snapshot(p.id, p.raceId, null));
   });
 
+  // A time trial's rider-by-rider order for one start group, set by the organizer.
+  app.put('/api/events/:id/start-lists/:raceId/time-trial-order', async (req) => {
+    const p = await onEvent(req, 'startlists', raceParams);
+    const body = z.object({ startGroupId: idStr, entryIds: z.array(idStr).max(1000) }).parse(req.body);
+    return startLists.setTimeTrialOrder(p.id, p.raceId, body.startGroupId, body.entryIds, me(req).id);
+  });
   app.post('/api/events/:id/start-lists/:raceId/lock', async (req, reply) => {
     const p = await onEvent(req, 'startlists', raceParams);
     return reply.status(201).send(await startLists.lock(p.id, p.raceId));

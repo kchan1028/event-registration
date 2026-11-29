@@ -79,6 +79,7 @@ This describes the database the local build uses today. It covers tables, relati
 | 62 | `email_messages.withdrawal_request_id`: one notice when a withdrawal request is declined |
 | 63 | `withdrawal_requests.kind` and `to_category_id`: a rider's request can also ask to move the entry to another category |
 | 64 | `saved_registration_views`: an organizer's named Registrations views, entry filters only |
+| 67 | `time_trial_start_orders`: an organizer's own rider order for a time-trial start group |
 | 66 | `omnium_nomination_reviews`: an organizer's accept or decline, with a reason, of an order's omnium nomination; append-only |
 | 65 | `organization_templates`: an organization's saved event setups, frozen snapshots of a published version, versioned by name |
 
@@ -783,6 +784,18 @@ Migration 64. An organizer's named view of an event's Registrations list. Privat
 | `name` | 1 to 60 characters; unique per event and account, ignoring case |
 | `filter_json` | Race day, category, entry status, missing-waiver flag, package (`bundle`: a package id or `any`), row order (`sort`: newest, oldest, name or order) and download `columns` (a subset of the entries export columns); all optional, at least one filter required |
 | `created_at` | |
+
+### time_trial_start_orders
+
+Migration 67. An organizer's own start order for one time-trial start group (product.md "Omnium and stage-race setup"). The listed confirmed entries start first, in this order; an entry not listed (registered later, or never placed) follows in the default order (category schedule, then registration time), and a listed entry that is no longer confirmed or no longer in the group is skipped. Saving replaces the row. A start-list lock captures whatever order applies at that moment.
+
+| Column | Notes |
+|---|---|
+| `event_id` | References `events`; cascades on delete. Part of the primary key |
+| `start_group_id` | The start group in the event configuration. Part of the primary key |
+| `entry_ids` | JSON array of order entry ids, each at most once |
+| `updated_by` | References `accounts`: someone with the start-list permission |
+| `updated_at` | |
 
 ### omnium_nomination_reviews
 

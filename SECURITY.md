@@ -58,6 +58,10 @@ Financial-preflight reads require current event finance authority and an event-s
 
 `POST /api/events/:id/copy` needs `event.edit` on the source event (non-members get 404) and creates the draft in the same organization only. It copies the event configuration and nothing else: no rider, order, entry, payment, waiver signature, bib or check-in record is read or written. Category registration windows are cleared, so the copy cannot open registration until an editor sets them and publishes.
 
+## Time-trial start order (Implemented locally)
+
+`PUT /api/events/:id/start-lists/:raceId/time-trial-order` needs the `startlists` permission (non-members get 404) and accepts only confirmed entries in that time-trial start group, each once. It stores entry ids only and changes no entry, payment or readiness.
+
 ## Omnium nomination review (Implemented locally)
 
 `GET /api/events/:id/omnium-nominations` and `POST /api/events/:id/omnium-nominations/:orderId/review` need `entries.manage` (owners and registration managers; non-members get 404); the review rechecks the role under the event lock. The list shows the order number, rider name, nomination and reviews with the reviewer's email; it carries no contact, emergency or payment details. A review never changes payment, readiness or entries.

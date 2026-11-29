@@ -80,6 +80,18 @@ describe('time-trial start times', () => {
     expect(late.pastMidnight).toEqual(['second']);
   });
 
+  it('puts riders the organizer placed first, in that order, and the rest after by the default rule', () => {
+    const { config, race, juniors, j1, j2 } = ttEvent();
+    const entries = [
+      { entryId: 'a', categoryId: j1.id, registeredAt: '2027-03-01T10:00:00Z' },
+      { entryId: 'b', categoryId: j1.id, registeredAt: '2027-03-02T10:00:00Z' },
+      { entryId: 'c', categoryId: j2.id, registeredAt: '2027-03-03T10:00:00Z' },
+    ];
+    // The organizer placed c then a; b was never placed, so it follows them.
+    const { times } = timeTrialStartTimes(config, race.id, entries, new Map([[juniors.id, ['c', 'a', 'gone']]]));
+    expect([times.get('c'), times.get('a'), times.get('b')]).toEqual(['09:00:00', '09:00:30', '09:01:00']);
+  });
+
   it('gives no times outside a time trial or for a group without an interval', () => {
     const { config, race, juniors, j1 } = ttEvent();
     const entries = [{ entryId: 'e1', categoryId: j1.id, registeredAt: '2027-03-01T10:00:00Z' }];
