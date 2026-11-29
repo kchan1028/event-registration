@@ -1,0 +1,62 @@
+import { describe, expect, it } from 'vitest';
+import { configFromTemplate, newCategory, newId } from '../src/shared/factory';
+import type { Category, EventConfig, StartGroup } from '../src/shared/schema';
+import { timeTrialStartTimes } from '../src/shared/timeTrial';
+import { validateConfig } from '../src/shared/validation';
+
+// Individual time trials (owner decisions, November 29, 2026): category order then registration time, an interval per
+// start group from 10 to 300 seconds, and every TT start group needs a first start time and an interval.
+
+function ttEvent() {
+  const config: EventConfig = configFromTemplate({ name: 'Friday TT', template: 'road_race', startDate: '2027-04-16', timeZone: 'America/Los_Angeles', venue: '' });
+  const race = config.races[0];
+  race.discipline = 'time_trial';
+  const juniors: StartGroup = { id: newId('sg'), raceId: race.id, name: 'Juniors', startTime: '09:00', stagingTime: null, fieldLimit: null, intervalSeconds: 30 };
+  const seniors: StartGroup = { id: newId('sg'), raceId: race.id, name: 'Seniors', startTime: '10:00', stagingTime: null, fieldLimit: null, intervalSeconds: 60 };
+  config.startGroups.push(juniors, seniors);
+  const cat = (name: string, sortOrder: number, startGroupId: string) => {
+    const c: Category = { ...newCategory(config, race.id), name, sortOrder, startGroupId, timingCode: name.toUpperCase(), length: { kind: 'distance', distance: 10, unit: 'mi', laps: null, partialFinalLap: false } };
+    config.categories.push(c);
+    return c;
+  };
+  return { config, race, juniors, seniors, j1: cat('J15', 0, juniors.id), j2: cat('J17', 1, juniors.id), elite: cat('E3', 2, seniors.id) };
+}
+
+describe('time-trial start times', () => {
+  it('orders by category schedule, then registration time, and spaces riders by the group interval', () => {
+    const { config, race, j1, j2, elite } = ttEvent();
+    const times = timeTrialStartTimes(config, race.id, [
+      { entryId: 'e-j17-early', categoryId: j2.id, registeredAt: '2027-03-01T10:00:00Z' },
+      { entryId: 'e-j15-late', categoryId: j1.id, registeredAt: '2027-03-05T10:00:00Z' },
+      { entryId: 'e-j15-early', categoryId: j1.id, registeredAt: '2027-03-02T10:00:00Z' },
+      { entryId: 'e-elite-2', categoryId: elite.id, registeredAt: '2027-03-04T10:00:00Z' },
+      { entryId: 'e-elite-1', categoryId: elite.id, registeredAt: '2027-03-03T10:00:00Z' },
+    ]);
+    // J15 before J17 by schedule order, earliest registration first; 30 seconds apart from 09:00.
+    expect(times.get('e-j15-early')).toBe('09:00:00');
+    expect(times.get('e-j15-late')).toBe('09:00:30');
+    expect(times.get('e-j17-early')).toBe('09:01:00');
+    // The seniors' group runs from its own first start, 60 seconds apart.
+    expect(times.get('e-elite-1')).toBe('10:00:00');
+    expect(times.get('e-elite-2')).toBe('10:01:00');
+  });
+
+  it('gives no times outside a time trial or for a group without an interval', () => {
+    const { config, race, juniors, j1 } = ttEvent();
+    const entries = [{ entryId: 'e1', categoryId: j1.id, registeredAt: '2027-03-01T10:00:00Z' }];
+    juniors.intervalSeconds = null;
+    expect(timeTrialStartTimes(config, race.id, entries).size).toBe(0);
+    juniors.intervalSeconds = 30;
+    race.discipline = 'road_race';
+    expect(timeTrialStartTimes(config, race.id, entries).size).toBe(0);
+  });
+
+  it('blocks publishing a TT start group without an interval, and warns about a TT category without a distance', () => {
+    const { config, juniors, j2 } = ttEvent();
+    juniors.intervalSeconds = null;
+    j2.length = { kind: 'duration', minutes: 20, plusLaps: null };
+    const issues = validateConfig(config, []);
+    expect(issues.find((i) => i.key === `sg.${juniors.id}.interval`)?.level).toBe('error');
+    expect(issues.find((i) => i.key === `cat.${j2.id}.length-kind`)?.level).toBe('warning');
+  });
+});

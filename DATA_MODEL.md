@@ -862,9 +862,9 @@ Resolution items for paid entries affected by a published change (migration 12).
 | `ruleSet` | Rule source and season |
 | `registration` | Bundles, discounts, fees, and related settings, including `refundRules` (refund and credit steps, how withdrawals are paid back, and what riders get when the organizer cancels; null when none are set) and `refundPolicy` (extra notes). Orders keep the rules of the version they were sold under because they point at that version |
 | `days` | 1 to 7 race days |
-| `races` | Up to 20 races, each on a day, road race or criterium |
+| `races` | Up to 20 races, each on a day: road race, criterium, or individual time trial (`time_trial`, November 29, 2026) |
 | `displayGroups` | Up to 40 headers that group categories for display; they never set limits |
-| `startGroups` | Up to 100, each in a race, with start and staging times and an optional field limit |
+| `startGroups` | Up to 100, each in a race, with start and staging times and an optional field limit. Optional `intervalSeconds` (10 to 300, November 29, 2026): in a time-trial race, the seconds between riders, with the start time as the first rider's |
 | `categories` | Up to 300; each has eligibility paths, pricing and price changes, a registration window, race length, classifications, a start group, an optional `waitlistEnabled` flag (off when absent), optional `questions` (up to 5: wording, required, and answer choices or free text), an optional `addendum` (title and text the rider accepts), an optional `bibRange` (first and last, used at check-in instead of the event or day range), and a status of `active`, `closed`, or `archived` |
 | `capacityPools` | Up to 50 shared limits over listed categories and start groups |
 
