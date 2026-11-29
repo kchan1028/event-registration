@@ -1,5 +1,6 @@
 // @covers src/server/startlists.ts
 // @covers src/shared/startlist.ts
+import { configFromTemplate, newCategory, newId } from '../src/shared/factory';
 import { parseCsv } from '../src/shared/csv';
 import { expect, test, type Page } from './fixtures';
 import { publishReviewed } from './support/publish';
@@ -13,7 +14,7 @@ import { publishReviewed } from './support/publish';
 const CODE = 'BERKELEY-OMNIUM';
 
 type ExportRow = { overall: string; checkedIn: string };
-type HeldOrder = { id: string; entries: { id: string; categoryId: string }[] };
+type HeldOrder = { id: string; totalCents: number; entries: { id: string; categoryId: string }[] };
 
 const rider = (firstName: string, email: string) => ({
   firstName,
@@ -39,7 +40,7 @@ async function publishedOmnium(page: Page) {
     config: {
       categories: { id: string; timingCode: string }[];
       races: { id: string; name: string; discipline: string }[];
-      registration: { waiverVersion: number; bundles: { id: string; omnium?: { code: string; label: string } }[] };
+      registration: { waiverVersion: string; bundles: { id: string; omnium?: { code: string; label: string } }[] };
     };
   };
   const bundle = config.registration.bundles[0];
@@ -57,14 +58,20 @@ async function publishedOmnium(page: Page) {
   return { eventId, organizationId, nominationsUrl: `${eventUrl}/omnium-nominations`, waiverVersion: config.registration.waiverVersion, bundleId: bundle.id, categoryId, race };
 }
 
-async function place(page: Page, event: Awaited<ReturnType<typeof publishedOmnium>>, key: string, categoryIds: string[], person: ReturnType<typeof rider>, bundle = true) {
-  const created = await page.request.post(`/api/rider/events/${event.eventId}/orders`, { data: {
+type CheckoutEvent = Pick<Awaited<ReturnType<typeof publishedOmnium>>, 'eventId' | 'bundleId' | 'waiverVersion'>;
+
+function reserve(page: Page, event: CheckoutEvent, key: string, categoryIds: string[], person: ReturnType<typeof rider>, bundle = true) {
+  return page.request.post(`/api/rider/events/${event.eventId}/orders`, { data: {
     clientRequestId: `export-${key}`,
     categoryIds,
     ...(bundle ? { bundleIntent: event.bundleId } : {}),
     rider: person,
     waiver: { version: event.waiverVersion, read: true, agreed: true, signatureName: `${person.firstName} Fictional`, signerRole: 'rider' },
   } });
+}
+
+async function place(page: Page, event: CheckoutEvent, key: string, categoryIds: string[], person: ReturnType<typeof rider>, bundle = true) {
+  const created = await reserve(page, event, key, categoryIds, person, bundle);
   expect(created.status(), await created.text()).toBe(201);
   const held = await created.json() as HeldOrder;
   const paid = await page.request.post(`/api/orders/${held.id}/payment`, { data: { attemptId: `export-pay-${key}`, outcome: 'success' } });
@@ -78,7 +85,7 @@ function entryId(order: HeldOrder, categoryId: string) {
   return entry!.id;
 }
 
-async function decide(page: Page, event: Awaited<ReturnType<typeof publishedOmnium>>, orderId: string, decision: 'accepted' | 'declined', reason: string) {
+async function decide(page: Page, event: { nominationsUrl: string }, orderId: string, decision: 'accepted' | 'declined', reason: string) {
   const response = await page.request.post(`${event.nominationsUrl}/${orderId}/review`, { data: { decision, reason } });
   expect(response.status(), await response.text()).toBe(200);
 }
@@ -220,4 +227,103 @@ test('a saved start list keeps the omnium code from when it was saved', async ({
   expectRows(await fetchExport(page, event.eventId, road.id), after);
   expectRows(await fetchExport(page, event.eventId, road.id, { snapshot: savedBefore }), before);
   expectRows(await listed(page, event.eventId, road.id), after);
+});
+
+test('a fictional three-day $160 package reserves all stages and exports the reviewed overall code', async ({ page }) => {
+  const input = {
+    name: 'Fictional Three-Day Stage Race', template: 'road_race' as const,
+    startDate: '2027-05-07', timeZone: 'America/Los_Angeles', venue: 'Fictional course',
+  };
+  const org = await page.request.post('/api/organizations', { data: { name: input.name } });
+  expect(org.status(), await org.text()).toBe(201);
+  const { id: organizationId } = await org.json() as { id: string };
+  const draft = await page.request.post(`/api/organizations/${organizationId}/events`, { data: input });
+  expect(draft.status(), await draft.text()).toBe(201);
+  const { id: eventId, revision } = await draft.json() as { id: string; revision: number };
+  const eventUrl = `/api/events/${eventId}`;
+
+  const config = configFromTemplate(input);
+  config.event.isDemo = true;
+  config.registration.waiverText = 'Fictional waiver for automated verification.';
+  config.registration.waiverVersion = 'stage-test-1';
+  const stages = [
+    { discipline: 'time_trial', name: 'Individual time trial', code: 'STAGE-TT', date: '2027-05-07', price: 5000, miles: 10 },
+    { discipline: 'road_race', name: 'Road race', code: 'STAGE-RR', date: '2027-05-08', price: 8000, miles: 40 },
+    { discipline: 'criterium', name: 'Criterium', code: 'STAGE-CR', date: '2027-05-09', price: 6000, miles: null },
+  ] as const;
+  config.days = [];
+  config.races = [];
+  config.displayGroups = [];
+  for (const stage of stages) {
+    const dayId = newId('day');
+    const raceId = newId('race');
+    const startGroupId = newId('sg');
+    config.days.push({ id: dayId, date: stage.date, label: stage.name });
+    config.races.push({ id: raceId, dayId, name: stage.name, discipline: stage.discipline, course: '' });
+    config.startGroups.push({
+      id: startGroupId, raceId, name: stage.name, startTime: '09:00', stagingTime: null,
+      fieldLimit: stage.discipline === 'time_trial' ? 2 : 10,
+      intervalSeconds: stage.discipline === 'time_trial' ? 30 : null,
+    });
+    const category = newCategory(config, raceId);
+    config.categories.push({
+      ...category, name: 'Open field', timingCode: stage.code, startGroupId,
+      classifications: [{ code: stage.code, label: 'Open field' }],
+      length: stage.miles === null ? category.length : {
+        kind: 'distance', distance: stage.miles, unit: 'mi', laps: null, partialFinalLap: false,
+      },
+      pricing: { ...category.pricing, baseCents: stage.price },
+    });
+  }
+  const overallCode = 'FICTIONAL-STAGE';
+  const bundleId = newId('bundle');
+  config.registration.bundles.push({
+    id: bundleId, name: 'Three-stage package', raceIds: config.races.map((race) => race.id),
+    discountCents: 0, priceCents: 16000, omnium: { code: overallCode, label: 'Overall participation' },
+  });
+  const save = await page.request.put(`${eventUrl}/config`, { data: { config, revision } });
+  expect(save.status(), await save.text()).toBe(200);
+  const published = await publishReviewed(page.request, eventUrl, { acknowledgeWarnings: true });
+  expect(published.status(), await published.text()).toBe(200);
+
+  const event = { eventId, bundleId, waiverVersion: config.registration.waiverVersion, nominationsUrl: `${eventUrl}/omnium-nominations` };
+  const categoryIds = config.categories.map((category) => category.id);
+  const [tt] = config.races;
+  const [ttCategoryId, roadCategoryId, criteriumCategoryId] = categoryIds;
+  const single = await place(page, event, 'stage-single', [ttCategoryId], rider('Robin', 'robin.stage@example.test'), false);
+  expect(single.totalCents).toBe(5000);
+  const paid = await place(page, event, 'stage-package', categoryIds, rider('Avery', 'avery.stage@example.test'));
+  expect(paid.totalCents).toBe(16000);
+  expect(paid.entries.map((entry) => entry.categoryId).sort()).toEqual([...categoryIds].sort());
+
+  const rejectedRider = rider('Casey', 'casey.stage@example.test');
+  const rejected = await reserve(page, event, 'stage-full', categoryIds, rejectedRider);
+  expect(rejected.status(), await rejected.text()).toBe(409);
+  expect(await rejected.text()).toContain('Nothing was held');
+  const roadOnly = await place(page, event, 'stage-road-only', [roadCategoryId], rejectedRider, false);
+  expect(roadOnly.totalCents).toBe(8000);
+  const critOnly = await place(page, event, 'stage-crit-only', [criteriumCategoryId], rider('Drew', 'drew.stage@example.test'), false);
+  expect(critOnly.totalCents).toBe(6000);
+
+  const schedule = await page.request.get(`${eventUrl}/start-lists/${tt.id}/csv`);
+  expect(schedule.status(), await schedule.text()).toBe(200);
+  const [header, ...rows] = parseCsv(await schedule.text());
+  expect(rows.map((row) => row[header.indexOf('start_time')])).toEqual(['09:00:00', '09:00:30']);
+
+  const exportRows = {
+    [entryId(single, ttCategoryId)]: '',
+    [entryId(roadOnly, roadCategoryId)]: '',
+    [entryId(critOnly, criteriumCategoryId)]: '',
+    ...Object.fromEntries(paid.entries.map((entry) => [entry.id, ''])),
+  };
+  expectRows(await fetchExport(page, eventId, 'all'), exportRows);
+  await decide(page, event, paid.id, 'accepted', 'Reviewed all three stage entries');
+  for (const [index, race] of config.races.entries()) {
+    const standalone = [single, roadOnly, critOnly][index];
+    const categoryId = categoryIds[index];
+    expectRows(await fetchExport(page, eventId, race.id), {
+      [entryId(standalone, categoryId)]: '',
+      [entryId(paid, categoryId)]: overallCode,
+    });
+  }
 });
