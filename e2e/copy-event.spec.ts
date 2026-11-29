@@ -2,6 +2,7 @@
 // @covers src/web/EventSettings.tsx
 // @covers src/web/Publish.tsx
 // @covers src/web/api.ts
+// @covers src/server/app.ts
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from './fixtures';
 import { publishReviewed } from './support/publish';
@@ -220,4 +221,85 @@ test('a finished copy does not open when the setup address changed before its se
   const copyLink = page.getByRole('link', { name: /Address changed 2027/ });
   await expect(copyLink).toBeVisible();
   await expect(copyLink).toContainText('Draft');
+});
+
+test('first publication of a copy is refused until the checklist is confirmed for the saved draft', { tag: '@smoke' }, async ({ page }) => {
+  const { eventId } = await (await page.request.post('/api/demo')).json();
+  const eventUrl = `/api/events/${eventId}`;
+  expect((await publishReviewed(page.request, eventUrl, { acknowledgeWarnings: true })).status()).toBe(200);
+  const copied = await page.request.post(`${eventUrl}/copy`, { data: { name: 'Valley Weekend 2027' } });
+  expect(copied.status()).toBe(201);
+  const draft = await copied.json();
+  const url = `/api/events/${draft.id}`;
+  const copiedFrom = structuredClone(draft.config.event.copiedFrom);
+
+  const refused = await publishReviewed(page.request, url, { acknowledgeWarnings: true });
+  expect(refused.status()).toBe(422);
+  expect((await refused.json()).error).toBe('Review the copied setup checklist and confirm it before publishing.');
+  expect((await (await page.request.get(url)).json()).publishedVersion).toBeNull();
+
+  // An ordinary save cannot drop the recorded source. The checklist still applies to the new revision.
+  const config = structuredClone(draft.config);
+  delete config.event.copiedFrom;
+  const saved = await page.request.put(`${url}/config`, { data: { revision: draft.revision, config } });
+  expect(saved.status()).toBe(200);
+  expect((await saved.json()).config.event.copiedFrom).toEqual(copiedFrom);
+
+  // The confirmation is for one saved revision. A stale review is refused before that confirmation is considered.
+  const stale = await page.request.post(`${url}/publish`, {
+    data: {
+      acknowledgeWarnings: true,
+      acknowledgeCopiedReview: true,
+      reviewed: { revision: draft.revision, publishedVersion: null },
+    },
+  });
+  expect(stale.status()).toBe(409);
+  expect((await stale.json()).error).toContain('Reload and review again before publishing');
+  expect((await (await page.request.get(url)).json()).publishedVersion).toBeNull();
+  expect((await publishReviewed(page.request, url, { acknowledgeWarnings: true })).status()).toBe(422);
+
+  const first = await publishReviewed(page.request, url, { acknowledgeWarnings: true, acknowledgeCopiedReview: true });
+  expect(first.status()).toBe(200);
+  expect((await first.json()).publishedVersion).toBe(1);
+  // A later publication of the same event does not ask for the checklist again.
+  const later = await publishReviewed(page.request, url, { acknowledgeWarnings: true });
+  expect(later.status()).toBe(200);
+  expect((await later.json()).publishedVersion).toBe(2);
+});
+
+test('a checklist confirmation does not publish a copied draft that was saved afterwards', async ({ page }) => {
+  const { eventId } = await (await page.request.post('/api/demo')).json();
+  const eventUrl = `/api/events/${eventId}`;
+  expect((await publishReviewed(page.request, eventUrl, { acknowledgeWarnings: true })).status()).toBe(200);
+  const copied = await page.request.post(`${eventUrl}/copy`, { data: { name: 'Saved afterwards 2027' } });
+  expect(copied.status()).toBe(201);
+  const draft = await copied.json();
+  const url = `/api/events/${draft.id}`;
+
+  await page.goto(`/#/events/${draft.id}/publish`);
+  const publish = page.getByRole('button', { name: 'Publish version 1' });
+  const reviewed = page.getByRole('checkbox', { name: 'I reviewed the copied setup checklist' });
+  const warnings = page.getByRole('checkbox', { name: /I have reviewed the \d+ warnings?/ });
+  await expect(reviewed).toBeEnabled();
+  if (await warnings.isVisible()) await warnings.check();
+  await reviewed.check();
+  await expect(publish).toBeEnabled();
+
+  const current = await (await page.request.get(url)).json();
+  current.config.event.venue = 'Venue saved after the confirmation';
+  expect((await page.request.put(`${url}/config`, { data: { revision: current.revision, config: current.config } })).status()).toBe(200);
+  await publish.click();
+  await expect(page.locator('.publish-box').getByRole('status')).toContainText('Reload and review again before publishing');
+  await expect(publish).toBeDisabled();
+  expect((await (await page.request.get(url)).json()).publishedVersion).toBeNull();
+
+  await page.getByRole('button', { name: 'Reload event' }).click();
+  await expect(page.getByRole('region', { name: 'Review this copy before publishing' })).toContainText('Copied from');
+  await expect(reviewed).not.toBeChecked();
+  await expect(publish).toBeDisabled();
+  if (await warnings.isVisible()) await warnings.check();
+  await reviewed.check();
+  await publish.click();
+  await expect(page.locator('.publish-box').getByRole('status')).toContainText('Published as version 1');
+  await expect(reviewed).toHaveCount(0);
 });

@@ -2,6 +2,9 @@
 // @covers src/web/Home.tsx
 // @covers src/web/EventSettings.tsx
 // @covers src/web/CopyEdition.tsx
+// @covers src/web/Publish.tsx
+// @covers src/web/api.ts
+// @covers src/server/app.ts
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from './fixtures';
 import { publishReviewed } from './support/publish';
@@ -63,4 +66,38 @@ test('an organization with no templates is told how to make one', async ({ page 
   const orgCard = page.locator('article', { has: page.locator(`a[href*="${eventId}"]`) });
   await orgCard.getByRole('button', { name: 'New event from a saved template' }).click();
   await expect(orgCard.getByRole('form', { name: 'New event from a saved template' })).toContainText("No saved templates yet. Save one from a published event's Event setup.");
+});
+
+test('a draft started from a saved template needs the checklist confirmation before its first publication', { tag: '@smoke' }, async ({ page }) => {
+  const { eventId, organizationId } = await (await page.request.post('/api/demo')).json();
+  const eventUrl = `/api/events/${eventId}`;
+  const source = await (await page.request.get(eventUrl)).json();
+  expect((await publishReviewed(page.request, eventUrl, { acknowledgeWarnings: true })).status()).toBe(200);
+  const saved = await page.request.post(`${eventUrl}/templates`, { data: { name: 'Weekend setup' } });
+  expect(saved.status()).toBe(201);
+  const template = await saved.json();
+  const made = await page.request.post(`/api/organizations/${organizationId}/templates/${template.id}/events`, { data: { name: 'Valley Weekend 2028' } });
+  expect(made.status()).toBe(201);
+  const draft = await made.json();
+  const url = `/api/events/${draft.id}`;
+
+  const refused = await publishReviewed(page.request, url, { acknowledgeWarnings: true });
+  expect(refused.status()).toBe(422);
+  expect((await refused.json()).error).toBe('Review the copied setup checklist and confirm it before publishing.');
+  expect((await (await page.request.get(url)).json()).publishedVersion).toBeNull();
+
+  await page.goto(`/#/events/${draft.id}/publish`);
+  await expect(page.getByRole('region', { name: 'Review this copy before publishing' })).toContainText(
+    `Started from the template “Weekend setup”, version 1, saved from ${source.config.event.name} (published version 1)`,
+  );
+  const publish = page.getByRole('button', { name: 'Publish version 1' });
+  const reviewed = page.getByRole('checkbox', { name: 'I reviewed the copied setup checklist' });
+  const warnings = page.getByRole('checkbox', { name: /I have reviewed the \d+ warnings?/ });
+  await expect(reviewed).toBeEnabled();
+  if (await warnings.isVisible()) await warnings.check();
+  await expect(publish).toBeDisabled();
+  await reviewed.check();
+  await publish.click();
+  await expect(page.locator('.publish-box').getByRole('status')).toContainText('Published as version 1');
+  await expect(reviewed).toHaveCount(0);
 });
