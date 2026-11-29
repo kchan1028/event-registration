@@ -4,6 +4,7 @@
 // @covers src/shared/copyEvent.ts
 // @covers src/shared/schema.ts
 // @covers src/web/CopyEdition.tsx
+import type { EventConfig } from '../src/shared/schema';
 import { expect, test, type Page } from './fixtures';
 import { publishReviewed } from './support/publish';
 
@@ -119,6 +120,12 @@ test('an organizer saves a published setup and starts a draft with no riders', {
   expect(draft.config.startGroups.every((group) => raceIds.has(group.raceId))).toBe(true);
   expect(draft.config.categories.every((category) => raceIds.has(category.raceId) && category.displayGroupId !== null && groupIds.has(category.displayGroupId))).toBe(true);
   expect(draft.config.registration.bundles.every((bundle) => bundle.raceIds.length > 0 && bundle.raceIds.every((id) => raceIds.has(id)))).toBe(true);
+  // Each package keeps the same races, compared by race name since the ids are new.
+  const raceNames = (config: EventConfig, ids: string[]) => ids.map((id) => config.races.find((race) => race.id === id)?.name);
+  const full = (config: EventBody['config']) => config as unknown as EventConfig;
+  expect(full(draft.config).registration.bundles.map((bundle) => [bundle.name, raceNames(full(draft.config), bundle.raceIds)])).toEqual(
+    full(source.config).registration.bundles.map((bundle) => [bundle.name, raceNames(full(source.config), bundle.raceIds)]),
+  );
   expect(draft.config.ruleSet).toEqual(source.config.ruleSet);
   expect(draft.config.registration.waiverVersion).toBe(source.config.registration.waiverVersion);
   expect(draft.config.categories.flatMap((category) => category.eligibility.paths.map((path) => path.id))).toEqual(
