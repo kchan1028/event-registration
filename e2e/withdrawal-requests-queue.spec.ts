@@ -1,10 +1,13 @@
 // @covers src/web/registrations/WithdrawalRequests.tsx
+// @covers src/web/api.ts
+// @covers src/server/app.ts
+// @covers src/server/withdrawalRequests.ts
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test } from './fixtures';
+import { expect, test, type Page } from './fixtures';
 import { publishReviewed } from './support/publish';
 
-test('an organizer approves one rider withdrawal request and declines another with a reason', async ({ page }) => {
-  const { eventId } = await (await page.request.post('/api/demo')).json();
+async function withdrawalQueue(page: Page) {
+  const { eventId, organizationId } = await (await page.request.post('/api/demo')).json();
   const eventUrl = `/api/events/${eventId}`;
   expect((await publishReviewed(page.request, eventUrl, { acknowledgeWarnings: true })).status()).toBe(200);
   const { config } = await (await page.request.get(eventUrl)).json();
@@ -28,8 +31,13 @@ test('an organizer approves one rider withdrawal request and declines another wi
       expectedReturnAs: preview.entitlement?.returnAs ?? null, expectedAmountCents: preview.entitlement?.amountCents ?? null,
     } });
     expect(asked.status(), await asked.text()).toBe(201);
-    return { orderId: order.id as string, entryId };
+    return { orderId: order.id as string, entryId, requestId: (await asked.json()).id as string };
   };
+  return { eventId, eventUrl, organizationId: organizationId as string, category, askFor };
+}
+
+test('an organizer approves one rider withdrawal request and declines another with a reason', async ({ page }) => {
+  const { eventId, eventUrl, category, askFor } = await withdrawalQueue(page);
   const robin = await askFor('Robin', 'Injured, cannot race');
   const casey = await askFor('Casey', 'Changed my plans');
 
@@ -88,6 +96,130 @@ test('an organizer approves one rider withdrawal request and declines another wi
   expect((await (await page.request.get(`/api/orders/${robin.orderId}/refunds`)).json()).refunds).toEqual([]);
 });
 
+test('bulk withdrawal approval reports a stale request and withdraws only the other entry', { tag: '@smoke' }, async ({ page }) => {
+  const { eventId, eventUrl, askFor } = await withdrawalQueue(page);
+  const robin = await askFor('Robin', 'Cannot attend');
+  const casey = await askFor('Casey', 'Changed my plans');
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.goto(`/#/events/${eventId}/registrations`);
+  const section = page.getByRole('region', { name: /Withdrawal requests/ });
+  await section.getByText('Approve withdrawals together', { exact: true }).click();
+  const selection = section.getByRole('group', { name: 'Select withdrawal requests' });
+  await expect(selection.getByRole('button', { name: 'Preview selected withdrawals' })).toBeDisabled();
+  await selection.getByRole('checkbox', { name: /Robin Fictional/ }).check();
+  await selection.getByRole('checkbox', { name: /Casey Fictional/ }).check();
+  const previewResponse = page.waitForResponse((response) =>
+    response.url().includes('/withdrawal-requests/bulk-preview') && response.request().method() === 'POST');
+  await selection.getByRole('button', { name: 'Preview selected withdrawals' }).click();
+  const reviewed = await (await previewResponse).json() as { id: string; fingerprint: string; policy?: { entitlement?: { amountCents: number; percent: number } | null } }[];
+  const robinReview = reviewed.find((row) => row.id === robin.requestId);
+  expect(robinReview?.fingerprint).toMatch(/^[0-9a-f]{64}$/);
+  const preview = section.getByRole('region', { name: 'Withdrawal approval preview' });
+  await expect(preview).toContainText('Refunds are handled separately');
+  await expect(preview.getByText(/Ready to withdraw/)).toHaveCount(2);
+  const robinRow = preview.getByRole('listitem').filter({ hasText: 'Robin Fictional' });
+  await expect(robinRow).toContainText('Cannot attend');
+  const entitlement = robinReview?.policy?.entitlement;
+  const amount = entitlement?.amountCents ?? 0;
+  await expect(robinRow).toContainText(!entitlement
+    ? 'No refund policy on record'
+    : amount === 0
+      ? 'The policy returned nothing'
+      : `the policy returned $${(amount / 100).toFixed(2).replace(/\.00$/, '')} (${entitlement.percent}%)`);
+  expect((await new AxeBuilder({ page }).include('[aria-label="Withdrawal approval preview"]').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  expect((await page.request.post(`${eventUrl}/withdrawal-requests/${casey.requestId}/decline`, {
+    data: { reason: 'Already resolved at the desk' },
+  })).ok()).toBe(true);
+  await preview.getByRole('button', { name: 'Approve 2 withdrawals' }).click();
+  const results = section.getByRole('list', { name: 'Withdrawal approval results' });
+  await expect(results.getByRole('listitem').filter({ hasText: 'Robin Fictional' })).toContainText('Withdrawn.');
+  await expect(results.getByRole('listitem').filter({ hasText: 'Casey Fictional' })).toContainText('already declined');
+  const order = await (await page.request.get(`/api/orders/${robin.orderId}`)).json();
+  expect(order.entries[0]).toMatchObject({ status: 'withdrawn', changes: [expect.objectContaining({ kind: 'withdraw' })] });
+  expect((await (await page.request.get(`/api/orders/${robin.orderId}/refunds`)).json()).refunds).toEqual([]);
+  const replay = await page.request.post(`${eventUrl}/withdrawal-requests/bulk-approve`, {
+    data: { selection: [{ id: robin.requestId, fingerprint: robinReview?.fingerprint }] },
+  });
+  expect(await replay.json()).toEqual([{ id: robin.requestId, error: 'This request was already approved.' }]);
+  const again = await (await page.request.get(`/api/orders/${robin.orderId}`)).json();
+  expect(again.entries[0].changes.filter((change: { kind: string }) => change.kind === 'withdraw')).toHaveLength(1);
+  expect((await (await page.request.get(`/api/orders/${casey.orderId}`)).json()).entries[0].status).toBe('confirmed');
+});
+
+test('a withdrawal refused before preview is reported there, and only the ready entry is approved', { tag: '@smoke' }, async ({ page }) => {
+  const { eventId, eventUrl, askFor } = await withdrawalQueue(page);
+  const robin = await askFor('Robin', 'Cannot attend');
+  const casey = await askFor('Casey', 'Changed my plans');
+  await page.goto(`/#/events/${eventId}/registrations`);
+  const section = page.getByRole('region', { name: /Withdrawal requests/ });
+  await section.getByText('Approve withdrawals together', { exact: true }).click();
+  const selection = section.getByRole('group', { name: 'Select withdrawal requests' });
+  await selection.getByRole('checkbox', { name: /Robin Fictional/ }).check();
+  await selection.getByRole('checkbox', { name: /Casey Fictional/ }).check();
+  expect((await page.request.post(`${eventUrl}/withdrawal-requests/${casey.requestId}/decline`, {
+    data: { reason: 'Already resolved at the desk' },
+  })).ok()).toBe(true);
+  await selection.getByRole('button', { name: 'Preview selected withdrawals' }).click();
+  const preview = section.getByRole('region', { name: 'Withdrawal approval preview' });
+  await expect(preview.getByRole('listitem').filter({ hasText: 'Robin Fictional' })).toContainText('Ready to withdraw');
+  await expect(preview.getByRole('listitem').filter({ hasText: 'Casey Fictional' })).toContainText('already declined');
+  await expect(preview.getByRole('button', { name: 'Approve 1 withdrawal' })).toBeEnabled();
+  await section.getByRole('button', { name: 'Back to selection' }).click();
+  await expect(section.getByRole('region', { name: 'Withdrawal approval preview' })).toHaveCount(0);
+  await expect(selection.getByRole('checkbox', { name: /Robin Fictional/ })).toBeChecked();
+  await expect(selection.getByRole('checkbox', { name: /Casey Fictional/ })).toBeChecked();
+  await selection.getByRole('button', { name: 'Preview selected withdrawals' }).click();
+  await preview.getByRole('button', { name: 'Approve 1 withdrawal' }).click();
+  const results = section.getByRole('list', { name: 'Withdrawal approval results' });
+  await expect(results.getByRole('listitem').filter({ hasText: 'Robin Fictional' })).toContainText('Withdrawn.');
+  const robinOrder = await (await page.request.get(`/api/orders/${robin.orderId}`)).json();
+  expect(robinOrder.entries[0]).toMatchObject({ status: 'withdrawn', changes: [expect.objectContaining({ kind: 'withdraw' })] });
+  expect((await (await page.request.get(`/api/orders/${robin.orderId}/refunds`)).json()).refunds).toEqual([]);
+  expect((await (await page.request.get(`/api/orders/${casey.orderId}`)).json()).entries[0].status).toBe('confirmed');
+});
+
+test('bulk withdrawal preview and approval stay on this event and require entry management', async ({ page, browser, baseURL }) => {
+  const { eventId, eventUrl, organizationId, askFor } = await withdrawalQueue(page);
+  const robin = await askFor('Robin', 'Cannot attend');
+  const previewUrl = `${eventUrl}/withdrawal-requests/bulk-preview`;
+  const approveUrl = `${eventUrl}/withdrawal-requests/bulk-approve`;
+  const own = await page.request.post(previewUrl, { data: { ids: [robin.requestId] } });
+  expect(own.status(), await own.text()).toBe(200);
+  const [ready] = await own.json();
+  expect(ready).toMatchObject({ id: robin.requestId, request: { status: 'open', reason: 'Cannot attend' }, fingerprint: expect.stringMatching(/^[0-9a-f]{64}$/) });
+  const selection = [{ id: robin.requestId, fingerprint: ready.fingerprint as string }];
+  expect((await page.request.post(approveUrl, { data: { selection: [...selection, ...selection] } })).status()).toBe(400);
+  expect((await page.request.post(previewUrl, { data: { ids: [] } })).status()).toBe(400);
+  expect((await page.request.post(previewUrl, { data: { ids: Array.from({ length: 51 }, (_, index) => `id-${index}`) } })).status()).toBe(400);
+
+  const { eventId: otherEvent } = await (await page.request.post('/api/demo')).json();
+  const notFound = [{ id: robin.requestId, error: 'Withdrawal request not found.' }];
+  expect(await (await page.request.post(`/api/events/${otherEvent}/withdrawal-requests/bulk-preview`, { data: { ids: [robin.requestId] } })).json()).toEqual(notFound);
+  expect(await (await page.request.post(`/api/events/${otherEvent}/withdrawal-requests/bulk-approve`, { data: { selection } })).json()).toEqual(notFound);
+
+  const rider = { Authorization: `Bearer test:robin-${eventId}@example.test` };
+  expect((await page.request.post(previewUrl, { headers: rider, data: { ids: [robin.requestId] } })).status()).toBe(404);
+  expect((await page.request.post(approveUrl, { headers: rider, data: { selection } })).status()).toBe(404);
+
+  const finance = `bulk-finance-${eventId}@example.test`;
+  expect((await page.request.post(`/api/organizations/${organizationId}/members`, { data: { email: finance, role: 'finance' } })).status()).toBe(200);
+  const context = await browser.newContext({ baseURL, extraHTTPHeaders: { Authorization: `Bearer test:${finance}` } });
+  try {
+    expect((await context.request.post(previewUrl, { data: { ids: [robin.requestId] } })).status()).toBe(403);
+    expect((await context.request.post(approveUrl, { data: { selection } })).status()).toBe(403);
+    await context.addInitScript((email) => sessionStorage.setItem('cyclereg.test-session', email), finance);
+    const financePage = await context.newPage();
+    await financePage.goto(`/#/events/${eventId}/registrations`);
+    await expect(financePage.getByRole('heading', { name: 'Registrations', exact: true })).toBeVisible();
+    await expect(financePage.getByRole('region', { name: /Withdrawal requests/ })).toHaveCount(0);
+    await expect(financePage.getByText('Approve withdrawals together')).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+  expect((await (await page.request.get(`/api/orders/${robin.orderId}`)).json()).entries[0].status).toBe('confirmed');
+});
+
 test('a category-change request is labeled as a move everywhere, and approving it moves the entry', async ({ page, browser, baseURL }) => {
   const { eventId } = await (await page.request.post('/api/demo')).json();
   const eventUrl = `/api/events/${eventId}`;
@@ -114,6 +246,13 @@ test('a category-change request is labeled as a move everywhere, and approving i
     clientRequestId: `mover-ask-${entryId}`, reason: 'Prefer the criterium', toCategoryId: to.id, expectedCategoryId: current.categoryId, expectedNewPriceCents: option.newPriceCents,
   } });
   expect(asked.status(), await asked.text()).toBe(201);
+  const requestId = (await asked.json()).id as string;
+  const refused = [{ id: requestId, error: 'Review category changes individually.' }];
+  expect(await (await page.request.post(`${eventUrl}/withdrawal-requests/bulk-preview`, { data: { ids: [requestId] } })).json()).toEqual(refused);
+  expect(await (await page.request.post(`${eventUrl}/withdrawal-requests/bulk-approve`, {
+    data: { selection: [{ id: requestId, fingerprint: 'a'.repeat(64) }] },
+  })).json()).toEqual(refused);
+  expect((await (await page.request.get(`/api/orders/${order.id}`)).json()).entries[0].categoryId).toBe(from.id);
 
   // The rider's receipt says it is a move, not a withdrawal.
   const context = await browser.newContext({ baseURL, extraHTTPHeaders: headers });
@@ -128,6 +267,7 @@ test('a category-change request is labeled as a move everywhere, and approving i
 
   await page.goto(`/#/events/${eventId}/registrations`);
   const section = page.getByRole('region', { name: /Withdrawal requests/ });
+  await expect(section.getByText('Approve withdrawals together')).toHaveCount(0);
   const who = `Morgan Fictional, ${from.name}`;
   await expect(section).toContainText(`Move to ${label} · waiting`);
   await expect(section).toContainText(`${label} cost`);

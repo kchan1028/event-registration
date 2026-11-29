@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { BulkWithdrawalPreview, BulkWithdrawalResult } from '../../server/withdrawalRequests';
 import { formatDollars } from '../../shared/format';
 import { api, type ApiError, type WithdrawalPolicyPreview, type WithdrawalRequest } from '../api';
 import { formatDateTime } from '../format';
@@ -45,6 +46,8 @@ export function WithdrawalRequests({ eventId, refreshKey, onChanged }: { eventId
       <h3 id="withdrawal-requests-title">Withdrawal requests{open.length > 0 ? ` (${open.length})` : ''}</h3>
       <p className="muted small">Riders who asked to withdraw a paid entry or move it to another category. Approving runs the withdrawal or the move; it never charges or refunds. Send any refund from the order’s refunds.</p>
       {open.length === 0 && <p className="note note--ok">No requests are waiting.</p>}
+      <BulkWithdrawalApproval key={eventId} eventId={eventId} items={open.filter((item) => item.kind === 'withdraw')}
+        onChanged={async () => { await reload(); await onChanged(); }} />
       <ul className="orders">
         {open.map((i) => <RequestRow key={i.id} eventId={eventId} item={i} onDecided={decided} />)}
       </ul>
@@ -65,6 +68,101 @@ export function WithdrawalRequests({ eventId, refreshKey, onChanged }: { eventId
         </details>
       )}
     </section>
+  );
+}
+
+function BulkWithdrawalApproval({ eventId, items, onChanged }: { eventId: string; items: WithdrawalRequest[]; onChanged: () => Promise<void> }) {
+  const [selected, setSelected] = useState<string[]>([]);
+  const [preview, setPreview] = useState<BulkWithdrawalPreview[] | null>(null);
+  const [results, setResults] = useState<BulkWithdrawalResult[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const reviewTarget = useRef<HTMLDivElement>(null);
+  const resultTarget = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    if (document.activeElement === document.body) {
+      (results ? resultTarget : reviewTarget).current?.focus();
+    }
+  }, [preview, results]);
+  const currentSelection = items.filter((item) => selected.includes(item.id)).map((item) => item.id);
+  const ready = preview?.filter((row) => 'fingerprint' in row) ?? [];
+  const label = (id: string) => {
+    const row = preview?.find((item) => item.id === id);
+    const request = row && 'request' in row ? row.request : items.find((item) => item.id === id);
+    return request ? `${request.riderName}, ${request.policy.categoryName}` : id;
+  };
+
+  async function review() {
+    setBusy(true);
+    setError(null);
+    try {
+      setPreview(await api.previewBulkWithdrawals(eventId, currentSelection));
+      setResults(null);
+    } catch (err) {
+      setError((err as ApiError).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function approve() {
+    setBusy(true);
+    setError(null);
+    try {
+      setResults(await api.approveBulkWithdrawals(eventId, ready.map(({ id, fingerprint }) => ({ id, fingerprint }))));
+      setSelected([]);
+      await onChanged();
+    } catch (err) {
+      setError((err as ApiError).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!items.length && !preview) return null;
+  return (
+    <details>
+      <summary>Approve withdrawals together</summary>
+      {!preview && (
+        <fieldset className="subfields" disabled={busy}>
+          <legend>Select withdrawal requests</legend>
+          {items.map((item) => (
+            <label className="check" key={item.id}>
+              <input type="checkbox" checked={currentSelection.includes(item.id)}
+                disabled={!currentSelection.includes(item.id) && currentSelection.length >= 50}
+                onChange={(event) => setSelected(event.target.checked ? [...currentSelection, item.id] : currentSelection.filter((id) => id !== item.id))} />
+              {label(item.id)}
+            </label>
+          ))}
+          <button type="button" className="btn btn--small" disabled={!currentSelection.length} onClick={() => void review()}>
+            {busy ? 'Loading preview…' : 'Preview selected withdrawals'}
+          </button>
+        </fieldset>
+      )}
+      {preview && !results && (
+        <div ref={reviewTarget} tabIndex={-1} role="region" aria-label="Withdrawal approval preview">
+          <p className="small" role="status">Approval withdraws the entry and releases its place. Refunds are handled separately.</p>
+          <ul className="small">
+            {preview.map((row) => (
+              <li key={row.id}>
+                {label(row.id)}. {'error' in row ? row.error : <>Ready to withdraw. {row.request.reason} {policyAtRequest(row.policy)}</>}
+              </li>
+            ))}
+          </ul>
+          <button type="button" className="btn btn--small" disabled={!ready.length || busy} onClick={() => void approve()}>
+            {busy ? 'Approving…' : `Approve ${ready.length} ${ready.length === 1 ? 'withdrawal' : 'withdrawals'}`}
+          </button>
+        </div>
+      )}
+      {results && (
+        <ul ref={resultTarget} tabIndex={-1} aria-label="Withdrawal approval results" aria-live="polite" className="small">
+          {results.map((row) => <li key={row.id}>{label(row.id)}. {'error' in row ? row.error : 'Withdrawn.'}</li>)}
+        </ul>
+      )}
+      {preview && <button type="button" className="btn btn--ghost btn--small" disabled={busy}
+        onClick={() => { setPreview(null); setResults(null); setError(null); }}>Back to selection</button>}
+      {error && <p role="alert" className="text-error small">{error}</p>}
+    </details>
   );
 }
 
