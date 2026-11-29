@@ -260,10 +260,12 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
     }
   });
 
-  // The signed-in account and the organizations it belongs to.
+  // The signed-in account and the organizations it belongs to. `secondFactorRequired`: the account holds an organizer
+  // role but this session has no verified second factor, so organizer screens show how to turn it on.
   app.get('/api/me', async (req) => {
     const account = me(req);
-    return { account: { id: account.id, email: account.email }, memberships: await access.memberships(account.id) };
+    const memberships = await access.memberships(account.id);
+    return { account: { id: account.id, email: account.email }, memberships, secondFactorRequired: memberships.length > 0 && account.secondFactor === false };
   });
 
   app.get('/api/rider/expired-invitations', async (req) => access.expiredInvitations(me(req)));

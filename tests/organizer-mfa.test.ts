@@ -44,6 +44,10 @@ describe('organizer two-step verification', () => {
     expect(refused.statusCode).toBe(403);
     expect(refused.json().error).toBe(SECOND_FACTOR_REQUIRED);
     expect((await app.inject({ url: `/api/events/${eventId}/orders`, headers: as(OWNER) })).statusCode).toBe(200);
+    // The account endpoint tells the screens: only an organizer without a second factor gets the prompt.
+    expect((await app.inject({ url: '/api/me', headers: asWithoutMfa(OWNER) })).json().secondFactorRequired).toBe(true);
+    expect((await app.inject({ url: '/api/me', headers: as(OWNER) })).json().secondFactorRequired).toBe(false);
+    expect((await app.inject({ url: '/api/me', headers: asWithoutMfa(RIDER_EMAIL) })).json().secondFactorRequired).toBe(false);
     // Someone with no role learns nothing, with or without a second factor.
     expect((await app.inject({ url: `/api/events/${eventId}/orders`, headers: asWithoutMfa('outsider@example.test') })).statusCode).toBe(404);
 

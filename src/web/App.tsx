@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { SecondFactorNotice } from './SecondFactorNotice';
 import { MyRegistrations } from './MyRegistrations';
 import { kioskEventId, RequireSignIn, TEST_MODE } from './auth';
 import { KioskRegistration } from './KioskRegistration';
@@ -95,7 +96,12 @@ export function App() {
   // The open event list and rider event pages are public; Register asks riders to sign in before checkout.
   if (route.page === 'register') return <Register key={route.eventId} eventId={route.eventId} />;
   if (route.page === 'events') return <RegisterIndex />;
-  return <RequireSignIn>{signedInPage(route)}</RequireSignIn>;
+  return (
+    <RequireSignIn>
+      <SecondFactorNotice />
+      {signedInPage(route)}
+    </RequireSignIn>
+  );
 }
 
 function signedInPage(route: Exclude<Route, { page: 'register' } | { page: 'events' }>) {

@@ -22,6 +22,8 @@ export interface Session {
   signInIdentity: string | null;
   signIn: () => void;
   signOut: () => void;
+  /** Opens the provider's account settings, where two-step verification is turned on. Absent without Clerk. */
+  openAccountSettings?: () => void;
 }
 
 const SessionContext = createContext<Session | null>(null);
@@ -70,6 +72,7 @@ function ClerkSession({ children }: { children: ReactNode }) {
     signInIdentity: isSignedIn && userId ? `clerk:${userId}` : null,
     signIn: () => clerk.openSignIn(),
     signOut: () => void signOut(),
+    openAccountSettings: () => clerk.openUserProfile(),
   };
   return <SessionContext.Provider value={session}>{children}</SessionContext.Provider>;
 }
