@@ -12,9 +12,20 @@ test('organizers add the same masters presets as separate road race starts and a
   const [rr, crit] = (created.config as Config).races;
 
   await page.goto(`/#/events/${created.id}/race/${rr.id}`);
-  await page.getByRole('button', { name: 'Add from presets' }).click();
+  await expect(page.getByRole('button', { name: 'Add category' })).toBeVisible();
+  const addPresets = page.getByRole('button', { name: 'Add from presets' });
+  await expect(addPresets).toHaveAttribute('aria-expanded', 'false');
+  await addPresets.click();
   const picker = page.getByRole('region', { name: 'Add categories from presets' });
+  await expect(addPresets).toHaveAttribute('aria-expanded', 'true');
   await expect(picker).toContainText('Berkeley Omnium example (2026 season)');
+  await expect(picker).toContainText('no price, field limit or registration window');
+  for (const group of ['New racers', 'Elite and Pro/1/2', 'Masters', 'Women', 'Collegiate', 'Juniors', 'Starts']) {
+    await expect(picker.getByRole('group', { name: group })).toBeVisible();
+  }
+  await expect(picker.getByRole('status')).toHaveText('Choose one or more presets.');
+  await expect(picker.getByRole('radio', { name: 'Each category in its own start' })).toBeChecked();
+  await expect(picker.getByLabel('Shared start name')).toHaveCount(0);
   await expect(picker.getByRole('button', { name: /^Add/ })).toBeDisabled();
   await picker.getByRole('checkbox', { name: 'Masters 35+ 3/4' }).check();
   await picker.getByRole('checkbox', { name: 'Masters 50+ 3/4' }).check();
@@ -25,10 +36,23 @@ test('organizers add the same masters presets as separate road race starts and a
   await page.setViewportSize({ width: 1280, height: 900 });
   await picker.getByRole('button', { name: 'Add 2 categories' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Added 2 categories from presets.' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Added 2 categories from presets.' })).toHaveText(
+    'Added 2 categories from presets. Each is marked for review.',
+  );
   await expect(page.getByRole('button', { name: 'Add from presets' })).toBeFocused();
+  await expect(addPresets).toHaveAttribute('aria-expanded', 'false');
   const schedule = page.locator('.cat-table');
   await expect(schedule).toContainText('Masters 35+ 3/4');
   await expect(schedule).toContainText('Masters 50+ 3/4');
+  await expect(schedule.getByRole('rowheader', { name: 'Masters' })).toBeVisible();
+  const separate = schedule.locator('.cat-row', { hasText: 'Masters 35+ 3/4' });
+  await expect(separate).toContainText('Review copy');
+  await expect(separate).toContainText('M35-34');
+  await expect(separate).toContainText('No start time');
+  await expect(separate).toContainText('Not set');
+  await expect(separate).toContainText('Free');
+  await expect(separate).toContainText('no limit');
+  await expect(separate).not.toContainText('Shared start:');
 
   // Adding the same presets again leaves them out and says so.
   await page.getByRole('button', { name: 'Add from presets' }).click();
@@ -38,6 +62,7 @@ test('organizers add the same masters presets as separate road race starts and a
   await picker.getByRole('button', { name: 'Cancel' }).click();
   // Closing the picker puts focus back on the button that opened it.
   await expect(page.getByRole('button', { name: 'Add from presets' })).toBeFocused();
+  await expect(addPresets).toHaveAttribute('aria-expanded', 'false');
 
   // Criterium: one shared start, each still its own category.
   await page.goto(`/#/events/${created.id}/race/${crit.id}`);
@@ -46,8 +71,13 @@ test('organizers add the same masters presets as separate road race starts and a
   await picker.getByRole('checkbox', { name: 'Masters 50+ 3/4' }).check();
   await picker.getByRole('radio', { name: 'One shared start, each category scored separately' }).check();
   await expect(picker.getByRole('button', { name: 'Add 2 categories' })).toBeDisabled();
+  await picker.getByLabel('Shared start name').fill('   ');
+  await expect(picker.getByRole('button', { name: 'Add 2 categories' })).toBeDisabled();
   await picker.getByLabel('Shared start name').fill('Masters 35+/50+ 3/4');
+  await expect(picker.getByRole('button', { name: 'Add 2 categories' })).toBeEnabled();
   await picker.getByRole('button', { name: 'Add 2 categories' }).click();
+  await expect(page.locator('.cat-row', { hasText: 'Masters 35+ 3/4' })).toContainText('Shared start: Masters 35+/50+ 3/4');
+  await expect(page.locator('.cat-row', { hasText: 'Masters 50+ 3/4' })).toContainText('Shared start: Masters 35+/50+ 3/4');
   await expect(page.locator('.save')).toContainText('All changes saved', { timeout: 10_000 });
 
   const { config } = (await (await page.request.get(`/api/events/${created.id}`)).json()) as { config: Config };
@@ -63,4 +93,72 @@ test('organizers add the same masters presets as separate road race starts and a
   expect(inRace(crit.id).map((c) => startOf(c)?.name)).toEqual(['Masters 35+/50+ 3/4', 'Masters 35+/50+ 3/4']);
   expect(new Set(inRace(crit.id).map((c) => c.startGroupId)).size).toBe(1);
   expect(config.categories.every((c) => c.needsReview)).toBe(true);
+});
+
+test('closing the preset picker adds nothing, and one added preset blocks publishing until reviewed', async ({ page }) => {
+  const org = await (await page.request.post('/api/organizations', { data: { name: `Preset Close ${Date.now()}` } })).json();
+  const created = await (
+    await page.request.post(`/api/organizations/${org.id}/events`, {
+      data: { name: 'Preset Close', template: 'weekend', startDate: '2027-05-08', timeZone: 'America/Los_Angeles', venue: '' },
+    })
+  ).json();
+  const road = (created.config as Config).races[0];
+  await page.goto(`/#/events/${created.id}/race/${road.id}`);
+
+  const open = page.getByRole('button', { name: 'Add from presets' });
+  await open.click();
+  const picker = page.getByRole('region', { name: 'Add categories from presets' });
+  const junior = picker.getByRole('checkbox', { name: 'Junior boys 15-16' });
+  await junior.check();
+  await expect(picker.getByRole('status')).toHaveText('Adds 1 category.');
+  await expect(picker.getByRole('button', { name: 'Add 1 category' })).toBeEnabled();
+  await junior.uncheck();
+  await expect(picker.getByRole('status')).toHaveText('Choose one or more presets.');
+  await expect(picker.getByRole('button', { name: /^Add/ })).toBeDisabled();
+
+  // Cancel drops a selection that would have been added.
+  await junior.check();
+  await picker.getByRole('button', { name: 'Cancel' }).click();
+  await expect(open).toBeFocused();
+  await expect(open).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByText('No categories in this race yet.')).toBeVisible();
+
+  // The same button closes the picker without adding.
+  await open.click();
+  await picker.getByRole('checkbox', { name: 'Junior boys 15-16' }).check();
+  await open.click();
+  await expect(open).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByText('No categories in this race yet.')).toBeVisible();
+
+  await open.click();
+  await picker.getByRole('checkbox', { name: 'Junior boys 15-16' }).check();
+  await picker.getByRole('button', { name: 'Add 1 category' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Added 1 category from presets.' })).toHaveText(
+    'Added 1 category from presets. Each is marked for review.',
+  );
+  const row = page.locator('.cat-row', { hasText: 'Junior boys 15-16' });
+  await expect(row).toContainText('Review copy');
+  await expect(row).toContainText('Guardian');
+  await expect(row).toContainText('No start time');
+  await expect(row).toContainText('Not set');
+  await expect(row).toContainText('Free');
+  await expect(row).toContainText('no limit');
+  await expect(page.getByRole('rowheader', { name: 'Juniors' })).toBeVisible();
+  await row.getByRole('button', { name: 'Junior boys 15-16', exact: true }).click();
+  await expect(page.getByRole('complementary', { name: 'Category editor' })).toContainText(
+    'Added from the Berkeley Omnium example (2026 season). Confirm eligibility, price, length, field limit and registration window for this event.',
+  );
+  await expect(page.getByRole('button', { name: 'I have reviewed this copy' })).toBeVisible();
+  await expect(page.locator('.save')).toContainText('All changes saved', { timeout: 10_000 });
+
+  const { config } = (await (await page.request.get(`/api/events/${created.id}`)).json()) as { config: Config };
+  expect(config.categories.map((c) => c.name)).toEqual(['Junior boys 15-16']);
+  expect(config.categories[0]?.needsReview).toBe(true);
+  expect(config.categories[0]?.raceId).toBe(road.id);
+  expect(config.startGroups.find((s) => s.id === config.categories[0]?.startGroupId)?.name).toBe('Junior boys 15-16');
+
+  await page.goto(`/#/events/${created.id}/publish`);
+  await expect(page.getByRole('heading', { name: 'Review and publish' })).toBeVisible();
+  await expect(page.locator('#main').getByRole('button', { name: /Junior boys 15-16: Added from the Berkeley Omnium example \(2026 season\)/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Publish version 1' })).toBeDisabled();
 });
