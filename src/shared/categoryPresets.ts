@@ -22,9 +22,12 @@ export interface CategoryPreset {
 
 let library: CategoryPreset[] | null = null;
 
-/** The preset library. One preset per field name, so the same masters preset serves a road race and a criterium. */
+/**
+ * The preset library. One preset per field name, so the same masters preset serves a road race and a criterium.
+ * Each call returns its own copy, so nothing a caller changes reaches the library or another draft.
+ */
 export function categoryPresets(): CategoryPreset[] {
-  if (library) return library;
+  if (library) return structuredClone(library);
   const { config } = buildBerkeleyOmniumEvent();
   const groupName = (id: string | null) => config.displayGroups.find((g) => g.id === id)?.name ?? 'Other';
   const byName = new Map<string, CategoryPreset>();
@@ -39,7 +42,7 @@ export function categoryPresets(): CategoryPreset[] {
     });
   }
   library = [...byName.values()];
-  return library;
+  return structuredClone(library);
 }
 
 export type StartChoice = { kind: 'separate' } | { kind: 'shared'; name: string };
@@ -52,6 +55,7 @@ export interface PresetPreview {
 }
 
 export function previewPresets(config: EventConfig, raceId: string, keys: readonly string[]): PresetPreview {
+  if (!config.races.some((r) => r.id === raceId)) throw new Error('Choose a race in this event before adding presets.');
   const inRace = config.categories.filter((c) => c.raceId === raceId);
   const names = new Set(inRace.map((c) => c.name.trim().toLowerCase()));
   const codes = new Set(inRace.map((c) => c.timingCode.trim().toLowerCase()).filter(Boolean));

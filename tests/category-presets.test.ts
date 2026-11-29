@@ -62,4 +62,21 @@ describe('category presets', () => {
     const none = applyPresets(twice.config, rr.id, MASTERS, { kind: 'shared', name: 'Empty' });
     expect(none.config.startGroups.some((s) => s.name === 'Empty')).toBe(false);
   });
+
+  it('gives every use its own copy and refuses a race that is not in the event', () => {
+    const start = weekend();
+    const rr = start.races[0];
+    const done = applyPresets(start, rr.id, MASTERS, { kind: 'separate' }).config;
+    // Editing one category's eligibility in place changes neither the other category nor the library.
+    done.categories[0].eligibility.paths[0].licenseCategories.push('5');
+    expect(done.categories[1].eligibility.paths[0].licenseCategories).not.toContain('5');
+    expect(categoryPresets().find((p) => p.key === 'M35-34')!.eligibility[0].licenseCategories).toEqual(['3', '4']);
+    const again = applyPresets(start, rr.id, ['M35-34'], { kind: 'separate' }).config;
+    expect(again.categories[0].eligibility.paths[0].licenseCategories).toEqual(['3', '4']);
+    categoryPresets()[0].name = 'Changed';
+    expect(categoryPresets()[0].name).not.toBe('Changed');
+
+    expect(() => previewPresets(start, 'race_missing', MASTERS)).toThrow(/Choose a race/);
+    expect(() => applyPresets(start, 'race_missing', MASTERS, { kind: 'separate' })).toThrow(/Choose a race/);
+  });
 });
