@@ -132,4 +132,4 @@ Hosted backup and restore, the five-minute recovery gap, and the 60-minute and 3
 
 ## Still open
 
-Named-person acceptance, hosted recovery, physical device checks, live alert delivery, the freeze gate, organizer MFA, live payments, USA Cycling, and the retention deletion procedure stay open. Phase 3 has not passed its exit gate.
+Named-person acceptance, hosted recovery, physical device checks, live alert delivery, the freeze gate, organizer MFA, live payments, USA Cycling, and the retention deletion procedure stay open. The local gate was still open at the time of these runs. See the [November 29 close-out](../../roadmap.md#rehearsals-and-exit-evidence) for later evidence.
