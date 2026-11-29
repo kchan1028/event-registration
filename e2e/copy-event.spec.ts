@@ -52,10 +52,12 @@ test('leaving Event setup while a copy is being made does not pull the organizer
   const done = page.waitForResponse((r) => r.url().endsWith('/copy'));
   await page.getByRole('button', { name: 'Copy as next edition' }).click();
   await page.goto(`/#/events/${eventId}/registrations`);
+  // Coming back to the same setup page before the copy is ready does not revive the earlier request.
+  await page.goto(`/#/events/${eventId}/setup`);
+  await expect(page.getByRole('heading', { name: 'Event setup', level: 2 })).toBeVisible();
   release();
   expect((await done).status()).toBe(201);
   // Give the page time to act on the answer before checking that it stayed put.
   await page.waitForTimeout(500);
-  await expect(page.getByRole('heading', { name: 'Registrations', level: 2 })).toBeVisible();
-  await expect(page).toHaveURL(new RegExp(`#/events/${eventId}/registrations$`));
+  await expect(page).toHaveURL(new RegExp(`#/events/${eventId}/setup$`));
 });

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { EventConfig } from '../shared/schema';
 import { api, type ApiError } from './api';
 import { navigate } from './App';
@@ -32,16 +32,26 @@ export function CopyAsNextEdition({ draft }: { draft: Draft }) {
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // False once this section leaves the screen. Coming back later shows a new section, so an answer to an earlier
+  // request never moves the organizer.
+  const shown = useRef(true);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
   const copy = async () => {
     setBusy(true);
     setError(null);
-    // Open the copy only if the organizer is still on this page when it is ready; the copy is saved either way and
-    // appears with the organization's events.
-    const startedOn = window.location.hash;
+    // Open the copy only if the organizer never left this page; the copy is saved either way and appears with the
+    // organization's events.
     try {
       const created = await api.copyEvent(draft.data.id, name.trim());
-      if (window.location.hash === startedOn) navigate({ page: 'event', eventId: created.id, view: 'setup' });
+      if (!shown.current) return;
+      navigate({ page: 'event', eventId: created.id, view: 'setup' });
     } catch (e) {
+      if (!shown.current) return;
       setError((e as ApiError).message);
       setBusy(false);
     }
