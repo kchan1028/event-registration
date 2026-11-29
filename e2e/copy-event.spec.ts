@@ -159,6 +159,8 @@ test('a copy of a published event uses that publication, not a later draft edit'
   const nextEdition = page.locator('section', { has: page.getByRole('heading', { name: 'Start the next edition', level: 3 }) });
   await expect(nextEdition).toContainText('It copies the published version, not unsaved changes.');
   await page.getByLabel('Event name').fill('Renamed draft only');
+  // The venue survives copying, so it shows which version the copy came from.
+  await page.getByLabel('Venue').fill('Draft-only venue');
   // The new name is on screen before the autosave finishes, so "All changes saved" is this edit, not the page that just loaded.
   await expect(page.locator('.topbar__event')).toHaveText('Renamed draft only');
   await expect(page.locator('.save')).toContainText('All changes saved', { timeout: 10_000 });
@@ -172,4 +174,6 @@ test('a copy of a published event uses that publication, not a later draft edit'
   await expect(checklist).toContainText(`Copied from ${config.event.name} (published version 1)`);
   await expect(checklist).not.toContainText('Renamed draft only');
   await expect(page.getByLabel('Event name')).toHaveValue('Season 2027');
+  await expect(page.getByLabel('Venue')).toHaveValue(config.event.venue);
+  expect(config.event.venue).not.toBe('Draft-only venue');
 });
