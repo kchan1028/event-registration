@@ -993,6 +993,16 @@ export const MIGRATIONS: string[] = [
     seq bigserial NOT NULL
   );
   CREATE INDEX omnium_nomination_reviews_order ON omnium_nomination_reviews(order_id, seq);`,
+  // 67: an organizer's own start order for a time-trial start group. Entries listed go first in this order; entries not
+  // listed (registered later, or never placed) follow in the default order. One row per start group, replaced on save.
+  `CREATE TABLE time_trial_start_orders (
+    event_id text NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+    start_group_id text NOT NULL,
+    entry_ids jsonb NOT NULL,
+    updated_by text NOT NULL REFERENCES accounts(id),
+    updated_at timestamptz NOT NULL,
+    PRIMARY KEY (event_id, start_group_id)
+  );`,
 ];
 
 /** timestamptz values come back as ISO 8601 UTC strings instead of Date objects. */

@@ -27,7 +27,13 @@ const DAY = 24 * 60 * 60;
  * riders follow on one interval (the previous group's) after that rider. Groups without a start time or interval are
  * left out.
  */
-export function timeTrialStartTimes(config: EventConfig, raceId: string, entries: readonly TimeTrialEntry[]): TimeTrialSchedule {
+export function timeTrialStartTimes(
+  config: EventConfig,
+  raceId: string,
+  entries: readonly TimeTrialEntry[],
+  /** The organizer's own order per start group id: listed entries go first in this order, the rest follow by default. */
+  manualOrder: ReadonlyMap<string, readonly string[]> = new Map(),
+): TimeTrialSchedule {
   const schedule: TimeTrialSchedule = { times: new Map(), pastMidnight: [] };
   const race = config.races.find((r) => r.id === raceId);
   if (race?.discipline !== 'time_trial') return schedule;
@@ -39,9 +45,12 @@ export function timeTrialStartTimes(config: EventConfig, raceId: string, entries
   let lastInterval = 0;
   for (const group of groups) {
     const interval = group.intervalSeconds!;
+    const placed = new Map((manualOrder.get(group.id) ?? []).map((id, i) => [id, i]));
+    const rank = (e: TimeTrialEntry) => placed.get(e.entryId) ?? Number.MAX_SAFE_INTEGER;
     const riders = entries
       .filter((e) => categories.get(e.categoryId)?.startGroupId === group.id)
       .sort((a, b) =>
+        rank(a) - rank(b) ||
         categories.get(a.categoryId)!.sortOrder - categories.get(b.categoryId)!.sortOrder ||
         Date.parse(a.registeredAt) - Date.parse(b.registeredAt) ||
         (a.entryId < b.entryId ? -1 : a.entryId > b.entryId ? 1 : 0),
