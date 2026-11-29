@@ -252,14 +252,15 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
     // the start list is locked). Read from the locked snapshot, so the time shown is the one that was sent.
     const lockedStarts = new Map<string, string | null>();
     const lockedRaces = new Set<string>();
-    for (const r of await db.all<{ race_id: string; rows_json: { entryId: string; startTime: string | null }[] }>(
-      `SELECT l.race_id, s.rows_json FROM (
+    // Keyed by event and race: race ids are only unique within an event.
+    for (const r of await db.all<{ event_id: string; race_id: string; rows_json: { entryId: string; startTime: string | null }[] }>(
+      `SELECT l.event_id, l.race_id, s.rows_json FROM (
          SELECT DISTINCT ON (event_id, race_id) event_id, race_id, snapshot_version FROM start_list_locks
          WHERE event_id = ANY($1) ORDER BY event_id, race_id, locked_at DESC, seq DESC
        ) l JOIN start_list_snapshots s ON s.event_id = l.event_id AND s.race_id = l.race_id AND s.version = l.snapshot_version`,
       [[...new Set(rows.map((r) => r.event_id))]],
     )) {
-      lockedRaces.add(r.race_id);
+      lockedRaces.add(`${r.event_id}:${r.race_id}`);
       for (const row of r.rows_json) lockedStarts.set(row.entryId, row.startTime);
     }
     return rows.map((row) => {
@@ -316,7 +317,7 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
         /** True for an individual time trial: `startTime` is then the rider's own, set only once the start list is locked. */
         timeTrial: race?.discipline === 'time_trial',
         /** The race's start list is locked. A time trial entry can still have no time: past midnight or added after the lock. */
-        startListLocked: race ? lockedRaces.has(race.id) : false,
+        startListLocked: race ? lockedRaces.has(`${row.event_id}:${race.id}`) : false,
         startTime: race?.discipline === 'time_trial' ? (lockedStarts.get(e.id) ?? null) : (sg?.startTime ?? null),
         status: e.status === 'held' && status === 'expired' ? 'released' : e.status,
         licenseReviewed: e.license_reviewed,
