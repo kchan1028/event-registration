@@ -37,6 +37,7 @@ import { createWithdrawalRequests } from './withdrawalRequests';
 import { createSavedViews, savedViewFilterSchema } from './savedViews';
 import { createStartLists, slug } from './startlists';
 import { createCoupons } from './coupons';
+import { paceEvent, priorPaceEvents, registrationPace } from './registrationPace';
 import { createOrders, isLiveOrder, type Orders } from './orders';
 import { createPayments, paymentsFromEnv, publicAppUrl, type PaymentProvider } from './payments';
 import { createRefunds } from './refunds';
@@ -1147,6 +1148,33 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
     const { id, roles } = await onEvent(req, 'orders.view');
     const list = (await orders.listOrders(id)).filter(isLiveOrder);
     return eventSummary(list, await identity.keyOf(id), await waitlist.statuses(id), can(roles, 'export.ledger'));
+  });
+
+  app.get('/api/events/:id/registration-pace/options', async (req, reply) => {
+    const { id } = await onEvent(req, 'orders.view');
+    const event = await repo.getEvent(id);
+    const { config } = await repo.getPublished(id);
+    const priorYear = Number(paceEvent(id, config).firstDay.slice(0, 4)) - 1;
+    reply.header('Cache-Control', 'no-store');
+    return priorPaceEvents(db, event.organizationId, priorYear);
+  });
+
+  app.get('/api/events/:id/registration-pace', async (req, reply) => {
+    const { id } = await onEvent(req, 'orders.view');
+    const { priorEventId } = z.object({ priorEventId: idStr }).parse(req.query);
+    const event = await repo.getEvent(id);
+    const priorEvent = await repo.getEvent(priorEventId);
+    if (event.organizationId !== priorEvent.organizationId) throw new HttpError(404, 'Event not found.');
+    await access.requireEvent(me(req), priorEventId, 'orders.view');
+    const [current, prior] = await Promise.all([
+      repo.getPublished(id).then(({ config }) => paceEvent(id, config)),
+      repo.getPublished(priorEventId).then(({ config }) => paceEvent(priorEventId, config)),
+    ]);
+    if (Number(current.firstDay.slice(0, 4)) - Number(prior.firstDay.slice(0, 4)) !== 1) {
+      throw new HttpError(400, 'Choose a published event from the previous calendar year.');
+    }
+    reply.header('Cache-Control', 'no-store');
+    return registrationPace(db, current, prior, clock().toISOString());
   });
 
   async function recordProtectedExport(req: { account?: Account; method: string }, eventId: string, kind: string, generatedAt: string, raceId: string | null = null, snapshotVersion: number | null = null) {

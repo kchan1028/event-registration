@@ -66,6 +66,10 @@ Financial-preflight reads require current event finance authority and an event-s
 
 `GET /api/events/:id/omnium-nominations` and `POST /api/events/:id/omnium-nominations/:orderId/review` need `entries.manage` (owners and registration managers; non-members get 404); the review rechecks the role under the event lock. The list shows the order number, rider name, nomination and reviews with the reviewer's email; it carries no contact, emergency or payment details. A review never changes payment, readiness or entries. Checkout records a new nomination only when the rider explicitly chooses a package that offers overall participation.
 
+## Registration pace
+
+Both registration-pace routes require `orders.view`. A comparison uses published events from one organization and returns event details and aggregate counts. The response excludes rider and payment details and disables HTTP caching.
+
 ## Organization templates (Implemented locally)
 
 `POST /api/events/:id/templates`, `GET /api/organizations/:id/templates` and `POST /api/organizations/:id/templates/:templateId/events` need `event.edit` in that organization (non-members get 404). A template is a snapshot of a published event configuration only: no rider, order, payment, signature, bib or check-in data. A template is used only inside its own organization; another organization's template id returns 404.
