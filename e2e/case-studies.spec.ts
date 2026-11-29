@@ -3,7 +3,8 @@ import { parseCsv } from '../src/shared/csv';
 import type { CheckInList, CheckInRider } from '../src/shared/checkin';
 import type { StartLists } from '../src/server/startlists';
 import type { OrderView } from '../src/server/orders';
-import type { EventConfig } from '../src/shared/schema';
+import { buildBerkeleyOmniumEvent } from '../src/shared/berkeleyOmnium';
+import { rolePage } from './rehearsals/roles';
 import { publishReviewed } from './support/publish';
 
 interface WeekendCase {
@@ -34,8 +35,9 @@ async function closeOutWeekend(page: Page, { eventId, roadCode, criteriumCode, t
   await page.getByLabel('Contact phone').fill('202-555-0188');
   await page.getByRole('button', { name: 'Continue to the waiver' }).click();
   const waiverRead = page.getByLabel('I have read the whole waiver');
-  await waiverRead.focus();
-  if (!(await waiverRead.isChecked())) await waiverRead.press('Space');
+  const waiverText = page.getByLabel('Waiver text. Scroll to the end to enable signing.');
+  const needsScroll = await waiverText.evaluate((element) => element.scrollHeight > element.clientHeight + 4);
+  if (needsScroll) await waiverText.press('End');
   await expect(waiverRead).toBeChecked();
   await page.getByLabel(/Type your full name to sign/).fill('Ávery Example-Longname');
   await page.getByLabel(/agree to this waiver/).check();
@@ -180,12 +182,17 @@ test('generated omnium supports a complete rider purchase and organizer recovery
   });
 });
 
-test('Berkeley $130 package closes out across both race days', async ({ page }) => {
-  const seeded = await page.request.post('/api/demo/berkeley-events');
-  expect(seeded.status()).toBe(201);
-  const { eventIds: [eventId] } = await seeded.json();
+test('Berkeley $130 package closes out across both race days', async ({ page, browser, baseURL }, testInfo) => {
+  const org = await page.request.post('/api/organizations', { data: { name: 'Fictional Berkeley Rehearsal' } });
+  expect(org.status()).toBe(201);
+  const { id: organizationId } = await org.json();
+  const draft = await page.request.post(`/api/organizations/${organizationId}/events`, {
+    data: { name: 'Fictional Berkeley Rehearsal', template: 'road_race', startDate: '2027-04-04', timeZone: 'America/Los_Angeles' },
+  });
+  expect(draft.status()).toBe(201);
+  const { id: eventId, revision } = await draft.json();
   const eventUrl = `/api/events/${eventId}`;
-  const { config, revision }: { config: EventConfig; revision: number } = await (await page.request.get(eventUrl)).json();
+  const { config } = buildBerkeleyOmniumEvent();
   const category = (code: string) => config.categories.find((row) => row.timingCode === code)!;
   const road = category('RR-M35-34');
   const criterium = category('CR-M35-34');
@@ -256,6 +263,47 @@ test('Berkeley $130 package closes out across both race days', async ({ page }) 
   expect(dayEntries.map((row) => [row[3], row[6]])).toEqual(config.days.map((day, index) => [day.id, index === 0 ? '2' : '1']));
   const money = Object.fromEntries(rows.filter((row) => row[7] === 'usd_cents').map((row) => [row[5], row[6]]));
   expect(money).toMatchObject({ discount: '1000', received: '27000', refunded: '1000', net: '26000' });
+
+  await test.step('hand the closed-out Berkeley event to a successor and publish its next edition', async () => {
+    const email = 'berkeley.successor@example.test';
+    const successor = await rolePage(browser, baseURL, email);
+    const team = `/api/organizations/${organizationId}`;
+    try {
+      const next = successor.page;
+      await next.goto('/');
+      await expect(next.getByRole('heading', { name: 'Your organizations' })).toBeVisible();
+      expect((await next.request.get(`${eventUrl}/exports/finance-summary.csv`)).status()).toBe(404);
+      expect((await page.request.post(`${team}/members`, { data: { email, role: 'registration_manager' } })).ok()).toBe(true);
+      expect((await page.request.post(`${team}/ownership-transfer`, { data: { email } })).ok()).toBe(true);
+
+      const inherited = await next.request.get(`${eventUrl}/exports/finance-summary.csv`);
+      expect(inherited.ok()).toBe(true);
+      expect(parseCsv(await inherited.text()).slice(1).map((row) => row.slice(1))).toEqual(rows.map((row) => row.slice(1)));
+
+      await next.goto(`/#/events/${eventId}/setup`);
+      await next.getByLabel('Name of the new event').fill('Fictional Berkeley Next Edition');
+      await next.getByRole('button', { name: 'Copy as next edition' }).click();
+      await expect(next.getByLabel('Event name')).toHaveValue('Fictional Berkeley Next Edition');
+      await expect(next.getByRole('region', { name: 'Review this copy before publishing' })).toBeVisible();
+      const copyId = /#\/events\/([^/]+)\/setup$/.exec(next.url())![1];
+      const copyUrl = `/api/events/${copyId}`;
+      expect(await (await next.request.get(`${copyUrl}/orders`)).json()).toEqual([]);
+      await next.getByLabel('Venue').fill('Fictional next-edition venue');
+      await expect.poll(async () => {
+        const { config: draft } = await (await next.request.get(copyUrl)).json();
+        return draft.event.venue;
+      }).toBe('Fictional next-edition venue');
+      await next.goto(`/#/events/${copyId}/publish`);
+      await expect(next.getByRole('region', { name: 'Review this copy before publishing' })).toBeVisible();
+      await next.screenshot({ path: testInfo.outputPath('berkeley-successor-review.png') });
+      const publication = await publishReviewed(next.request, copyUrl, { acknowledgeWarnings: true });
+      expect(publication.status(), await publication.text()).toBe(200);
+      const { config: original } = await (await next.request.get(eventUrl)).json();
+      expect(original.event.venue).toBe(config.event.venue);
+    } finally {
+      await successor.close();
+    }
+  });
 });
 
 test('generated empty and large cases remain usable organizer states', async ({ page }) => {
