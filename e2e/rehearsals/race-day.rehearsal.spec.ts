@@ -4,6 +4,7 @@ import type { CheckInList } from '../../src/shared/checkin';
 import { parseCsv } from '../../src/shared/csv';
 import { publishReviewed } from '../support/publish';
 import { rolePage } from './roles';
+import { reviewFictionalLicenses } from './license-review';
 
 function csvField(text: string, entryId: string, column: string): string | undefined {
   const [columns, ...rows] = parseCsv(text);
@@ -162,15 +163,7 @@ test('@rehearsal race-day desk, roster, exceptions, outage, shift and timer hand
       await lead.page.goto(`/#/events/${demo.eventId}/registrations`);
       await lead.page.getByRole('button', { name: /License review/ }).click();
       const order = lead.page.locator('.order', { hasText: 'Dana Demo' });
-      const reviews = order.getByRole('button', { name: 'Review license' });
-      await expect(reviews.first()).toBeVisible();
-      const reviewCount = await reviews.count();
-      expect(reviewCount).toBeGreaterThan(0);
-      for (let i = 0; i < reviewCount; i += 1) {
-        await order.getByRole('button', { name: 'Review license' }).first().click();
-        await expect(order.getByRole('group', { name: /^Review the license for/ }).getByRole('textbox')).toHaveCount(0);
-        await order.getByRole('button', { name: 'Mark reviewed' }).click();
-      }
+      await reviewFictionalLicenses(lead.page, order);
       await lead.page.getByRole('button', { name: /^All/ }).click();
       await expect(lead.page.locator('.order', { hasText: 'Dana Demo' })).toContainText('License reviewed');
       await shot(lead.page, 'exception-02-reviewed');
