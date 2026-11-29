@@ -163,6 +163,10 @@ export interface OrderView {
     raceName: string;
     dayId: string;
     startTime: string | null;
+    /** An individual time trial: `startTime` is the rider's own, set only once the organizer locks the start list. */
+    timeTrial: boolean;
+    /** The race's start list is locked. */
+    startListLocked: boolean;
     status: 'held' | 'confirmed' | 'released' | 'withdrawn' | 'cancelled';
     amountPaidCents: number;
     discountCents: number;
