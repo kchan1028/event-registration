@@ -372,6 +372,7 @@ export interface OmniumNomination {
   code: string;
   label: string;
   entriesActive: boolean;
+  needsReview: boolean;
   review: { decision: 'accepted' | 'declined'; reason: string; reviewedBy: string; reviewedAt: string } | null;
   history: { decision: 'accepted' | 'declined'; reason: string; reviewedBy: string; reviewedAt: string }[];
 }

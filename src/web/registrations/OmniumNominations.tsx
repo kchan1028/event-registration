@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { api, type OmniumNomination } from '../api';
 import { formatDateTime } from '../format';
 import { ReasonForm } from '../ui';
@@ -11,8 +11,19 @@ import { useLoad } from '../useLoad';
  */
 export function OmniumNominations({ eventId, refreshKey }: { eventId: string; refreshKey: unknown }) {
   const { data: items, setData: setItems, error } = useLoad(() => api.omniumNominations(eventId), [eventId, refreshKey]);
+  // Reviews on different rows can finish out of order; only the newest reply replaces the list.
+  const sent = useRef(0);
+  const shownSeq = useRef(0);
+  const review = async (orderId: string, decision: 'accepted' | 'declined', reason: string) => {
+    const mine = ++sent.current;
+    const list = await api.reviewOmniumNomination(eventId, orderId, decision, reason);
+    if (mine > shownSeq.current) {
+      shownSeq.current = mine;
+      setItems(list);
+    }
+  };
   if (!items || items.length === 0) return error ? <p className="alert alert--error">{error}</p> : null;
-  const waiting = items.filter((n) => !n.review || !n.entriesActive).length;
+  const waiting = items.filter((n) => n.needsReview).length;
   return (
     <section className="settings__section" aria-labelledby="omnium-nominations-title">
       <h3 id="omnium-nominations-title">Omnium nominations{waiting > 0 ? ` (${waiting} to review)` : ''}</h3>
@@ -21,13 +32,13 @@ export function OmniumNominations({ eventId, refreshKey }: { eventId: string; re
         readiness and changes no entry; no points or results are worked out here.
       </p>
       <ul className="orders">
-        {items.map((n) => <NominationRow key={n.orderId} eventId={eventId} item={n} onReviewed={setItems} />)}
+        {items.map((n) => <NominationRow key={n.orderId} item={n} review={review} />)}
       </ul>
     </section>
   );
 }
 
-function NominationRow({ eventId, item, onReviewed }: { eventId: string; item: OmniumNomination; onReviewed: (list: OmniumNomination[]) => void }) {
+function NominationRow({ item, review }: { item: OmniumNomination; review: (orderId: string, decision: 'accepted' | 'declined', reason: string) => Promise<void> }) {
   const [mode, setMode] = useState<'none' | 'accepted' | 'declined'>('none');
   const who = `${item.riderName}, order ${item.orderNumber}`;
   const status = !item.review ? 'Awaiting review' : item.review.decision === 'accepted' ? 'Accepted' : 'Declined';
@@ -39,7 +50,11 @@ function NominationRow({ eventId, item, onReviewed }: { eventId: string; item: O
         </p>
         <span className={`status ${item.review?.decision === 'accepted' ? 'status--confirmed' : 'status--needs_review'}`}>{status}</span>
       </div>
-      {!item.entriesActive && <p className="small text-error">A nominated race entry is no longer active. Review this nomination again.</p>}
+      {!item.entriesActive && (
+        <p className={item.needsReview ? 'small text-error' : 'small muted'}>
+          A nominated race entry is no longer active.{item.needsReview ? ' Review this nomination again.' : ' Reviewed since that change.'}
+        </p>
+      )}
       {item.review && (
         <p className="small muted">
           {item.review.decision === 'accepted' ? 'Accepted' : 'Declined'} by {item.review.reviewedBy} on{' '}
@@ -61,7 +76,7 @@ function NominationRow({ eventId, item, onReviewed }: { eventId: string; item: O
           submitLabel={mode === 'accepted' ? 'Accept nomination' : 'Decline nomination'}
           missing="Write a reason of at least 3 characters."
           onSubmit={async (reason) => {
-            onReviewed(await api.reviewOmniumNomination(eventId, item.orderId, mode, reason));
+            await review(item.orderId, mode, reason);
             setMode('none');
           }}
           onCancel={() => setMode('none')}

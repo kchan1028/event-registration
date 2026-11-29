@@ -25,8 +25,10 @@ export interface OmniumNomination {
   riderName: string;
   code: string;
   label: string;
-  /** Every nominated race entry is still held or confirmed. False means the organizer should look again. */
+  /** Every nominated race entry is still held or confirmed. */
   entriesActive: boolean;
+  /** No review yet, or a nominated entry changed after the latest review, so an organizer should review it. */
+  needsReview: boolean;
   /** The current review, or null while it awaits one. */
   review: NominationReview | null;
   /** Every review, oldest first. */
@@ -56,18 +58,27 @@ export function createOmniumNominations(db: Db, clock: () => Date) {
          WHERE o.event_id = $1 ORDER BY r.seq`,
         [eventId],
       );
+      // When each order's entries last changed (withdrawal or transfer), to tell a review made before a change from one after.
+      const changed = new Map(
+        (await db.all<{ order_id: string; at: string }>(`SELECT order_id, max(created_at) AS at FROM entry_changes WHERE event_id = $1 GROUP BY order_id`, [eventId]))
+          .map((r) => [r.order_id, new Date(r.at).getTime()]),
+      );
       return nominated.map((o) => {
         const omnium = o.quote.bundle!.omnium!;
         const history = rows.filter((r) => r.order_id === o.id).map((r) => ({ decision: r.decision, reason: r.reason, reviewedBy: r.email, reviewedAt: r.reviewed_at }));
         const active = (categoryId: string) => o.entries.some((e) => e.categoryId === categoryId && (e.status === 'confirmed' || e.status === 'held'));
+        const entriesActive = omnium.categoryIds.every(active);
+        const latest = history.at(-1) ?? null;
+        const lastChange = changed.get(o.id);
         return {
           orderId: o.id,
           orderNumber: o.orderNumber,
           riderName: `${o.rider.firstName} ${o.rider.lastName}`.trim(),
           code: omnium.code,
           label: omnium.label,
-          entriesActive: omnium.categoryIds.every(active),
-          review: history.at(-1) ?? null,
+          entriesActive,
+          needsReview: !latest || (!entriesActive && lastChange !== undefined && lastChange > new Date(latest.reviewedAt).getTime()),
+          review: latest,
           history,
         };
       });

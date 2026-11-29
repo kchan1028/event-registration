@@ -37,11 +37,15 @@ test('an organizer accepts and later declines an omnium nomination in Registrati
   expect((await page.request.post(`/api/order-entries/${paid.entries[1].id}/withdraw`, { data: { reason: 'Fictional withdrawal for the screen test' } })).ok()).toBe(true);
   await page.reload();
   await expect(row).toContainText('A nominated race entry is no longer active. Review this nomination again.');
+  await expect(section.getByRole('heading', { level: 3 })).toHaveText('Omnium nominations (1 to review)');
   await expect(row).toContainText('Accepted');
   await row.getByRole('button', { name: /^Decline the nomination/ }).click();
   await row.getByLabel('Reason').fill('Withdrew from the criterium');
   await row.getByRole('button', { name: 'Decline nomination' }).click();
   await expect(row.getByText('Declined', { exact: true })).toBeVisible();
+  // Reviewed after the change: no longer counted, and the warning says so.
+  await expect(section.getByRole('heading', { level: 3 })).toHaveText('Omnium nominations');
+  await expect(row).toContainText('A nominated race entry is no longer active. Reviewed since that change.');
   await row.getByText('Earlier reviews (1)').click();
   await expect(row).toContainText('Entered both races in the masters field');
 
