@@ -15,6 +15,7 @@ import { buildDemoEvent } from '../shared/demo';
 import { buildCaseStudyScenarios, CASE_STUDY_ORG_ID, CASE_STUDY_REFERENCE_NOW } from '../shared/caseStudies';
 import { copyEventConfig } from '../shared/copyEvent';
 import { createOrgTemplates } from './orgTemplates';
+import { createOmniumNominations } from './omniumNominations';
 import { configFromTemplate, newId } from '../shared/factory';
 import { type EventConfig, bibNumberSchema, createEventInputSchema, eventConfigSchema } from '../shared/schema';
 import { ENTRY_COLUMNS, entriesCsv, ledgerCsv } from '../shared/exports';
@@ -126,6 +127,7 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
   const resolutions = createResolutions(db, orders, clock);
   const savedViews = createSavedViews(db, clock);
   const orgTemplates = createOrgTemplates(db, repo, clock);
+  const omniumNominations = createOmniumNominations(db, clock);
   const withdrawalRequests = createWithdrawalRequests(db, repo, orders, clock, emailSender.mode === 'resend' ? emailSender.from : undefined);
   const startLists = createStartLists(db, repo, orders, clock, identity);
   const checkIn = createCheckIn(db, repo, orders, clock, identity, startLists);
@@ -921,6 +923,21 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
     const { id } = await onEvent(req, 'orders.view');
     const { viewId } = z.object({ viewId: idStr }).parse(req.params);
     return savedViews.remove(id, me(req).id, viewId);
+  });
+  // Omnium nominations: owners and registration managers review each one; payment and readiness are separate.
+  app.get('/api/events/:id/omnium-nominations', async (req) => {
+    const { id } = await onEvent(req, 'entries.manage');
+    return omniumNominations.list(id, (await orders.listOrders(id)).filter(isLiveOrder));
+  });
+  app.post('/api/events/:id/omnium-nominations/:orderId/review', async (req) => {
+    const { id, orderId } = await onEvent(req, 'entries.manage', z.object({ id: idStr, orderId: idStr }));
+    const { decision, reason } = z.object({
+      decision: z.enum(['accepted', 'declined']),
+      reason: z.string().trim().min(3, 'Give a reason of at least 3 characters.').max(300).refine((s) => !s.includes('\u0000'), 'Remove the hidden character from the reason.'),
+    }).parse(req.body);
+    const account = me(req);
+    await omniumNominations.review(id, orderId, decision, reason, account.id, () => access.requireEventUntilSaved(account, id, 'entries.manage'));
+    return omniumNominations.list(id, (await orders.listOrders(id)).filter(isLiveOrder));
   });
   app.get('/api/events/:id/withdrawal-requests', async (req) => withdrawalRequests.list((await onEvent(req, 'entries.manage')).id));
   app.post('/api/events/:id/withdrawal-requests/:rid/approve', async (req) => {
