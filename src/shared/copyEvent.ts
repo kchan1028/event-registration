@@ -17,6 +17,8 @@ export interface CopySource {
   /** The published version copied, or null when the source had never been published and its draft was copied. */
   version: number | null;
   eventName: string;
+  /** The organization template the copy came from, when it came from one. */
+  template?: { id: string; name: string; version: number };
 }
 
 export function copyEventConfig(source: EventConfig, from: CopySource, name: string, copiedAt: string): EventConfig {

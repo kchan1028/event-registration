@@ -14,6 +14,7 @@ import { buildBerkeleyOmniumEvent, OMNIUM_ORG_NAME } from '../shared/berkeleyOmn
 import { buildDemoEvent } from '../shared/demo';
 import { buildCaseStudyScenarios, CASE_STUDY_ORG_ID, CASE_STUDY_REFERENCE_NOW } from '../shared/caseStudies';
 import { copyEventConfig } from '../shared/copyEvent';
+import { createOrgTemplates } from './orgTemplates';
 import { configFromTemplate, newId } from '../shared/factory';
 import { type EventConfig, bibNumberSchema, createEventInputSchema, eventConfigSchema } from '../shared/schema';
 import { ENTRY_COLUMNS, entriesCsv, ledgerCsv } from '../shared/exports';
@@ -124,6 +125,7 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
   const identity = createIdentity(db, orders, clock);
   const resolutions = createResolutions(db, orders, clock);
   const savedViews = createSavedViews(db, clock);
+  const orgTemplates = createOrgTemplates(db, repo, clock);
   const withdrawalRequests = createWithdrawalRequests(db, repo, orders, clock, emailSender.mode === 'resend' ? emailSender.from : undefined);
   const startLists = createStartLists(db, repo, orders, clock, identity);
   const checkIn = createCheckIn(db, repo, orders, clock, identity, startLists);
@@ -370,6 +372,27 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
     const source = published?.config ?? draft.config;
     const config = copyEventConfig(source, { eventId: id, version: published?.version ?? null, eventName: source.event.name }, name, clock().toISOString());
     const record = await repo.createEvent(draft.organizationId, config);
+    return reply.status(201).send(await eventPayload(record.id, true));
+  });
+
+  // Organization templates: save an event's published setup, list them, and start a new draft from one. Editors only.
+  const templateName = z.object({ name: z.string().trim().min(1, 'Name the template.').max(80) });
+  app.post('/api/events/:id/templates', async (req, reply) => {
+    const { id } = await onEvent(req, 'event.edit');
+    const { name } = templateName.parse(req.body);
+    const { organizationId } = await repo.getEvent(id);
+    return reply.status(201).send(await orgTemplates.save(organizationId, id, name, me(req).id));
+  });
+  app.get('/api/organizations/:id/templates', async (req) => {
+    const { id } = idParam.parse(req.params);
+    await access.requireOrg(me(req), id, 'event.edit');
+    return orgTemplates.list(id);
+  });
+  app.post('/api/organizations/:id/templates/:templateId/events', async (req, reply) => {
+    const { id, templateId } = z.object({ id: idStr, templateId: idStr }).parse(req.params);
+    await access.requireOrg(me(req), id, 'event.edit');
+    const { name } = z.object({ name: z.string().trim().min(1, 'Name the new event.').max(120) }).parse(req.body);
+    const record = await orgTemplates.createEvent(id, templateId, name);
     return reply.status(201).send(await eventPayload(record.id, true));
   });
 

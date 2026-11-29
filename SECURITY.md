@@ -58,6 +58,10 @@ Financial-preflight reads require current event finance authority and an event-s
 
 `POST /api/events/:id/copy` needs `event.edit` on the source event (non-members get 404) and creates the draft in the same organization only. It copies the event configuration and nothing else: no rider, order, entry, payment, waiver signature, bib or check-in record is read or written. Category registration windows are cleared, so the copy cannot open registration until an editor sets them and publishes.
 
+## Organization templates (Implemented locally)
+
+`POST /api/events/:id/templates`, `GET /api/organizations/:id/templates` and `POST /api/organizations/:id/templates/:templateId/events` need `event.edit` in that organization (non-members get 404). A template is a snapshot of a published event configuration only: no rider, order, payment, signature, bib or check-in data. A template is used only inside its own organization; another organization's template id returns 404.
+
 ## Protected CSV audit
 
 Published Registrations shows the finance summary download to owners and finance. The CSV request requires current event `export.ledger` permission before reading financial data. It contains aggregate metrics and published scope labels and records the authenticated actor on generation.
