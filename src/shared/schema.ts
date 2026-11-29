@@ -184,6 +184,14 @@ export const eventConfigSchema = z.object({
     /** Read-only published demo research; never accepts registrations. */
     researchOnly: z.boolean().optional(),
     demoNotice: z.string().max(400),
+    /** Set when this event began as a copy of another event's setup (src/shared/copyEvent.ts): where from, and what to review. */
+    copiedFrom: z.object({
+      eventId: id,
+      version: z.number().int().min(1).nullable(),
+      eventName: z.string().max(120),
+      copiedAt: z.string().max(40),
+      review: z.array(z.string().max(300)).max(20),
+    }).optional(),
   }),
   ruleSet: z.object({ source: z.string().max(200), season: z.number().int().min(2000).max(2100) }),
   registration: registrationSettingsSchema.prefault(DEFAULT_REGISTRATION_SETTINGS),
