@@ -47,6 +47,12 @@ describe('time-trial start order', () => {
     // The current order as expected is accepted.
     expect((await app.inject({ method: 'PUT', url, payload: { startGroupId: group.id, entryIds: reversed, expectedOrder: reversed } })).statusCode).toBe(200);
 
+    // A screen that still lists a rider who has since withdrawn gets 409 (reload), not a validation error.
+    const leaving = reversed[reversed.length - 1];
+    expect((await app.inject({ method: 'POST', url: `/api/order-entries/${leaving}/withdraw`, payload: { reason: 'Fictional withdrawal for the order test' } })).statusCode).toBeLessThan(300);
+    expect((await app.inject({ method: 'PUT', url, payload: { startGroupId: group.id, entryIds: reversed, expectedOrder: reversed } })).statusCode).toBe(409);
+    reversed.pop();
+
     // Refused: a rider twice, a rider not in this group, a mass-start race.
     expect((await app.inject({ method: 'PUT', url, payload: { startGroupId: group.id, entryIds: [reversed[0], reversed[0]] } })).statusCode).toBe(400);
     expect((await app.inject({ method: 'PUT', url, payload: { startGroupId: group.id, entryIds: ['oe_not_in_group'] } })).statusCode).toBe(400);
