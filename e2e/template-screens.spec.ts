@@ -35,7 +35,16 @@ test('an organizer saves a published event as a template and starts a new event 
   await form.getByLabel('Template').selectOption(version1!);
   await form.getByLabel('Event name').fill('Valley Weekend 2028');
   expect((await new AxeBuilder({ page }).include('.create-event').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
+  // While the draft is being created, Cancel waits: a created draft cannot be called back.
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route('**/templates/*/events', async (route) => {
+    await held;
+    await route.continue();
+  });
   await form.getByRole('button', { name: 'Create draft' }).click();
+  await expect(form.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+  release();
 
   await expect(page).toHaveURL(/#\/events\/[^/]+\/setup$/);
   await expect(page).not.toHaveURL(new RegExp(eventId));

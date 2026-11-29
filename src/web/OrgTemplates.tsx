@@ -58,9 +58,14 @@ export function StartFromTemplate({ orgId, onError }: { orgId: string; onError: 
   const [templateId, setTemplateId] = useState('');
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
-  // Opening the copy only while this form is still on screen.
+  // Answers are used only while this form is on screen. Set again on every mount, since development mode mounts twice.
   const shown = useRef(true);
-  useEffect(() => () => { shown.current = false; }, []);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
 
   const openForm = async () => {
     setOpen(true);
@@ -122,7 +127,8 @@ export function StartFromTemplate({ orgId, onError }: { orgId: string; onError: 
             {busy ? 'Creating…' : 'Create draft'}
           </button>
         )}
-        <button type="button" className="btn btn--ghost" onClick={() => setOpen(false)}>
+        {/* A draft being created cannot be called back, so Cancel waits for it. */}
+        <button type="button" className="btn btn--ghost" disabled={busy} onClick={() => setOpen(false)}>
           Cancel
         </button>
       </div>
