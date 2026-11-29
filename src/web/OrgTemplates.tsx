@@ -67,14 +67,19 @@ export function StartFromTemplate({ orgId, onError }: { orgId: string; onError: 
     };
   }, []);
 
+  // Each opening gets a number; a list that arrives after the form was closed or reopened is ignored.
+  const opening = useRef(0);
   const openForm = async () => {
+    const mine = ++opening.current;
     setOpen(true);
+    setTemplates(null);
     try {
       const list = await api.orgTemplates(orgId);
-      if (!shown.current) return;
+      if (!shown.current || mine !== opening.current) return;
       setTemplates(list);
       setTemplateId(list[0]?.id ?? '');
     } catch (e) {
+      if (!shown.current || mine !== opening.current) return;
       onError((e as ApiError).message);
       setOpen(false);
     }
@@ -128,7 +133,7 @@ export function StartFromTemplate({ orgId, onError }: { orgId: string; onError: 
           </button>
         )}
         {/* A draft being created cannot be called back, so Cancel waits for it. */}
-        <button type="button" className="btn btn--ghost" disabled={busy} onClick={() => setOpen(false)}>
+        <button type="button" className="btn btn--ghost" disabled={busy} onClick={() => { opening.current += 1; setOpen(false); }}>
           Cancel
         </button>
       </div>
