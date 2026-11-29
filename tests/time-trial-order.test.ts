@@ -40,6 +40,13 @@ describe('time-trial start order', () => {
     expect(after.map((r) => r.entryId)).toEqual(reversed);
     expect(after.map((r) => r.time)).toEqual(inGroup.map((r) => r.time));
 
+    // A screen that still shows the old order cannot overwrite the new one.
+    const stale = await app.inject({ method: 'PUT', url, payload: { startGroupId: group.id, entryIds: inGroup.map((r) => r.entryId), expectedOrder: inGroup.map((r) => r.entryId) } });
+    expect(stale.statusCode).toBe(409);
+    expect((await rowsOf()).filter((r) => r.group === groupName).map((r) => r.entryId)).toEqual(reversed);
+    // The current order as expected is accepted.
+    expect((await app.inject({ method: 'PUT', url, payload: { startGroupId: group.id, entryIds: reversed, expectedOrder: reversed } })).statusCode).toBe(200);
+
     // Refused: a rider twice, a rider not in this group, a mass-start race.
     expect((await app.inject({ method: 'PUT', url, payload: { startGroupId: group.id, entryIds: [reversed[0], reversed[0]] } })).statusCode).toBe(400);
     expect((await app.inject({ method: 'PUT', url, payload: { startGroupId: group.id, entryIds: ['oe_not_in_group'] } })).statusCode).toBe(400);

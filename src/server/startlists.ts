@@ -166,7 +166,7 @@ export function createStartLists(db: Db, repo: Repo, orders: Orders, clock: () =
      * listed confirmed entries go first in this order, and any entry not listed follows in the default order. Each entry
      * may appear once.
      */
-    async setTimeTrialOrder(eventId: string, raceId: string, startGroupId: string, entryIds: string[], accountId: string) {
+    async setTimeTrialOrder(eventId: string, raceId: string, startGroupId: string, entryIds: string[], accountId: string, expectedOrder?: string[]) {
       return db.transaction(async () => {
         await db.lock(eventLock(eventId));
         const loaded = await load(eventId);
@@ -182,6 +182,12 @@ export function createStartLists(db: Db, repo: Repo, orders: Orders, clock: () =
           .filter((e) => e.status === 'confirmed' && loaded.config.categories.find((c) => c.id === e.categoryId)?.startGroupId === group.id)
           .map((e) => e.id));
         if (entryIds.some((id) => !inGroup.has(id))) throw new HttpError(400, 'The start order can list only confirmed riders in this start group.');
+        // The order the organizer's screen showed must still be the current one, so a stale screen cannot undo someone
+        // else's move.
+        if (expectedOrder) {
+          const now = currentRows(loaded, raceId).filter((r) => r.startGroupId === startGroupId).map((r) => r.entryId);
+          if (now.join() !== expectedOrder.join()) throw new HttpError(409, 'The start order changed since you loaded it. The list has been reloaded; make your move again.');
+        }
         await db.run(
           `INSERT INTO time_trial_start_orders (event_id, start_group_id, entry_ids, updated_by, updated_at) VALUES ($1, $2, $3, $4, $5)
            ON CONFLICT (event_id, start_group_id) DO UPDATE SET entry_ids = EXCLUDED.entry_ids, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at`,

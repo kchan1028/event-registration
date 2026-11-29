@@ -37,17 +37,20 @@ export function StartLists({ draft }: { draft: Draft }) {
   async function move(entryId: string, by: -1 | 1) {
     if (!race) return;
     const row = race.rows.find((r) => r.entryId === entryId)!;
-    const group = race.rows.filter((r) => r.startGroupId === row.startGroupId).map((r) => r.entryId);
+    const shown = race.rows.filter((r) => r.startGroupId === row.startGroupId).map((r) => r.entryId);
+    const group = [...shown];
     const at = group.indexOf(entryId);
     const to = at + by;
     if (to < 0 || to >= group.length) return;
     [group[at], group[to]] = [group[to], group[at]];
     setBusy(true);
     try {
-      await api.setTimeTrialOrder(eventId, race.raceId, row.startGroupId!, group);
+      await api.setTimeTrialOrder(eventId, race.raceId, row.startGroupId!, group, shown);
       await load();
     } catch (e) {
       setError((e as ApiError).message);
+      // Someone else changed the order (or the list): show the current one.
+      if ((e as ApiError).status === 409) await load();
     } finally {
       setBusy(false);
     }
