@@ -177,6 +177,37 @@ test('@rehearsal organizer hands ownership to a signed-in successor', async ({ p
       await shot(page, 'outgoing-retained');
     });
 
+    await test.step('Next edition: the successor copies the event, updates the venue and publishes the new setup', async () => {
+      const next = successor.page;
+      await next.goto(`/#/events/${demo.eventId}/setup`);
+      await next.getByLabel('Name of the new event').fill('Fictional Weekend Next Edition');
+      await next.getByRole('button', { name: 'Copy as next edition' }).click();
+      await expect(next.getByLabel('Event name')).toHaveValue('Fictional Weekend Next Edition');
+      const checklist = next.getByRole('region', { name: 'Review this copy before publishing' });
+      await expect(checklist).toContainText(`Copied from ${published.config.event.name}`);
+      await expect(checklist).toContainText('No riders, registrations, payments or signatures were copied.');
+      const copyId = /#\/events\/([^/]+)\/setup$/.exec(next.url())![1];
+      expect(copyId).not.toBe(demo.eventId);
+      const copyUrl = `/api/events/${copyId}`;
+      const orders = await next.request.get(`${copyUrl}/orders`);
+      expect(orders.ok()).toBe(true);
+      expect(await orders.json()).toEqual([]);
+
+      await next.getByLabel('Venue').fill('Fictional successor venue');
+      await expect.poll(async () => {
+        const { config } = await (await next.request.get(copyUrl)).json();
+        return config.event.venue;
+      }).toBe('Fictional successor venue');
+      await next.goto(`/#/events/${copyId}/publish`);
+      await expect(next.getByRole('region', { name: 'Review this copy before publishing' })).toBeVisible();
+      await shot(next, 'successor-copy-review');
+      const publication = await publishReviewed(next.request, copyUrl, { acknowledgeWarnings: true });
+      expect(publication.status(), await publication.text()).toBe(200);
+      const original = await (await next.request.get(eventUrl)).json();
+      expect(original.publishedVersion).toBe(published.publishedVersion);
+      expect(original.config.event.venue).not.toBe('Fictional successor venue');
+    });
+
     testInfo.annotations.push({
       type: 'not-rehearsed',
       description: 'Named-person acceptance, unaided successor operation, Clerk delivery, bank and settlement duties, and timer import of the CSV.',
