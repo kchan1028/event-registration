@@ -21,7 +21,11 @@ describe('copying an event as its next edition', () => {
     const { eventId } = (await app.inject({ method: 'POST', url: '/api/demo' })).json<{ eventId: string }>();
     const { config } = (await app.inject({ url: `/api/events/${eventId}` })).json<{ config: EventConfig }>();
 
+    // Ordinary text equal to an id is left alone: only id fields and references are rewritten.
+    config.categories[0].description = config.categories[1].id;
     const copy = copyEventConfig(config, { eventId, version: 3, eventName: config.event.name }, 'Next season', '2027-01-05T12:00:00.000Z');
+    expect(copy.categories[0].description).toBe(config.categories[1].id);
+    copy.categories[0].description = '';
     const before = new Set(idsOf(config));
     const after = idsOf(copy);
     expect(after).toHaveLength(before.size);

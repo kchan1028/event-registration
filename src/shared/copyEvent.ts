@@ -32,14 +32,27 @@ export function copyEventConfig(source: EventConfig, from: CopySource, name: str
     ids.set(c.id, newId('cat'));
     c.questions?.forEach(fresh('q'));
   }
-  // Ids are random and unique, so any string equal to an old id is a reference to it, wherever it sits.
-  const remap = (value: unknown): unknown => {
-    if (typeof value === 'string') return ids.get(value) ?? value;
-    if (Array.isArray(value)) return value.map(remap);
-    if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, remap(v)]));
-    return value;
-  };
-  const config = remap(structuredClone(source)) as EventConfig;
+  // Only id fields and the fields that reference them are rewritten, so ordinary text (a name, a description) is never
+  // changed even if it happens to equal an id. Eligibility path ids are local to their category and stay as they are.
+  const to = (old: string) => ids.get(old) ?? old;
+  const toNullable = (old: string | null) => (old === null ? null : to(old));
+  const config = structuredClone(source);
+  for (const d of config.days) d.id = to(d.id);
+  for (const r of config.races) Object.assign(r, { id: to(r.id), dayId: to(r.dayId) });
+  for (const g of config.displayGroups) g.id = to(g.id);
+  for (const s of config.startGroups) Object.assign(s, { id: to(s.id), raceId: to(s.raceId) });
+  for (const c of config.categories) {
+    Object.assign(c, { id: to(c.id), raceId: to(c.raceId), displayGroupId: toNullable(c.displayGroupId), startGroupId: toNullable(c.startGroupId) });
+    for (const q of c.questions ?? []) q.id = to(q.id);
+  }
+  for (const p of config.capacityPools) {
+    Object.assign(p, { id: to(p.id), memberCategoryIds: p.memberCategoryIds.map(to), memberStartGroupIds: p.memberStartGroupIds.map(to) });
+  }
+  for (const b of config.registration.bundles) Object.assign(b, { id: to(b.id), raceIds: b.raceIds.map(to) });
+  for (const rate of config.registration.riderRates ?? []) {
+    if (rate.categoryIds) rate.categoryIds = rate.categoryIds.map(to);
+    for (const price of rate.racePrices) price.raceId = to(price.raceId);
+  }
 
   config.event.name = name;
   for (const c of config.categories) c.registration = { opensAt: null, closesAt: null };

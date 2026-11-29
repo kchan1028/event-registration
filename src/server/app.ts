@@ -364,9 +364,11 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
     const { id } = await onEvent(req, 'event.edit');
     const { name } = z.object({ name: z.string().trim().min(1, 'Name the new event.').max(120) }).parse(req.body);
     const draft = await repo.getEvent(id);
-    const version = draft.publishedVersion;
-    const source = version === null ? draft.config : (await repo.getPublished(id)).config;
-    const config = copyEventConfig(source, { eventId: id, version, eventName: source.event.name }, name, clock().toISOString());
+    // The version number and the configuration come from the same published record, so a publish in between cannot
+    // pair a newer configuration with an older number.
+    const published = draft.publishedVersion === null ? null : await repo.getPublished(id);
+    const source = published?.config ?? draft.config;
+    const config = copyEventConfig(source, { eventId: id, version: published?.version ?? null, eventName: source.event.name }, name, clock().toISOString());
     const record = await repo.createEvent(draft.organizationId, config);
     return reply.status(201).send(await eventPayload(record.id, true));
   });
