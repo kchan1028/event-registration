@@ -787,7 +787,7 @@ Migration 64. An organizer's named view of an event's Registrations list. Privat
 
 ### time_trial_start_orders
 
-Migration 67. An organizer's own start order for one time-trial start group (product.md "Omnium and stage-race setup"). The listed confirmed entries start first, in this order; an entry not listed (registered later, or never placed) follows in the default order (category schedule, then registration time), and a listed entry that is no longer confirmed or no longer in the group is skipped. Saving replaces the row and is refused once the race's start list is locked; the lock captures the order that applied at that moment.
+Migration 67. An organizer's own start order for one time-trial start group (product.md "Omnium and stage-race setup"). The listed confirmed entries start first, in this order; an entry not listed (registered later, or never placed) follows in the default order (category schedule, then registration time), and a listed entry that is no longer confirmed or no longer in the group is skipped. Saving replaces the row and is refused once the race's start list is locked. Locking a time trial writes each start group's locked order here, so a rider added later goes at the end of the group.
 
 | Column | Notes |
 |---|---|

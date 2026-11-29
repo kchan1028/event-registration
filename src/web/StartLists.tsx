@@ -32,6 +32,30 @@ export function StartLists({ draft }: { draft: Draft }) {
     }
   }
 
+  // Before the lock, a time trial's riders can move within their start group; the server saves the group's order.
+  const canReorder = Boolean(race?.timeTrial && !race.lock);
+  async function move(entryId: string, by: -1 | 1) {
+    if (!race) return;
+    const row = race.rows.find((r) => r.entryId === entryId)!;
+    const shown = race.rows.filter((r) => r.startGroupId === row.startGroupId).map((r) => r.entryId);
+    const group = [...shown];
+    const at = group.indexOf(entryId);
+    const to = at + by;
+    if (to < 0 || to >= group.length) return;
+    [group[at], group[to]] = [group[to], group[at]];
+    setBusy(true);
+    try {
+      await api.setTimeTrialOrder(eventId, race.raceId, row.startGroupId!, group, shown);
+      await load();
+    } catch (e) {
+      setError((e as ApiError).message);
+      // Someone else changed the order (or the list): show the current one.
+      if ((e as ApiError).status === 409) await load();
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function lock() {
     if (!race) return;
     setBusy(true);
@@ -125,6 +149,13 @@ export function StartLists({ draft }: { draft: Draft }) {
           <h3 className="sl-subhead">
             {race.raceName} · {race.rows.length} {race.rows.length === 1 ? 'rider' : 'riders'}
           </h3>
+          {race.timeTrial && race.rows.length > 0 && (
+            <p className="muted small">
+              {race.lock
+                ? 'Time trial: the start order is fixed now that the list is locked. Riders see their locked start times.'
+                : 'Time trial: riders start one at a time. Move a rider earlier or later within their start group before you lock; after the lock the order stays fixed.'}
+            </p>
+          )}
           {race.rows.length === 0 ? (
             <p className="note">No confirmed entries in this race yet.</p>
           ) : (
@@ -141,6 +172,7 @@ export function StartLists({ draft }: { draft: Draft }) {
                     <th scope="col">Team</th>
                     <th scope="col">License</th>
                     <th scope="col">Checked in</th>
+                    {canReorder && <th scope="col">Order</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -160,6 +192,21 @@ export function StartLists({ draft }: { draft: Draft }) {
                       <td>{r.team || <span className="muted">none</span>}</td>
                       <td>{r.licenseStatus === 'reviewed' ? 'Reviewed' : <span className="sl-review">Needs review</span>}</td>
                       <td>{r.checkedIn ? 'Yes' : 'No'}</td>
+                      {canReorder && (
+                        <td className="sl-order">
+                          {(() => {
+                            const group = race.rows.filter((x) => x.startGroupId === r.startGroupId);
+                            const at = group.findIndex((x) => x.entryId === r.entryId);
+                            const who = `${r.firstName} ${r.lastName}`;
+                            return (
+                              <>
+                                <button type="button" className="btn btn--ghost btn--small" disabled={busy || at === 0} aria-label={`Move ${who} earlier`} onClick={() => void move(r.entryId, -1)}>Earlier</button>
+                                <button type="button" className="btn btn--ghost btn--small" disabled={busy || at === group.length - 1} aria-label={`Move ${who} later`} onClick={() => void move(r.entryId, 1)}>Later</button>
+                              </>
+                            );
+                          })()}
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>

@@ -77,6 +77,7 @@ export function createStartLists(db: Db, repo: Repo, orders: Orders, clock: () =
           raceName: race.name,
           raceDate: day?.date ?? '',
           startGroup: sg?.name ?? '',
+          startGroupId: sg?.id ?? '',
           startTime: sg?.startTime ?? null,
           classificationCode: cat.classifications[0]?.code || cat.timingCode || '',
           categoryName: cat.name,
@@ -97,8 +98,13 @@ export function createStartLists(db: Db, repo: Repo, orders: Orders, clock: () =
     // A time trial sends riders one at a time, so each row gets the rider's own start time instead of the group's.
     if (race.discipline === 'time_trial') {
       const registeredAt = new Map(confirmed.flatMap((o) => o.entries.map((e) => [e.id, o.createdAt] as const)));
-      const { times } = timeTrialStartTimes(config, raceId, rows.map((r) => ({ entryId: r.entryId, categoryId: categoryOf.get(r.entryId)!, registeredAt: registeredAt.get(r.entryId)! })), manualOrder);
+      const { times, pastMidnight } = timeTrialStartTimes(config, raceId, rows.map((r) => ({ entryId: r.entryId, categoryId: categoryOf.get(r.entryId)!, registeredAt: registeredAt.get(r.entryId)! })), manualOrder);
       for (const r of rows) r.startTime = times.get(r.entryId) ?? null;
+      // Rows in schedule order, riders past midnight last in their scheduled order, so the list shows the real order
+      // even for riders without a time. Riders in a group without a time or interval follow in the usual order.
+      const position = new Map([...times.keys(), ...pastMidnight].map((id, i) => [id, i]));
+      const usual = sortRows(rows);
+      return usual.sort((a, b) => (position.get(a.entryId) ?? Infinity) - (position.get(b.entryId) ?? Infinity) || usual.indexOf(a) - usual.indexOf(b));
     }
     return sortRows(rows);
   }
@@ -142,6 +148,8 @@ export function createStartLists(db: Db, repo: Repo, orders: Orders, clock: () =
           changesSinceLock: lockedSnap ? diffRows(lockedSnap.rows_json, rows) : null,
           raceId: race.id,
           raceName: race.name,
+          /** An individual time trial: before the lock, its riders can be moved within their start group. */
+          timeTrial: race.discipline === 'time_trial',
           date: config.days.find((d) => d.id === race.dayId)?.date ?? '',
           rows,
           snapshots: snapshotSummaries(snaps).reverse(),
@@ -157,13 +165,12 @@ export function createStartLists(db: Db, repo: Repo, orders: Orders, clock: () =
       };
     },
 
-    /** Lock a race's start list: save a snapshot of the current list and record the lock against it. */
     /**
      * Saves the organizer's start order for one time-trial start group, before the race's start list is locked: the
      * listed confirmed entries go first in this order, and any entry not listed follows in the default order. Each entry
      * may appear once.
      */
-    async setTimeTrialOrder(eventId: string, raceId: string, startGroupId: string, entryIds: string[], accountId: string) {
+    async setTimeTrialOrder(eventId: string, raceId: string, startGroupId: string, entryIds: string[], accountId: string, expectedOrder?: string[]) {
       return db.transaction(async () => {
         await db.lock(eventLock(eventId));
         const loaded = await load(eventId);
@@ -174,6 +181,14 @@ export function createStartLists(db: Db, repo: Repo, orders: Orders, clock: () =
         if (await currentLock(eventId, raceId)) throw new HttpError(409, 'This start list is locked, so the start order can no longer change. Riders have the locked times.');
         const group = loaded.config.startGroups.find((g) => g.id === startGroupId && g.raceId === raceId);
         if (!group) throw new HttpError(404, 'That start group is not in this race.');
+        // Checked first: the order the organizer's screen showed (riders and positions) must still be the current one, so
+        // a stale screen, including one with a rider who has since withdrawn or moved, gets 409 and reloads.
+        // The order the organizer's screen showed must still be the current one, so a stale screen cannot undo someone
+        // else's move.
+        if (expectedOrder) {
+          const now = currentRows(loaded, raceId).filter((r) => r.startGroupId === startGroupId).map((r) => r.entryId);
+          if (now.join() !== expectedOrder.join()) throw new HttpError(409, 'The start order changed since you loaded it. The list has been reloaded; make your move again.');
+        }
         if (new Set(entryIds).size !== entryIds.length) throw new HttpError(400, 'Each rider can appear once in the start order.');
         const inGroup = new Set(loaded.confirmed.flatMap((o) => o.entries)
           .filter((e) => e.status === 'confirmed' && loaded.config.categories.find((c) => c.id === e.categoryId)?.startGroupId === group.id)
@@ -188,11 +203,31 @@ export function createStartLists(db: Db, repo: Repo, orders: Orders, clock: () =
       });
     },
 
-    async lock(eventId: string, raceId: string) {
+    /**
+     * Lock a race's start list: save a snapshot of the current list and record the lock against it. For a time trial,
+     * each start group's order is also frozen as locked (owner decision: fixed after the first lock), so a rider who
+     * registers later goes at the end of their group instead of moving ahead of riders who already have their times.
+     */
+    async lock(eventId: string, raceId: string, accountId: string) {
       return db.transaction(async () => {
         await db.lock(eventLock(eventId));
         const snap = await this.snapshot(eventId, raceId, null);
         const t = nowIso();
+        const loaded = await load(eventId);
+        if (requireRace(loaded.config, raceId).discipline === 'time_trial') {
+          const byGroup = new Map<string, string[]>();
+          for (const r of currentRows(loaded, raceId)) {
+            if (!r.startGroupId) continue;
+            byGroup.set(r.startGroupId, [...(byGroup.get(r.startGroupId) ?? []), r.entryId]);
+          }
+          for (const [startGroupId, entryIds] of byGroup) {
+            await db.run(
+              `INSERT INTO time_trial_start_orders (event_id, start_group_id, entry_ids, updated_by, updated_at) VALUES ($1, $2, $3, $4, $5)
+               ON CONFLICT (event_id, start_group_id) DO UPDATE SET entry_ids = EXCLUDED.entry_ids, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at`,
+              [eventId, startGroupId, JSON.stringify(entryIds), accountId, t],
+            );
+          }
+        }
         await db.run(`INSERT INTO start_list_locks (id, event_id, race_id, snapshot_version, locked_at) VALUES ($1, $2, $3, $4, $5)`, [newId('lock'), eventId, raceId, snap.version, t]);
         return { ...snap, lockedAt: t };
       });

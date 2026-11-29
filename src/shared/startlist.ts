@@ -17,6 +17,8 @@ export interface StartListRow {
   raceName: string;
   raceDate: string;
   startGroup: string;
+  /** The start group's id, so the screen can save a time-trial order. Not exported; older snapshots have none. */
+  startGroupId?: string;
   startTime: string | null; // 24-hour "08:05"; in a time trial, the rider's own "08:05:30", or null past midnight
   classificationCode: string;
   categoryName: string;

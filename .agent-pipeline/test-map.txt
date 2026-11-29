@@ -67,6 +67,7 @@ src/web/Registrations.tsx=e2e/omnium-nomination-screen.spec.ts
 src/web/Registrations.tsx=e2e/registration-filters.spec.ts
 src/web/Roster.tsx=e2e/time-trial-rider-time.spec.ts
 src/web/SecondFactorNotice.tsx=e2e/organizer-mfa.spec.ts
+src/web/StartLists.tsx=e2e/time-trial-order-screen.spec.ts
 src/web/StartLists.tsx=e2e/time-trial-order.spec.ts
 src/web/WithdrawalRequest.tsx=e2e/rider-withdrawal.spec.ts
 src/web/api.ts=e2e/copy-event.spec.ts

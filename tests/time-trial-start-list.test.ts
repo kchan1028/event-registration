@@ -38,4 +38,34 @@ describe('time-trial start list', () => {
     expect(formatTime('08:05')).toBe('8:05 AM');
     expect(formatTime('13:05:30')).toBe('1:05:30 PM');
   });
+
+  it('lists riders past midnight in their scheduled order, so a saved order shows even without times', async () => {
+    const { app } = await testApp();
+    const { eventId } = (await app.inject({ method: 'POST', url: '/api/demo' })).json<{ eventId: string }>();
+    const current = (await app.inject({ url: `/api/events/${eventId}` })).json<{ config: EventConfig; revision: number }>();
+    const config = structuredClone(current.config);
+    const race = config.races.find((r) => r.discipline === 'road_race')!;
+    race.discipline = 'time_trial';
+    // Late starts with a long gap: every rider after the first in each group would go after midnight.
+    for (const g of config.startGroups.filter((s) => s.raceId === race.id)) Object.assign(g, { startTime: '23:59', stagingTime: null, intervalSeconds: 300 });
+    expect((await app.inject({ method: 'PUT', url: `/api/events/${eventId}/config`, payload: { config, revision: current.revision } })).statusCode).toBe(200);
+    expect((await publishReviewed(app, `/api/events/${eventId}`, { acknowledgeWarnings: true })).statusCode).toBe(200);
+    expect((await app.inject({ method: 'POST', url: `/api/events/${eventId}/check-in-demo-riders` })).statusCode).toBeLessThan(300);
+
+    const csvUrl = `/api/events/${eventId}/start-lists/${race.id}/csv`;
+    const ids = async () => {
+      const [header, ...rows] = parseCsv((await app.inject({ url: csvUrl })).body);
+      return rows.map((r) => ({ id: r[header.indexOf('entry_id')], group: r[header.indexOf('start_group')], time: r[header.indexOf('start_time')] }));
+    };
+    const before = await ids();
+    const groupName = before.map((r) => r.group).find((g, _, all) => all.filter((x) => x === g).length >= 3)!;
+    const group = config.startGroups.find((g) => g.raceId === race.id && g.name === groupName)!;
+    const inGroup = before.filter((r) => r.group === groupName).map((r) => r.id);
+    const reversed = [...inGroup].reverse();
+    expect((await app.inject({ method: 'PUT', url: `/api/events/${eventId}/start-lists/${race.id}/time-trial-order`, payload: { startGroupId: group.id, entryIds: reversed } })).statusCode).toBe(200);
+    const after = (await ids()).filter((r) => r.group === groupName);
+    // The saved order shows exactly, including the riders past midnight who have no time.
+    expect(after.map((r) => r.id)).toEqual(reversed);
+    expect(after.filter((r) => r.time === '').length).toBeGreaterThan(1);
+  });
 });
