@@ -5,7 +5,8 @@
 // @covers src/web/Register.tsx
 import { parseCsv } from '../src/shared/csv';
 import type { EventConfig } from '../src/shared/schema';
-import { expect, test, type APIResponse, type Page } from './fixtures';
+import type { APIResponse } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 import { publishReviewed } from './support/publish';
 
 // An organizer's own time-trial start order (owner decision, November 29, 2026). Listed riders go first, in that
