@@ -1,3 +1,4 @@
+import type { priorPaceEvents, registrationPace } from '../server/registrationPace';
 import type { BulkWithdrawalPreview, BulkWithdrawalResult } from '../server/withdrawalRequests';
 import type { RegistrationFilter } from '../shared/registrationFilters';
 import type { PublicCancellationStatus, CancellationExecution, CancellationExecutionInput, CancellationExecutionCheck, CancellationSelection, CancellationConfirmationPreview, CancellationConfirmationInput, CancellationConfirmation } from '../shared/cancellations';
@@ -473,6 +474,10 @@ export const api = {
   approveWithdrawalRequest: (eventId: string, id: string) => request<WithdrawalRequest>('POST', `/api/events/${eventId}/withdrawal-requests/${encodeURIComponent(id)}/approve`),
   declineWithdrawalRequest: (eventId: string, id: string, reason: string) => request<WithdrawalRequest>('POST', `/api/events/${eventId}/withdrawal-requests/${encodeURIComponent(id)}/decline`, { reason }),
   resolutions: (eventId: string) => request<ResolutionItem[]>('GET', `/api/events/${eventId}/resolutions`),
+  registrationPaceOptions: (eventId: string) =>
+    request<Awaited<ReturnType<typeof priorPaceEvents>>>('GET', `/api/events/${eventId}/registration-pace/options`),
+  registrationPace: (eventId: string, priorEventId: string) =>
+    request<Awaited<ReturnType<typeof registrationPace>>>('GET', `/api/events/${eventId}/registration-pace?priorEventId=${encodeURIComponent(priorEventId)}`),
   summary: (eventId: string) => request<EventSummary>('GET', `/api/events/${eventId}/summary`),
   resolveItem: (eventId: string, id: string, body: { outcome: 'kept' | 'transferred' | 'withdrawn'; riderNotified: boolean; note: string }) =>
     request<ResolutionItem[]>('POST', `/api/events/${eventId}/resolutions/${id}`, body),
