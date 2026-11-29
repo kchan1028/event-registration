@@ -53,7 +53,7 @@ test('an organizer compares confirmed pace with the previous calendar year', { t
   });
   expect(body.prior.days.reduce((sum: number, day: { confirmedOrders: number }) => sum + day.confirmedOrders, 0)).toBe(1);
   expect(body.current.days.reduce((sum: number, day: { confirmedOrders: number }) => sum + day.confirmedOrders, 0)).toBe(2);
-  for (const secret of [priorPaid.email, priorHeld.email, currentEarly.email, priorPaid.phone, 'Quinlan', 'Fictionalrider']) {
+  for (const secret of [priorPaid.email, priorHeld.email, currentEarly.email, currentLate.email, priorPaid.phone, 'Quinlan', 'Fictionalrider', 'Pat Example']) {
     expect(text).not.toContain(secret);
   }
 
