@@ -436,6 +436,8 @@ Verify the registration core with fictional data. Cover last-place concurrency, 
 
 The publish-impact acknowledgement continues to bind to the reviewed draft and published version. The owner explicitly left [#370](https://github.com/kchan1028/event-registration/issues/370) open. An entry made during review can still be absent from the acknowledgement. Its accepted price is preserved and an affected paid entry still gets a resolution item. This remains a known limitation and a release blocker if live work reopens.
 
+On application commit `f49307e`, `npm run check` passed typecheck, 766 unit and API tests, and the build. The full browser rerun passed 306 tests and skipped two opt-in screenshot captures. The first run had one emergency-contact focus timeout. Eight isolated reruns passed. The first result remains recorded under [check-in browser stability](https://github.com/kchan1028/event-registration/issues/323#issuecomment-7260831018).
+
 Phase 2 stays open for [previewed bulk participant actions](https://github.com/kchan1028/event-registration/issues/596). The current workspace has saved views, filtered exports, and individual actions. Bulk bib allocation belongs to Phase 3.
 
 Hosted or real-data acceptance, live delivery and the related operating decisions are closed for the local scope. The existing organizer approval path stays in place for rider change and withdrawal requests. Direct rider withdrawal, transfers to another person, bulk confirmation resend, and optional review of narrow headers and new-offer wording are outside the current scope.
