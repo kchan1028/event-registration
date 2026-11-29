@@ -207,7 +207,7 @@ Hand the participant Harper Demo's check-in code from setup, written or printed.
 
 ## Berkeley weekend initial round
 
-Status: Planned formative module. Use this module **instead of** R1–R5/O1–O6/V1–V6 for the initial Berkeley round; do not mix denominators. The original tasks remain available for the later Phase 1 gate. The [expert review](pilot-run-2026-11-14.md#berkeley-weekend-case-study-code-based-expert-review) provides evidence and hypotheses, not expected participant reactions. Allow 45–60 minutes for riders and 60 minutes for organizer/volunteer sessions, with breaks or a second session if needed.
+Status: Retained for optional research. Use this module **instead of** R1 to R5, O1 to O6 and V1 to V6 for the initial Berkeley round; do not mix denominators. The original role tasks remain available as an alternative protocol. The [expert review](pilot-run-2026-11-14.md#berkeley-weekend-case-study-code-based-expert-review) provides evidence and hypotheses, not expected participant reactions. Allow 45–60 minutes for riders and 60 minutes for organizer/volunteer sessions, with breaks or a second session if needed.
 
 ### Facilitator setup and fictional data
 

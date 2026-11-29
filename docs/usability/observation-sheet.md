@@ -80,7 +80,7 @@ Optional tasks (R5, V5, V6) are reported in the findings but do not count toward
 
 ```text
 Unassisted completion rate = (S + SP) / attempts = ____ / ____ = ____ %
-Gate: 90% or higher?  yes / no
+Historical benchmark of 90% reached?  yes / no
 Median V1 check-in time: ____ s   (proposed pilot target: under 30 s)
 ```
 
@@ -101,7 +101,7 @@ The gate cannot be marked met while any row lacks a passing re-test.
 ### Decision
 
 ```text
-Phase 1 usability part of the exit gate:  met / not met
+Optional usability study completed:  yes / no
 Remaining for the exit gate: scope fits the team (yes / no)
 Signed off by (role): ______________     Date: __________
 ```
@@ -135,7 +135,7 @@ Hypothesis supported / contradicted / unresolved, with behavior: ___
 
 ### Initial-round summary template
 
-Do not fill with expert predictions. Use participant codes and aggregate counts after sessions only. Report this separately from the Phase 1 gate table above.
+Do not fill with expert predictions. Use participant codes and aggregate counts after sessions only. Report this separately from the core task table above.
 
 | Task | Role | Attempts / omitted | S | SP | A | F | Wrong actions / errors | Prompts / rescues | Median / range seconds | Correct price teach-back / asked | Correct clearance teach-back / asked |
 |---|---|---|---|---|---|---|---|---|---|---|---|

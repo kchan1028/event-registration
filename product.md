@@ -639,7 +639,7 @@ Every task guide has these parts, in this order:
 
 #### Help success measures
 
-These are measures to collect, not targets. No baseline exists; set targets after the Phase 1 usability sessions and the first pilot.
+These are measures to collect if live work reopens. A measured baseline is unavailable.
 
 - Task completion rate for the core usability tasks, and the share completed without facilitator help.
 - Abandonment at the steps identified above (counted by step, never recording form contents or payment details).
@@ -689,7 +689,7 @@ Status: Planned acceptance refinements from the [code-based expert review](docs/
 | Recover checkout | Keep fictional details and unaffected selections after a field error, Back, same-tab refresh, simulated decline, or recoverable server failure; focus an error summary linking to the affected field/action. Retry creates no duplicate confirmed entries. Expired holds explicitly recheck all places or go to an exception, never silently sell a partial package. Production draft storage/retention and hosted-return behavior require separate validation. |
 | Confirm and check in | Show entry, payment, waiver/guardian, and license states separately, with a next action for every blocker. Paid + missing waiver, guardian acceptance, or unresolved license must block bib issuance server-side. Repeat check-in retains the same active bib. A waiver-resolution workflow must record the accepted version, signer/role, source, and date under an approved electronic or paper process before readiness changes; this is Planned beyond sample checkout. |
 | Accessible task completion | Both themes meet normal text 4.5:1, large text 3:1, and essential UI/focus 3:1 contrast against composited backgrounds. At 360px, 200% zoom, keyboard-only, and screen-reader use, labels, totals, errors, and focused actions remain available. Use 44px effective mobile targets. Glass is limited to navigation/overlay frames; forms, totals, and tables stay opaque. Reduced transparency and reduced motion retain all information and operation. See [DESIGN.md](DESIGN.md) for review checks; future glass alternatives are not implemented yet. |
-| Validate with people | Run the initial 3–5 rider/parent and 2–3 organizer/volunteer round using the existing kit, report task-level completion/errors/help/time and price/clearance teach-back, and resolve safety-critical misunderstandings. This formative round does not replace the larger Phase 1 panel or its 90% gate. No participant findings may be inferred from expert review or automated tests. |
+| Verify locally | Exercise price, capacity, guardian consent and clearance behavior with scripted tests. The [local-only decision](roadmap.md#local-only-close-out) retired the recruited round. |
 
 Live sanctioned use depends on explicit USAC platform/waiver acceptance or an approved alternative, license access or an accepted manual process with freshness rules, and payment/settlement readiness under [Integrations and dependencies](#integrations-and-dependencies). These are release gates, not optional polish. A same-event package is distinct from a purchase spanning separate events/organizations, which remains Planned.
 

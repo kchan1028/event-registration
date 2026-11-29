@@ -20,12 +20,7 @@ The product-level requirement is in [product.md](product.md#quality-requirements
 
 ## How accessibility will be checked
 
-A flow is not Verified until it passes:
-
-- Automated accessibility checks
-- A manual keyboard-only pass
-- A screen-reader pass with at least one screen reader
-- A test on a real phone
+Local verification uses automated accessibility, keyboard interaction and phone-width browser checks. Screen-reader and physical-phone sessions are closed for the [local-only scope](roadmap.md#local-only-close-out). Record compatibility only for the tools and devices actually tested.
 
 Checkout and check-in are checked first because riders and volunteers cannot work around a barrier there. See the testing table in [docs/coding-guide.md](docs/coding-guide.md#what-must-be-tested).
 

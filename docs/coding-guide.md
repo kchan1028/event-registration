@@ -237,7 +237,7 @@ Riders register on phones and volunteers check riders in on tablets outdoors. Ac
 - Design for a 360-pixel-wide screen first. Touch targets are large enough to hit with a gloved or cold hand. No horizontal scrolling.
 - Checkout must work at 200% browser zoom.
 - Support light and dark themes from shared color tokens. Default to the system preference, remember the user's choice, and check contrast in both themes. See [product.md](../product.md#display-themes).
-- Test with at least one screen reader and on a real phone before calling a flow Verified.
+- Use the local accessibility and mobile checks in [ACCESSIBILITY.md](../ACCESSIBILITY.md#how-accessibility-will-be-checked).
 
 ## Testing and review
 
@@ -255,7 +255,7 @@ Tests prove the acceptance criteria in [product.md](../product.md#core-flows-and
 | Permissions | Each role can do what it should and nothing else; private fields hidden from roles without access |
 | Configuration changes | Impact preview lists affected entries; paid prices and rules unchanged |
 | Exports | Correct sample CSV, reproducible locked exports, and current revisions |
-| Accessibility | Automated checks plus manual keyboard and screen-reader passes on checkout and check-in |
+| Accessibility | Automated accessibility and keyboard interaction on checkout and check-in |
 | Time | Events near midnight and daylight-saving changes in the event's time zone |
 
 Use fake data in all tests. Concurrency and idempotency tests must actually run requests in parallel or replay events; a single-threaded test does not prove them.

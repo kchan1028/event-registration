@@ -1,10 +1,10 @@
 # Phase 1 usability test kit
 
-Status: Implemented (kit written November 14, 2026). The [facilitated owner walkthrough](../../roadmap.md#berkeley-owner-walkthrough-and-participant-round) is complete and included facilitator guidance. Fresh participant sessions and [Phase 1 exit evidence](../../roadmap.md#phase-1--test-the-experience-without-live-money) remain open.
+Status: Optional research kit. The [facilitated owner walkthrough](../../roadmap.md#berkeley-owner-walkthrough-and-participant-round) is recorded. Recruitment and the participant gate are closed under the [local-only decision](../../roadmap.md#local-only-close-out).
 
 Find desk-research findings and other evidence collections in the [research index](../research/README.md). This folder holds usability protocols and results; research recommendations do not replace participant evidence.
 
-Use this kit to find out whether organizers, check-in volunteers, and riders or parents can complete the core tasks on their own. The Phase 1 exit gate needs at least 90% unassisted completion across the core tasks and no unresolved critical blocker.
+Use this kit if participant research is reopened. Unassisted use remains unmeasured.
 
 | File | Use it for |
 |---|---|
@@ -15,9 +15,9 @@ Use this kit to find out whether organizers, check-in volunteers, and riders or 
 
 ## Berkeley weekend initial round
 
-Status: Planned. The owner deferred recruitment and fresh participant sessions until the build is ready. When the round resumes, start with **3–5 riders/parents and 2–3 organizers or volunteers** using the [Berkeley task module](tasks.md#berkeley-weekend-initial-round). Include a parent, a rider who enters multiple categories, and a beginner or uncertain-license rider; among staff include at least one setup role and one check-in role. Roles may overlap, but count each person's role and task attempts explicitly. Use fictional data and the existing consent and storage rules below.
+Status: Canceled for current scope. The protocol below is retained for optional research.
 
-This is an initial formative round to discover problems, not proof of the Phase 1 gate. The existing gate panel remains at least five riders/parents, two organizers, and two check-in volunteers. Expand recruitment or run a second round to meet that panel and re-test critical fixes with new participants. Do not use a small sample's percentage to claim statistical reliability.
+The original gate panel called for five riders or parents, two organizers and two check-in volunteers.
 
 Use B1 for setup staff, B2–B5 for riders/parents, and B6 for check-in staff; assign both staff tasks when their experience permits. Record attempted/omitted tasks and reasons, not a fixed assumed denominator. Allow 45–60 minutes per rider and 60 per staff session. Counterbalance theme/order where practical; prepare separate full-category and blocked/ready-control states. Ask for unaided price and clearance explanations before follow-ups.
 
@@ -91,14 +91,14 @@ Score each core task with one outcome code. The definitions of a prompt and a re
 | A | Completed only after a rescue | No |
 | F | Gave up, ran out of time, or finished with a wrong result (wrong race, wrong total understood, bib issued to a blocked rider) | No |
 
-**Unassisted completion rate** = (number of S and SP outcomes) ÷ (number of core tasks attempted), across every participant and role. With the minimum panel (5 riders × 4 core tasks, 2 organizers × 6, 2 volunteers × 4 = 40 tasks), the gate needs at least 36 unassisted completions.
+**Unassisted completion rate** = (number of S and SP outcomes) ÷ (number of core tasks attempted), across every participant and role. With the minimum panel (5 riders × 4 core tasks, 2 organizers × 6, 2 volunteers × 4 = 40 tasks), 36 unassisted completions would equal 90%.
 
 **A critical blocker** is a problem that either:
 
 - caused an A or F outcome for two or more participants on the same step, or
 - produced, even once, an outcome that would hurt a real event: a rider who believes they are cleared to race while blocked, a volunteer who issues a bib to a blocked rider, an organizer who creates a capacity limit they did not intend, or a rider charged a total they did not expect.
 
-Every critical blocker must be fixed and re-tested with at least one new participant before the exit gate is marked Verified. Record the fix and the re-test in the results summary.
+Every critical blocker must be fixed and re-tested with at least one new participant before the finding is marked resolved in a reopened participant study. Record the fix and the re-test in the results summary.
 
 Also time the standard check-in task (V1). [product.md](../../product.md#success-measures) proposes a median under 30 seconds; a local test result is an early signal, not the pilot measurement.
 
@@ -106,4 +106,4 @@ Also time the standard check-in task (V1). [product.md](../../product.md#success
 
 1. Fill in the results summary at the end of [observation-sheet.md](observation-sheet.md#results-summary) from the session sheets.
 2. Write each finding as: what happened, how many participants, severity (critical, serious, minor), and the proposed change. Turn serious and critical findings into issues or roadmap items.
-3. Link the summary from the Phase 1 row in [roadmap.md](../../roadmap.md#delivery-status). Mark Phase 1 Verified only when the gate is met and no critical blocker is open.
+3. Link any future anonymized findings from the [roadmap](../../roadmap.md).
