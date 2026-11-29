@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { planBulkEdit, type BulkChange, type BulkField } from '../shared/bulk';
 import { entryCountsByCategory, remainingForCategory } from '../shared/capacity';
 import { summarizeEligibility } from '../shared/eligibility';
@@ -36,6 +36,8 @@ export function CategoryTable({ draft, raceId, selectedId, onSelect }: { draft: 
   const groups = byDisplayGroup(config, cats, 'No display group');
   const [presetsOpen, setPresetsOpen] = useState(false);
   const [presetMsg, setPresetMsg] = useState('');
+  // Closing the picker removes the focused button, so focus goes back to the button that opened it.
+  const presetTrigger = useRef<HTMLButtonElement>(null);
 
   const add = () => {
     const cat = newCategory(config, raceId);
@@ -53,7 +55,7 @@ export function CategoryTable({ draft, raceId, selectedId, onSelect }: { draft: 
             <button className="btn btn--primary btn--small" onClick={add}>
               <Icon name="plus" /> Add category
             </button>
-            <button className="btn btn--secondary btn--small" aria-expanded={presetsOpen} onClick={() => { setPresetsOpen((o) => !o); setPresetMsg(''); }}>
+            <button ref={presetTrigger} className="btn btn--secondary btn--small" aria-expanded={presetsOpen} onClick={() => { setPresetsOpen((o) => !o); setPresetMsg(''); }}>
               Add from presets
             </button>
           </span>
@@ -65,6 +67,7 @@ export function CategoryTable({ draft, raceId, selectedId, onSelect }: { draft: 
           raceId={raceId}
           onClose={(added) => {
             setPresetsOpen(false);
+            presetTrigger.current?.focus();
             setPresetMsg(added ? `Added ${added} ${added === 1 ? 'category' : 'categories'} from presets. Each is marked for review.` : '');
           }}
         />

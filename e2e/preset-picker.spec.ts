@@ -25,6 +25,7 @@ test('organizers add the same masters presets as separate road race starts and a
   await page.setViewportSize({ width: 1280, height: 900 });
   await picker.getByRole('button', { name: 'Add 2 categories' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Added 2 categories from presets.' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add from presets' })).toBeFocused();
   const schedule = page.locator('.cat-table');
   await expect(schedule).toContainText('Masters 35+ 3/4');
   await expect(schedule).toContainText('Masters 50+ 3/4');
@@ -35,6 +36,8 @@ test('organizers add the same masters presets as separate road race starts and a
   await expect(picker.getByRole('status')).toHaveText('Adds 0 categories. Already in this race, left out: Masters 35+ 3/4.');
   await expect(picker.getByRole('button', { name: /^Add/ })).toBeDisabled();
   await picker.getByRole('button', { name: 'Cancel' }).click();
+  // Closing the picker puts focus back on the button that opened it.
+  await expect(page.getByRole('button', { name: 'Add from presets' })).toBeFocused();
 
   // Criterium: one shared start, each still its own category.
   await page.goto(`/#/events/${created.id}/race/${crit.id}`);
