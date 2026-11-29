@@ -278,6 +278,10 @@ Run `tests/email.test.ts` for a mocked Resend refusal, timeout, network failure,
 
 The Berkeley case in the same spec creates its own fictional organization and event and checks the $130 package and separate Saturday and Sunday purchases. With a two-place limit for the shared criterium start, a full field must reject the whole next package and leave no hold. Transfer the first package's road entry without changing its paid amount. After both days, compare confirmed entries by day and check the simulated payment, partial refund and weekend total against the finance export. Hand the same event to a successor in a separate session. Check that they can read the same finance results and publish a new edition without inheriting orders or changing the original venue.
 
+### Prior-year registration pace
+
+Run `tests/registration-pace.test.ts` for local midnight, confirmed and unpaid orders, counts after a withdrawal, comparison choices, and cross-organization refusal.
+
 ### Concurrent bib allocation
 
 Run `tests/automatic-bibs.test.ts` with check-in, bib reassignment and start-list regressions. Queue a pending post-close job, a desk check-in and an overlapping bulk apply behind the same event advisory lock in a disposable database. Verify all three are waiting before releasing the lock. The lock order is not prescribed. If the bulk request applies first, preserve every previewed bib. If another writer assigns a selected rider first, refuse the batch with no partial assignment. The adjacent check-in tests also exercise successful apply and stale fingerprint rejection directly. Verify one active bib per rider, no duplicate bibs in the weekend scope, one desk check-in and a completed automatic job.
