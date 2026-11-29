@@ -981,6 +981,18 @@ export const MIGRATIONS: string[] = [
     created_at timestamptz NOT NULL
   );
   CREATE UNIQUE INDEX organization_templates_version ON organization_templates(organization_id, lower(name), version);`,
+  // 66: an organizer's review of an order's omnium (overall) nomination, kept apart from payment and readiness.
+  // Append-only: a later review supersedes an earlier one, and the history stays.
+  `CREATE TABLE omnium_nomination_reviews (
+    id text PRIMARY KEY,
+    order_id text NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    decision text NOT NULL CHECK (decision IN ('accepted', 'declined')),
+    reason text NOT NULL CHECK (char_length(reason) BETWEEN 3 AND 300),
+    reviewed_by text NOT NULL REFERENCES accounts(id),
+    reviewed_at timestamptz NOT NULL,
+    seq bigserial NOT NULL
+  );
+  CREATE INDEX omnium_nomination_reviews_order ON omnium_nomination_reviews(order_id, seq);`,
 ];
 
 /** timestamptz values come back as ISO 8601 UTC strings instead of Date objects. */

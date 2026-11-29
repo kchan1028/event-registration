@@ -58,6 +58,10 @@ Financial-preflight reads require current event finance authority and an event-s
 
 `POST /api/events/:id/copy` needs `event.edit` on the source event (non-members get 404) and creates the draft in the same organization only. It copies the event configuration and nothing else: no rider, order, entry, payment, waiver signature, bib or check-in record is read or written. Category registration windows are cleared, so the copy cannot open registration until an editor sets them and publishes.
 
+## Omnium nomination review (Implemented locally)
+
+`GET /api/events/:id/omnium-nominations` and `POST /api/events/:id/omnium-nominations/:orderId/review` need `entries.manage` (owners and registration managers; non-members get 404); the review rechecks the role under the event lock. The list shows the order number, rider name, nomination and reviews with the reviewer's email; it carries no contact, emergency or payment details. A review never changes payment, readiness or entries.
+
 ## Organization templates (Implemented locally)
 
 `POST /api/events/:id/templates`, `GET /api/organizations/:id/templates` and `POST /api/organizations/:id/templates/:templateId/events` need `event.edit` in that organization (non-members get 404). A template is a snapshot of a published event configuration only: no rider, order, payment, signature, bib or check-in data. A template is used only inside its own organization; another organization's template id returns 404.
