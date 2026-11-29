@@ -940,8 +940,9 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
         .refine((s) => !s.includes('\u0000'), 'Remove the hidden character from the reason.'),
     }).parse(req.body);
     const account = me(req);
-    await omniumNominations.review(id, orderId, decision, reason, account.id, () => access.requireEventUntilSaved(account, id, 'entries.manage'));
-    return omniumNominations.list(id, (await orders.listOrders(id)).filter(isLiveOrder));
+    const nominations = async () => omniumNominations.list(id, (await orders.listOrders(id)).filter(isLiveOrder));
+    await omniumNominations.review(id, orderId, decision, reason, account.id, () => access.requireEventUntilSaved(account, id, 'entries.manage'), nominations);
+    return nominations();
   });
   app.get('/api/events/:id/withdrawal-requests', async (req) => withdrawalRequests.list((await onEvent(req, 'entries.manage')).id));
   app.post('/api/events/:id/withdrawal-requests/:rid/approve', async (req) => {

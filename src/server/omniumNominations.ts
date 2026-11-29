@@ -73,15 +73,17 @@ export function createOmniumNominations(db: Db, clock: () => Date) {
       });
     },
 
-    /** Records a review of one order's nomination. `authorize` rechecks the organizer's role under the event lock. */
-    async review(eventId: string, orderId: string, decision: NominationDecision, reason: string, accountId: string, authorize: () => Promise<unknown>) {
+    /**
+     * Records a review of one order's nomination. `authorize` rechecks the organizer's role under the event lock, and
+     * `nominations` is the same list the screen shows, read under that lock, so only a nomination it lists can be reviewed.
+     */
+    async review(eventId: string, orderId: string, decision: NominationDecision, reason: string, accountId: string, authorize: () => Promise<unknown>, nominations: () => Promise<OmniumNomination[]>) {
       await db.transaction(async () => {
         await db.lock(eventLock(eventId));
         await authorize();
-        const order = await db.get<{ status: string; quote_json: Quote }>(`SELECT status, quote_json FROM orders WHERE id = $1 AND event_id = $2`, [orderId, eventId]);
+        const order = await db.get<{ id: string }>(`SELECT id FROM orders WHERE id = $1 AND event_id = $2`, [orderId, eventId]);
         if (!order) throw new HttpError(404, 'Order not found.');
-        if (!order.quote_json.bundle?.omnium) throw new HttpError(409, 'This order has no omnium nomination to review.');
-        if (order.status !== 'confirmed') throw new HttpError(409, 'Only a paid, confirmed order’s nomination can be reviewed.');
+        if (!(await nominations()).some((n) => n.orderId === orderId)) throw new HttpError(409, 'This order has no omnium nomination that can be reviewed: it needs a paid, live order bought with a nominating package.');
         await db.run(
           `INSERT INTO omnium_nomination_reviews (id, order_id, decision, reason, reviewed_by, reviewed_at) VALUES ($1, $2, $3, $4, $5, $6)`,
           [newId('nomrev'), orderId, decision, reason, accountId, clock().toISOString()],

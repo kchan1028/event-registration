@@ -41,8 +41,13 @@ describe('omnium nomination review', () => {
     // Two emoji are two characters, not four: refused as too short with 400, never a server error.
     expect((await review(nominated.id, 'declined', '🚴🚴')).statusCode).toBe(400);
     expect((await review(nominated.id, 'declined', '🚴'.repeat(301))).statusCode).toBe(400);
-    // An order without a nomination has nothing to review.
+    // An order without a nomination has nothing to review, and neither does an unpaid hold of the package.
     expect((await review(single.id, 'accepted', 'Not nominated')).statusCode).toBe(409);
+    const unpaidRes = await app.inject({ method: 'POST', url: `/api/rider/events/${eventId}/orders`, payload: { clientRequestId: 'unpaid-package', categoryIds: [id('RR-M50-34'), id('CR-M50-34')], rider: { ...RIDER, firstName: 'Other', email: 'other.rider@example.test', racingAge: 55 }, waiver: { ...waiver, signatureName: 'Other Rider' }, bundleIntent: config.registration.bundles[0].id } });
+    expect(unpaidRes.statusCode, unpaidRes.body).toBe(201);
+    const unpaid = unpaidRes.json<{ id: string }>();
+    expect((await review(unpaid.id, 'accepted', 'Not paid yet')).statusCode).toBe(409);
+    expect((await app.inject({ url })).json<Nomination[]>().map((n) => n.orderId)).toEqual([nominated.id]);
 
     // Withdrawing a nominated entry flags the nomination for another look; the accepted review stays as recorded.
     expect((await app.inject({ method: 'POST', url: `/api/order-entries/${nominated.entries[1].id}/withdraw`, payload: { reason: 'Fictional withdrawal for the test' } })).statusCode).toBeLessThan(300);
