@@ -44,11 +44,13 @@ export function CopyAsNextEdition({ draft }: { draft: Draft }) {
   const copy = async () => {
     setBusy(true);
     setError(null);
-    // Open the copy only if the organizer never left this page; the copy is saved either way and appears with the
-    // organization's events.
+    // Open the copy only if the organizer never left this page: still on the same address (checked at once, before
+    // the screen catches up with a page change) and still the same section (so leaving and coming back does not
+    // count). The copy is saved either way and appears with the organization's events.
+    const startedOn = window.location.hash;
     try {
       const created = await api.copyEvent(draft.data.id, name.trim());
-      if (!shown.current) return;
+      if (!shown.current || window.location.hash !== startedOn) return;
       navigate({ page: 'event', eventId: created.id, view: 'setup' });
     } catch (e) {
       if (!shown.current) return;
