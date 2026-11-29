@@ -131,7 +131,7 @@ test('an organizer saves a published setup and starts a draft with no riders', {
 });
 
 test('a later version of a template does not change a draft started from the first', async ({ page }) => {
-  const { eventId, organizationId, eventUrl, source } = await publishedDemo(page);
+  const { organizationId, eventUrl, source } = await publishedDemo(page);
   const originalVenue = source.config.event.venue;
   const first = await (await page.request.post(`${eventUrl}/templates`, { data: { name: 'Weekend setup' } })).json();
   expect(first.version).toBe(1);
@@ -160,7 +160,7 @@ test('a later version of a template does not change a draft started from the fir
 });
 
 test('only an organization\'s editors can save, list, or start from its templates', { tag: '@smoke' }, async ({ page }) => {
-  const { eventId, organizationId, eventUrl } = await publishedDemo(page);
+  const { organizationId, eventUrl } = await publishedDemo(page);
   const template = await (await page.request.post(`${eventUrl}/templates`, { data: { name: 'Setup' } })).json();
 
   const volunteer = 'tpl.volunteer@example.test';
