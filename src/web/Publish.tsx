@@ -12,6 +12,7 @@ import { Field, Icon, Pending } from './ui';
 export function Publish({ draft, onOpenIssue }: { draft: Draft; onOpenIssue: (i: Issue) => void }) {
   const { errors, warnings } = countIssues(draft.issues);
   const [ack, setAck] = useState(false);
+  const [copiedReview, setCopiedReview] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
   const { data } = draft;
@@ -62,6 +63,9 @@ export function Publish({ draft, onOpenIssue }: { draft: Draft; onOpenIssue: (i:
   // Ask nothing from, and show nothing of, a comparison of another draft.
   const shownImpact = sameDraft ? impact : null;
   const needsImpactAck = !upToDate && (shownImpact?.categories.length ?? 0) > 0;
+  const needsCopiedReview = data.publishedVersion === null && !!draft.config.event.copiedFrom;
+  const copyReviewKey = `${data.id}:${draft.savedRevision}`;
+  const copiedReviewAccepted = copiedReview === copyReviewKey;
   const needsReason = !upToDate && sameDraft && !!compared?.waiverChanged;
   const reasonProblem = needsReason ? waiverReasonProblem(reason) : null;
   // Too short is what the hint says; show an error only for what typing more cannot fix.
@@ -78,7 +82,7 @@ export function Publish({ draft, onOpenIssue }: { draft: Draft; onOpenIssue: (i:
     setBusy(true);
     setMsg(null);
     try {
-      const v = await draft.publish({ revision: draft.savedRevision, publishedVersion: data.publishedVersion }, ack, impactAck, needsReason ? reason : undefined);
+      const v = await draft.publish({ revision: draft.savedRevision, publishedVersion: data.publishedVersion }, ack, impactAck, needsReason ? reason : undefined, needsCopiedReview && copiedReviewAccepted);
       setMsg({ tone: 'ok', text: `Published as version ${v}. The published version is frozen; later edits stay in the draft until you publish again.` });
       setAck(false);
       setImpactAck(false);
@@ -162,6 +166,13 @@ export function Publish({ draft, onOpenIssue }: { draft: Draft; onOpenIssue: (i:
           <Pending>USA Cycling license checks are not connected. Published categories still mark every license for review.</Pending>
           <Pending>{data.pending.payments}</Pending>
         </div>
+        {needsCopiedReview && (
+          <label className="check">
+            <input type="checkbox" checked={copiedReviewAccepted} disabled={busy || !comparisonReady}
+              onChange={(e) => setCopiedReview(e.target.checked ? copyReviewKey : null)} />
+            I reviewed the copied setup checklist
+          </label>
+        )}
         {warnings > 0 && (
           <label className="check">
             <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} disabled={errors > 0 || unsaved} />I have reviewed the {warnings} {warnings === 1 ? 'warning' : 'warnings'} above
@@ -184,7 +195,7 @@ export function Publish({ draft, onOpenIssue }: { draft: Draft; onOpenIssue: (i:
             )}
           </Field>
         )}
-        <button className="btn btn--primary" onClick={publish} disabled={busy || errors > 0 || (warnings > 0 && !ack) || (needsImpactAck && !impactAck) || !comparisonReady || !!reasonProblem || upToDate}>
+        <button className="btn btn--primary" onClick={publish} disabled={busy || errors > 0 || (warnings > 0 && !ack) || (needsImpactAck && !impactAck) || (needsCopiedReview && !copiedReviewAccepted) || !comparisonReady || !!reasonProblem || upToDate}>
           {busy ? 'Publishing…' : upToDate ? `Version ${data.publishedVersion} is current` : `Publish version ${(data.publishedVersion ?? 0) + 1}`}
         </button>
         {errors > 0 && <p className="muted small">Fix the errors above to publish.</p>}

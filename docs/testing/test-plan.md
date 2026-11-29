@@ -258,6 +258,8 @@ Run the waiver cases in `tests/auth.test.ts` (publisher; required, ignored, malf
 
 Run the reviewed-draft cases in `tests/auth.test.ts`: an older draft, another live version, a missing or malformed review, refusal before any acknowledgement, replay, and two simultaneous publishes. Run `e2e/organizer.spec.ts` for a first and a later publish after a draft was saved elsewhere, with a warning acknowledgement cleared on reload; a reply carrying another client's newer draft; an edit put back before autosave; a failed autosave and Save again; and keyboard focus after each recovery. Publishing is shared test setup, so a change to its request also runs every API file and browser spec that publishes, and the [local restore rehearsal](../runbooks/local-backup-restore.md), whose script publishes.
 
+For first publication of a copy or a saved-template draft, run `tests/copy-event.test.ts`, `tests/org-templates.test.ts`, and `e2e/copy-event.spec.ts`. Verify refusal without acknowledgement, stale revision refusal, preserved source provenance after an ordinary save, and successful first publication after review. Later publications use the normal publishing checks.
+
 ### Waiver acceptance evidence
 
 Run `tests/orders.test.ts`, `tests/juniors.test.ts` and `tests/migrations.test.ts` for server-derived signer account/declared racing age/time, ignored forged client evidence, identical checkout replay, correction preservation and schema upgrade leaving old evidence unknown. The evidence stays behind existing order authorization. These checks do not establish actual legal age, a valid official waiver, real identity or an approved retention policy. This increment changes data/API behavior, not screens.

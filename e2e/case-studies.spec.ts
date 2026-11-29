@@ -296,7 +296,7 @@ test('Berkeley $130 package closes out across both race days', async ({ page, br
       await next.goto(`/#/events/${copyId}/publish`);
       await expect(next.getByRole('region', { name: 'Review this copy before publishing' })).toBeVisible();
       await next.screenshot({ path: testInfo.outputPath('berkeley-successor-review.png') });
-      const publication = await publishReviewed(next.request, copyUrl, { acknowledgeWarnings: true });
+      const publication = await publishReviewed(next.request, copyUrl, { acknowledgeWarnings: true, acknowledgeCopiedReview: true });
       expect(publication.status(), await publication.text()).toBe(200);
       const { config: original } = await (await next.request.get(eventUrl)).json();
       expect(original.event.venue).toBe(config.event.venue);

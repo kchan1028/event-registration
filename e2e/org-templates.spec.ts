@@ -216,7 +216,7 @@ test('each template name keeps its own versions, and editing a draft does not ch
   expect(copied.config.event.copiedFrom).toMatchObject({ eventId, version: 1, eventName: source.config.event.name });
   expect(copied.config.event.copiedFrom!.template).toBeUndefined();
   const secondUrl = `/api/events/${copied.id}`;
-  expect((await publishReviewed(page.request, secondUrl, { acknowledgeWarnings: true })).status()).toBe(200);
+  expect((await publishReviewed(page.request, secondUrl, { acknowledgeWarnings: true, acknowledgeCopiedReview: true })).status()).toBe(200);
   const fromSecond = await (await save('WEEKEND SETUP', secondUrl)).json();
   expect(fromSecond).toMatchObject({ name: 'WEEKEND SETUP', version: 3, sourceEventId: copied.id, sourceVersion: 1 });
 

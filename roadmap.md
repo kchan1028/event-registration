@@ -553,6 +553,8 @@ Deliverables:
 - Confirm that a successor organizer can clone the setup, update rules, and operate it without the original owner.
 - Agree on support coverage and a rollback/cutover plan before any Berkeley Omnium adoption.
 
+Copied setups and saved-template drafts require checklist acknowledgement on first publication. The server checks the saved revision and preserves the recorded source on draft saves. Broader stage-race and template case-study coverage remains open.
+
 Local exit gate: Verify the listed technical deliverables and the scripted successor handoff. The Berkeley rehearsal has passed. Stage-race setup, participant workflows, reporting, credits and remaining template checks stay open.
 
 Adoption is closed for the current scope. If reopened, the committee explicitly chooses adoption based on demonstrated workload savings and operational readiness. Migrate only before registration opens, unless an exceptional migration plan has been separately agreed. Never assume existing waiver signatures or payment credentials can be moved.

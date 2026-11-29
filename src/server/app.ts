@@ -408,7 +408,12 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
   app.put('/api/events/:id/config', async (req) => {
     const { id } = await onEvent(req, 'event.edit');
     const body = z.object({ revision: z.number().int(), config: eventConfigSchema }).parse(req.body);
-    await repo.saveDraft(id, body.revision, body.config);
+    await db.transaction(async () => {
+      await db.lock(eventLock(id));
+      // Copy provenance is set when the draft is created, never by an ordinary save.
+      body.config.event.copiedFrom = (await repo.getEvent(id)).config.event.copiedFrom;
+      await repo.saveDraft(id, body.revision, body.config);
+    });
     return eventPayload(id, true);
   });
 
@@ -418,6 +423,7 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
       .object({
         acknowledgeWarnings: z.boolean().default(false),
         acknowledgeImpact: z.boolean().default(false),
+        acknowledgeCopiedReview: z.boolean().default(false),
         // Missing or malformed (an out-of-date page, say) counts as no review, so it gets the same 409 as a stale one.
         reviewed: z.object({ revision: z.number().int(), publishedVersion: z.number().int().nullable() }).optional().catch(undefined),
         // Only repo.publish knows whether a reason is needed, so it checks one; a malformed one counts as none.
@@ -430,9 +436,12 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
       await db.lock(eventLock(id));
       // Acknowledgements and a waiver reason cover one draft against one live version.
       // Checked first, so a stale review is not asked to acknowledge a draft it never saw.
-      const { revision, publishedVersion } = await repo.getEvent(id);
+      const { revision, publishedVersion, config } = await repo.getEvent(id);
       if (body.reviewed?.revision !== revision || body.reviewed?.publishedVersion !== publishedVersion) {
         throw new HttpError(409, 'The draft or the published version changed after your review, or this page is out of date. Reload and review again before publishing.');
+      }
+      if (publishedVersion === null && config.event.copiedFrom && !body.acknowledgeCopiedReview) {
+        throw new HttpError(422, 'Review the copied setup checklist and confirm it before publishing.');
       }
       // A change that touches riders who already entered must be reviewed, like warnings.
       const { impact } = await impactFor(id);

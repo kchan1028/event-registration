@@ -142,7 +142,7 @@ test('a successor copies the event, changes the venue and publishes without chan
     }).toBe('Fictional successor venue');
     await successor.goto(`/#/events/${copyId}/publish`);
     await expect(successor.getByRole('region', { name: 'Review this copy before publishing' })).toBeVisible();
-    const publication = await publishReviewed(successor.request, copyUrl, { acknowledgeWarnings: true });
+    const publication = await publishReviewed(successor.request, copyUrl, { acknowledgeWarnings: true, acknowledgeCopiedReview: true });
     const publicationText = await publication.text();
     expect(publication.status(), publicationText).toBe(200);
     expect(JSON.parse(publicationText).publishedVersion).toBe(1);

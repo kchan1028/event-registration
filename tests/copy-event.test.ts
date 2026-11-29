@@ -78,7 +78,7 @@ describe('copying an event as its next edition', () => {
 
     const copied = await app.inject({ method: 'POST', url: `/api/events/${eventId}/copy`, payload: { name: 'Valley Weekend 2027' } });
     expect(copied.statusCode, copied.body).toBe(201);
-    const draft = copied.json<{ id: string; organizationId: string; publishedVersion: number | null; config: EventConfig }>();
+    const draft = copied.json<{ id: string; organizationId: string; revision: number; publishedVersion: number | null; config: EventConfig }>();
     expect(draft.id).not.toBe(eventId);
     expect(draft.organizationId).toBe(organizationId);
     expect(draft.publishedVersion).toBeNull();
@@ -87,6 +87,24 @@ describe('copying an event as its next edition', () => {
     expect(draft.config.categories).toHaveLength(source.config.categories.length);
     // Nothing about riders, entries or payments comes along.
     expect((await app.inject({ url: `/api/events/${draft.id}/orders` })).json()).toEqual([]);
+
+    const url = `/api/events/${draft.id}`;
+    const flags = { acknowledgeWarnings: true, acknowledgeCopiedReview: true };
+    const refused = await publishReviewed(app, url, { acknowledgeWarnings: true });
+    expect(refused.statusCode).toBe(422);
+    expect(refused.json().error).toContain('copied setup checklist');
+    const config = structuredClone(draft.config);
+    delete config.event.copiedFrom;
+    const saved = await app.inject({ method: 'PUT', url: `${url}/config`, payload: { revision: draft.revision, config } });
+    expect(saved.statusCode, saved.body).toBe(200);
+    expect(saved.json().config.event.copiedFrom).toEqual(draft.config.event.copiedFrom);
+    const stale = await app.inject({ method: 'POST', url: `${url}/publish`, payload: {
+      ...flags, reviewed: { revision: draft.revision, publishedVersion: null },
+    } });
+    expect(stale.statusCode).toBe(409);
+    expect((await publishReviewed(app, url, { acknowledgeWarnings: true })).statusCode).toBe(422);
+    expect((await publishReviewed(app, url, flags)).statusCode).toBe(200);
+    expect((await publishReviewed(app, url, { acknowledgeWarnings: true })).statusCode).toBe(200);
 
     expect((await app.inject({ method: 'POST', url: `/api/events/${eventId}/copy`, payload: { name: '' } })).statusCode).toBe(400);
     // A role that cannot edit events cannot copy one; someone with no role learns nothing.

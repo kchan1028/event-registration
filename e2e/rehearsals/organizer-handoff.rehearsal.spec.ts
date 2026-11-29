@@ -201,7 +201,7 @@ test('@rehearsal organizer hands ownership to a signed-in successor', async ({ p
       await next.goto(`/#/events/${copyId}/publish`);
       await expect(next.getByRole('region', { name: 'Review this copy before publishing' })).toBeVisible();
       await shot(next, 'successor-copy-review');
-      const publication = await publishReviewed(next.request, copyUrl, { acknowledgeWarnings: true });
+      const publication = await publishReviewed(next.request, copyUrl, { acknowledgeWarnings: true, acknowledgeCopiedReview: true });
       expect(publication.status(), await publication.text()).toBe(200);
       const original = await (await next.request.get(eventUrl)).json();
       expect(original.publishedVersion).toBe(published.publishedVersion);

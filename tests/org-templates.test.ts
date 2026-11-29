@@ -48,6 +48,9 @@ describe('organization templates', () => {
     expect(draft.config.categories.some((c) => sourceIds.has(c.id))).toBe(false);
     expect(draft.config.categories.every((c) => c.registration.opensAt === null)).toBe(true);
     expect((await app.inject({ url: `/api/events/${draft.id}/orders` })).json()).toEqual([]);
+    const url = `/api/events/${draft.id}`;
+    expect((await publishReviewed(app, url, { acknowledgeWarnings: true })).statusCode).toBe(422);
+    expect((await publishReviewed(app, url, { acknowledgeWarnings: true, acknowledgeCopiedReview: true })).statusCode).toBe(200);
   });
 
   it('keeps templates to the organization’s editors', async () => {
