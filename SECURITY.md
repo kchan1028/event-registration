@@ -54,6 +54,10 @@ Financial-preflight reads require current event finance authority and an event-s
 
 `/api/events/:id/saved-views` (list, save, delete) needs `orders.view` on the event and returns or changes only the caller's own views; another account's view cannot be read or deleted (404). A view stores entry filters, a row order and chosen download columns only (a subset of the entries export's columns, never more), never search text, and loading one grants no access.
 
+## Copying an event as its next edition (Implemented locally)
+
+`POST /api/events/:id/copy` needs `event.edit` on the source event (non-members get 404) and creates the draft in the same organization only. It copies the event configuration and nothing else: no rider, order, entry, payment, waiver signature, bib or check-in record is read or written. Category registration windows are cleared, so the copy cannot open registration until an editor sets them and publishes.
+
 ## Protected CSV audit
 
 Published Registrations shows the finance summary download to owners and finance. The CSV request requires current event `export.ledger` permission before reading financial data. It contains aggregate metrics and published scope labels and records the authenticated actor on generation.

@@ -13,6 +13,7 @@ import { teamTimeTrialResearchDemos } from '../shared/teamTimeTrialResearch';
 import { buildBerkeleyOmniumEvent, OMNIUM_ORG_NAME } from '../shared/berkeleyOmnium';
 import { buildDemoEvent } from '../shared/demo';
 import { buildCaseStudyScenarios, CASE_STUDY_ORG_ID, CASE_STUDY_REFERENCE_NOW } from '../shared/caseStudies';
+import { copyEventConfig } from '../shared/copyEvent';
 import { configFromTemplate, newId } from '../shared/factory';
 import { type EventConfig, bibNumberSchema, createEventInputSchema, eventConfigSchema } from '../shared/schema';
 import { ENTRY_COLUMNS, entriesCsv, ledgerCsv } from '../shared/exports';
@@ -354,6 +355,21 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
     await access.requireOrg(me(req), id, 'event.edit');
     const input = createEventInputSchema.parse(req.body);
     const record = await repo.createEvent(id, configFromTemplate(input));
+    return reply.status(201).send(await eventPayload(record.id, true));
+  });
+
+  // Starts the next edition: a new draft in the same organization from this event's setup, with fresh ids and nothing
+  // about riders, payments or signatures. Copies the latest published version, or the draft if it was never published.
+  app.post('/api/events/:id/copy', async (req, reply) => {
+    const { id } = await onEvent(req, 'event.edit');
+    const { name } = z.object({ name: z.string().trim().min(1, 'Name the new event.').max(120) }).parse(req.body);
+    const draft = await repo.getEvent(id);
+    // The version number and the configuration come from the same published record, so a publish in between cannot
+    // pair a newer configuration with an older number.
+    const published = draft.publishedVersion === null ? null : await repo.getPublished(id);
+    const source = published?.config ?? draft.config;
+    const config = copyEventConfig(source, { eventId: id, version: published?.version ?? null, eventName: source.event.name }, name, clock().toISOString());
+    const record = await repo.createEvent(draft.organizationId, config);
     return reply.status(201).send(await eventPayload(record.id, true));
   });
 
