@@ -10,11 +10,12 @@ import { publishReviewed } from './support/publish';
 
 type PaceEvent = { id: string; config: ReturnType<typeof buildBerkeleyOmniumEvent>['config'] };
 
-async function publishWeekend(request: APIRequestContext, orgId: string, year: number, name = `Fictional Spring Weekend ${year}`): Promise<PaceEvent> {
+async function publishWeekend(request: APIRequestContext, orgId: string, year: number, name = `Fictional Spring Weekend ${year}`, firstDay = `${year}-05-01`): Promise<PaceEvent> {
   const { config } = buildBerkeleyOmniumEvent();
   config.event.name = name;
-  config.days[0].date = `${year}-05-01`;
-  config.days[1].date = `${year}-05-02`;
+  const [y, m, d] = firstDay.split('-').map(Number);
+  config.days[0].date = firstDay;
+  config.days[1].date = new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
   const draft = await request.post(`/api/organizations/${orgId}/events`, {
     data: { name, template: 'weekend', startDate: config.days[0].date, timeZone: config.event.timeZone },
   });
@@ -72,6 +73,8 @@ async function expectCountedPace(pace: Locator) {
   await expect(earlier.getByRole('cell').nth(1)).toHaveText('0');
   await expect(table.getByRole('cell', { name: '2', exact: true })).toHaveCount(0);
   await expect(pace.getByText('Totals count confirmed orders, including orders later withdrawn or refunded. Day 0 is the first race day of each event.')).toBeVisible();
+  await expect(pace.locator('p').filter({ hasText: /^As of / })).toBeVisible();
+  await expect(pace.locator('time')).toHaveAttribute('datetime', /^\d{4}-\d{2}-\d{2}T/);
   await expect(pace).not.toContainText('@example.test');
 }
 
@@ -147,6 +150,90 @@ test('registration pace offers only a published event from the previous calendar
   await expect(pace).not.toContainText('Fictional Same Year Pace 2028');
   await expect(pace).not.toContainText('Fictional Draft Pace 2027');
   await expect(pace).not.toContainText('Fictional Other Club Pace 2027');
+});
+
+test('registration pace follows the prior-year event you choose and clears when closed', async ({ page }) => {
+  const organization = await page.request.post('/api/organizations', { data: { name: 'Fictional Pace Switch Club' } });
+  expect(organization.status(), await organization.text()).toBe(201);
+  const { id: orgId } = await organization.json() as { id: string };
+  const early = await publishWeekend(page.request, orgId, 2027, 'Fictional Early Pace 2027');
+  const later = await publishWeekend(page.request, orgId, 2027, 'Fictional Later Pace 2027', '2027-09-12');
+  const current = await publishWeekend(page.request, orgId, 2028, 'Fictional Current Pace 2028');
+  const currentOrder = await holdOrder(page.request, current, 'pace-switch-current', 'Current', 'current.switch@example.test');
+  expect((await page.request.post(`/api/orders/${currentOrder.id}/payment`, { data: { attemptId: 'pace-switch-current-pay', outcome: 'success' } })).status()).toBe(200);
+  const laterOrder = await holdOrder(page.request, later, 'pace-switch-later', 'Later', 'later.switch@example.test');
+  expect((await page.request.post(`/api/orders/${laterOrder.id}/payment`, { data: { attemptId: 'pace-switch-later-pay', outcome: 'success' } })).status()).toBe(200);
+
+  await page.goto(`/#/events/${current.id}/registrations`);
+  const pace = await openPace(page);
+  const compare = pace.getByLabel('Compare with last year');
+  await expect(compare.locator('option')).toHaveText([
+    'Choose an event',
+    'Fictional Later Pace 2027 · Sunday, September 12, 2027 (demo)',
+    'Fictional Early Pace 2027 · Saturday, May 1, 2027 (demo)',
+  ]);
+  await compare.selectOption(early.id);
+  const earlyTable = pace.getByRole('table', { name: 'Confirmed orders through each day' });
+  await expect(earlyTable.getByRole('columnheader', { name: 'Fictional Current Pace 2028 (demo)' })).toBeVisible();
+  await expect(earlyTable.getByRole('columnheader', { name: 'Fictional Early Pace 2027 (demo)' })).toBeVisible();
+  await expect(earlyTable.getByRole('columnheader', { name: 'Fictional Later Pace 2027 (demo)' })).toHaveCount(0);
+  const earlyRow = earlyTable.getByRole('row').filter({ has: page.getByRole('rowheader') });
+  await expect(earlyRow).toHaveCount(1);
+  await expect(earlyRow.getByRole('cell').nth(0)).toHaveText('1');
+  await expect(earlyRow.getByRole('cell').nth(1)).toHaveText('0');
+  await expect(earlyTable.getByRole('cell', { name: 'Upcoming', exact: true })).toHaveCount(0);
+  await expect(pace.locator('time')).toHaveAttribute('datetime', /^\d{4}-\d{2}-\d{2}T/);
+
+  await compare.selectOption(later.id);
+  const laterTable = pace.getByRole('table', { name: 'Confirmed orders through each day' });
+  await expect(laterTable.getByRole('columnheader', { name: 'Fictional Later Pace 2027 (demo)' })).toBeVisible();
+  await expect(laterTable.getByRole('columnheader', { name: 'Fictional Early Pace 2027 (demo)' })).toHaveCount(0);
+  const laterRows = laterTable.getByRole('row').filter({ has: page.getByRole('rowheader') });
+  await expect(laterRows).toHaveCount(2);
+  const upcoming = laterRows.filter({ hasText: 'Upcoming' });
+  await expect(upcoming).toHaveCount(1);
+  await expect(upcoming.getByRole('cell').nth(0)).toHaveText('Upcoming');
+  await expect(upcoming.getByRole('cell').nth(1)).toHaveText('1');
+  const earlier = laterRows.filter({ has: page.getByRole('cell', { name: '0', exact: true }) });
+  await expect(earlier).toHaveCount(1);
+  await expect(earlier.getByRole('cell').nth(0)).toHaveText('1');
+  await expect(earlier.getByRole('cell').nth(1)).toHaveText('0');
+  await expect(pace).not.toContainText('@example.test');
+
+  await compare.selectOption(early.id);
+  await expect(pace.getByRole('columnheader', { name: 'Fictional Early Pace 2027 (demo)' })).toBeVisible();
+  await expect(pace.getByRole('cell', { name: 'Upcoming', exact: true })).toHaveCount(0);
+  await compare.selectOption('');
+  await expect(pace.getByRole('table')).toHaveCount(0);
+  await expect(pace.locator('time')).toHaveCount(0);
+
+  await pace.locator('summary').click();
+  await expect(pace.getByLabel('Compare with last year')).toHaveCount(0);
+  await openPace(page);
+  await expect(pace.getByLabel('Compare with last year')).toHaveValue('');
+  await expect(pace.getByRole('table')).toHaveCount(0);
+});
+
+test('registration pace reports a failed event list and loads it when opened again', async ({ page }) => {
+  const organization = await page.request.post('/api/organizations', { data: { name: 'Fictional Pace List Club' } });
+  expect(organization.status(), await organization.text()).toBe(201);
+  const { id: orgId } = await organization.json() as { id: string };
+  const current = await publishWeekend(page.request, orgId, 2028, 'Fictional List Pace 2028');
+  let failOptions = true;
+  await page.route(/\/registration-pace\/options/, (route) => failOptions
+    ? route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'Pace choices are unavailable.' }) })
+    : route.continue());
+  await page.goto(`/#/events/${current.id}/registrations`);
+  const pace = await openPace(page);
+  await expect(pace.getByRole('alert')).toHaveText('Pace choices are unavailable.');
+  await expect(pace.getByLabel('Compare with last year')).toHaveCount(0);
+  await expect(pace.getByRole('table')).toHaveCount(0);
+  failOptions = false;
+  await pace.locator('summary').click();
+  await expect(pace.getByRole('alert')).toHaveCount(0);
+  await openPace(page);
+  await expect(pace.getByText('No published events from last year in this organization.')).toBeVisible();
+  await expect(pace.getByRole('alert')).toHaveCount(0);
 });
 
 test('registration pace counts a withdrawn order, leaves out an unpaid hold, and recovers from a failed load', async ({ page, browser }) => {
