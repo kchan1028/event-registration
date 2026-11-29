@@ -364,6 +364,18 @@ export interface OrgTemplate {
   createdAt: string;
 }
 
+/** An omnium nomination and its reviews (src/server/omniumNominations.ts). */
+export interface OmniumNomination {
+  orderId: string;
+  orderNumber: string;
+  riderName: string;
+  code: string;
+  label: string;
+  entriesActive: boolean;
+  review: { decision: 'accepted' | 'declined'; reason: string; reviewedBy: string; reviewedAt: string } | null;
+  history: { decision: 'accepted' | 'declined'; reason: string; reviewedBy: string; reviewedAt: string }[];
+}
+
 export interface MemberList {
   /** Server time when the list was assembled. Older servers can omit it. */
   asOf?: string;
@@ -415,6 +427,9 @@ export const api = {
   organizations: () => request<OrganizationSummary[]>('GET', '/api/organizations'),
   createOrganization: (name: string) => request<{ id: string; name: string }>('POST', '/api/organizations', { name }),
   createEvent: (orgId: string, input: CreateEventInput) => request<EventPayload>('POST', `/api/organizations/${orgId}/events`, input),
+  omniumNominations: (eventId: string) => request<OmniumNomination[]>('GET', `/api/events/${eventId}/omnium-nominations`),
+  reviewOmniumNomination: (eventId: string, orderId: string, decision: 'accepted' | 'declined', reason: string) =>
+    request<OmniumNomination[]>('POST', `/api/events/${eventId}/omnium-nominations/${orderId}/review`, { decision, reason }),
   copyEvent: (eventId: string, name: string) => request<EventPayload>('POST', `/api/events/${eventId}/copy`, { name }),
   saveTemplate: (eventId: string, name: string) => request<OrgTemplate>('POST', `/api/events/${eventId}/templates`, { name }),
   orgTemplates: (orgId: string) => request<OrgTemplate[]>('GET', `/api/organizations/${orgId}/templates`),
