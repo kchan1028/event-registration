@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { copyDay } from '../shared/bulk';
 import { addDays, newId } from '../shared/factory';
 import { refundPolicyLines, REFUND_TEMPLATES, type RefundTemplate } from '../shared/refundPolicy';
-import type { EventConfig, RefundRules } from '../shared/schema';
+import type { EventConfig, Race, RefundRules } from '../shared/schema';
 import { ApiError } from './api';
 import type { Draft } from './Builder';
 import { CopiedFromChecklist, CopyAsNextEdition } from './CopyEdition';
@@ -95,9 +95,10 @@ export function EventSettings({ draft }: { draft: Draft }) {
                           <input className="input" aria-label="Race name" value={r.name} onChange={(e) => patch({ name: e.target.value })} maxLength={120} />
                         </td>
                         <td>
-                          <select className="input" aria-label={`Type of ${r.name}`} value={r.discipline} onChange={(e) => patch({ discipline: e.target.value as 'road_race' | 'criterium' })}>
+                          <select className="input" aria-label={`Type of ${r.name}`} value={r.discipline} onChange={(e) => patch({ discipline: e.target.value as Race['discipline'] })}>
                             <option value="road_race">Road race</option>
                             <option value="criterium">Criterium</option>
+                            <option value="time_trial">Time trial (individual)</option>
                           </select>
                         </td>
                         <td>
