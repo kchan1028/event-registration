@@ -11,16 +11,14 @@ import { useLoad } from '../useLoad';
  */
 export function OmniumNominations({ eventId, refreshKey }: { eventId: string; refreshKey: unknown }) {
   const { data: items, setData: setItems, error } = useLoad(() => api.omniumNominations(eventId), [eventId, refreshKey]);
-  // Reviews on different rows can finish out of order; only the newest reply replaces the list.
-  const sent = useRef(0);
-  const shownSeq = useRef(0);
+  // After a review is saved the list is read again. Reviews on different rows can finish in any order, but a read
+  // started later sees every review saved before it began, so only the most recently started read is shown.
+  const reads = useRef(0);
   const review = async (orderId: string, decision: 'accepted' | 'declined', reason: string) => {
-    const mine = ++sent.current;
-    const list = await api.reviewOmniumNomination(eventId, orderId, decision, reason);
-    if (mine > shownSeq.current) {
-      shownSeq.current = mine;
-      setItems(list);
-    }
+    await api.reviewOmniumNomination(eventId, orderId, decision, reason);
+    const mine = ++reads.current;
+    const list = await api.omniumNominations(eventId);
+    if (mine === reads.current) setItems(list);
   };
   if (!items || items.length === 0) return error ? <p className="alert alert--error">{error}</p> : null;
   const waiting = items.filter((n) => n.needsReview).length;

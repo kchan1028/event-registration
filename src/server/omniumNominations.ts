@@ -58,10 +58,9 @@ export function createOmniumNominations(db: Db, clock: () => Date) {
          WHERE o.event_id = $1 ORDER BY r.seq`,
         [eventId],
       );
-      // When each order's entries last changed (withdrawal or transfer), to tell a review made before a change from one after.
-      const changed = new Map(
-        (await db.all<{ order_id: string; at: string }>(`SELECT order_id, max(created_at) AS at FROM entry_changes WHERE event_id = $1 GROUP BY order_id`, [eventId]))
-          .map((r) => [r.order_id, new Date(r.at).getTime()]),
+      // Withdrawals and transfers, to tell a review made before a change to a nominated entry from one made after it.
+      const changes = await db.all<{ order_id: string; from_category_id: string; created_at: string }>(
+        `SELECT order_id, from_category_id, created_at FROM entry_changes WHERE event_id = $1`, [eventId],
       );
       return nominated.map((o) => {
         const omnium = o.quote.bundle!.omnium!;
@@ -69,7 +68,9 @@ export function createOmniumNominations(db: Db, clock: () => Date) {
         const active = (categoryId: string) => o.entries.some((e) => e.categoryId === categoryId && (e.status === 'confirmed' || e.status === 'held'));
         const entriesActive = omnium.categoryIds.every(active);
         const latest = history.at(-1) ?? null;
-        const lastChange = changed.get(o.id);
+        // Only changes to the nominated entries count; an unrelated entry on the same order does not reopen the review.
+        const nominatedChanges = changes.filter((c) => c.order_id === o.id && omnium.categoryIds.includes(c.from_category_id)).map((c) => new Date(c.created_at).getTime());
+        const lastChange = nominatedChanges.length ? Math.max(...nominatedChanges) : undefined;
         return {
           orderId: o.id,
           orderNumber: o.orderNumber,
