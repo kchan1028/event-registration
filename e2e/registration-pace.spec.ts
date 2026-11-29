@@ -1,6 +1,7 @@
 // @covers src/server/registrationPace.ts
 // @covers src/server/app.ts
-import { expect, test, type Browser, type BrowserContext, type Page } from './fixtures';
+import type { Browser, BrowserContext } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 import { publishReviewed } from './support/publish';
 
 test('an organizer compares confirmed pace with the previous calendar year', { tag: '@smoke' }, async ({ page, browser, baseURL }) => {
@@ -188,7 +189,7 @@ async function placeOrder(page: Page, eventId: string, ref: string, pay = true) 
   return { email, phone, confirmedAt: confirmed.confirmedAt as string, entryId: confirmed.entries[0].id as string, id: confirmed.id as string };
 }
 
-async function signedIn(browser: Browser, baseURL: string, email: string): Promise<BrowserContext> {
+async function signedIn(browser: Browser, baseURL: string | undefined, email: string): Promise<BrowserContext> {
   const context = await browser.newContext({ baseURL, extraHTTPHeaders: { Authorization: `Bearer test:${email}` } });
   expect((await context.request.get('/api/me')).status()).toBe(200);
   return context;
