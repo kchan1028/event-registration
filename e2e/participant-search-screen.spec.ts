@@ -33,7 +33,7 @@ async function place(request: APIRequestContext, eventId: string, config: EventC
   expect(category, timingCode).toBeTruthy();
   const result = await request.post(`/api/rider/events/${eventId}/orders`, {
     data: {
-      clientRequestId: `participant-search-${ref}`,
+      clientRequestId: `participant-search-screen-${ref}`,
       categoryIds: [category!.id],
       selfRegistrationConfirmed: true,
       rider: {
@@ -52,7 +52,7 @@ async function place(request: APIRequestContext, eventId: string, config: EventC
   const order = await result.json() as { id: string; orderNumber: string };
   if (paid) {
     expect((await request.post(`/api/orders/${order.id}/payment`, {
-      data: { attemptId: `participant-search-paid-${ref}`, outcome: 'success' },
+      data: { attemptId: `participant-search-screen-paid-${ref}`, outcome: 'success' },
     })).status()).toBe(200);
   }
   return order;
