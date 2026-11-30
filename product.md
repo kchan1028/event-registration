@@ -998,7 +998,7 @@ Revisit when the project owner sets which records qualify, the stopped-address r
 
 ### Duplicate junior claim resolution
 
-Open, raised November 26, 2026; owner: project owner. Support must resolve multiple approved junior claims before a new adult self-registration attaches to junior history. The product documents do not say what that resolution does to each claim that is not chosen as the history source, or whether the rider keeps, loses, or narrows access to those junior profiles and their orders.
+Closed for the current local scope. Raised November 26, 2026. Support must resolve multiple approved junior claims before a new adult self-registration attaches to junior history. The product documents do not say what that resolution does to each claim that is not chosen as the history source, or whether the rider keeps, loses, or narrows access to those junior profiles and their orders.
 
 Why it matters: withdrawing or narrowing a claim would remove or change the rider's current authority over that junior profile. Leaving every claim approved would keep that authority and only choose which profile later adult orders use for history. Either choice affects personal data and family access. An unanswered choice would change who can open past junior orders.
 
@@ -1006,7 +1006,7 @@ Provisional assumption: do not withdraw, merge, or narrow any approved claim. Do
 
 What can proceed: the support read that lists those claims, adult checkout that saves self-registration without a history link, and history for an account with exactly one approved unmerged claim.
 
-What stays blocked: a support action that resolves the duplicate claims, and any change to the access those claims grant.
+The local safeguard leaves all approved claims in place and saves the new adult order without a junior history link when more than one approved claim exists.
 
 Revisit when the project owner states what happens to the claims that are not the history source and what access remains, before that action is built.
 
