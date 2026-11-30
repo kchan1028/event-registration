@@ -88,7 +88,18 @@ test('organizers add the same masters presets as separate road race starts and a
   const limit = group.getByRole('textbox', { name: 'Field limit', exact: true });
   await limit.fill('40');
   await limit.blur();
+  await expect(limit).toHaveValue('40');
   await expect(page.locator('.save')).toContainText('All changes saved', { timeout: 10_000 });
+  // The shared start shows one combined capacity, and each category keeps its own classification.
+  await expect(group.getByRole('img', { name: '0 of 40 places taken, 40 left (shared field limit).' })).toBeVisible();
+  await expect(group.locator('.tally__legend')).toContainText('M35-34');
+  await expect(group.locator('.tally__legend')).toContainText('M50-34');
+  await expect(group.locator('.tagchip', { hasText: 'Masters 35+ 3/4' })).toContainText('M35-34');
+  await expect(group.locator('.tagchip', { hasText: 'Masters 50+ 3/4' })).toContainText('M50-34');
+  await expect(page.locator('.cat-row', { hasText: 'Masters 35+ 3/4' })).toContainText('M35-34');
+  await expect(page.locator('.cat-row', { hasText: 'Masters 50+ 3/4' })).toContainText('M50-34');
+  await expect(page.locator('.cat-row', { hasText: 'Masters 35+ 3/4' })).toContainText('40 left');
+  await expect(page.locator('.cat-row', { hasText: 'Masters 50+ 3/4' })).toContainText('40 left');
 
   const { config } = (await (await page.request.get(`/api/events/${created.id}`)).json()) as { config: Config };
   const inRace = (id: string) => config.categories.filter((c) => c.raceId === id);
@@ -98,6 +109,10 @@ test('organizers add the same masters presets as separate road race starts and a
   expect(inRace(rr.id).map((c) => c.name).sort()).toEqual(names);
   expect(inRace(rr.id).every((c) => startOf(c))).toBe(true);
   expect(new Set(inRace(rr.id).map((c) => c.startGroupId)).size).toBe(2);
+  expect(inRace(rr.id).every((category) => startOf(category)?.fieldLimit === null)).toBe(true);
+  const roadCodes = inRace(rr.id).map((category) => category.classifications[0]?.code);
+  expect(roadCodes.every(Boolean)).toBe(true);
+  expect(new Set(roadCodes).size).toBe(2);
   // Criterium: both categories saved, both in the one named shared start.
   expect(inRace(crit.id).map((c) => c.name).sort()).toEqual(names);
   expect(inRace(crit.id).map((c) => startOf(c)?.name)).toEqual(['Masters 35+/50+ 3/4', 'Masters 35+/50+ 3/4']);
