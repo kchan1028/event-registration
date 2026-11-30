@@ -1074,6 +1074,13 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
     return identity.participantGroups(id);
   });
 
+  app.post('/api/events/:id/participant-search', async (req, reply) => {
+    const { id } = await onEvent(req, 'entries.manage');
+    const { name } = z.object({ name: z.string().trim().min(3).max(100).refine((s) => !s.includes('\0')) }).parse(req.body);
+    reply.header('Cache-Control', 'no-store');
+    return identity.searchParticipantOrders(id, name);
+  });
+
   app.get('/api/events/:id/orders/:orderId/participant-history', async (req, reply) => {
     const { id, orderId } = await onEvent(req, 'entries.manage', eventOrderParams);
     reply.header('Cache-Control', 'no-store');

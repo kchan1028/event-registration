@@ -92,6 +92,36 @@ export function createIdentity(db: Db, orders: Orders, clock: () => Date) {
       );
     },
 
+    async searchParticipantOrders(eventId: string, name: string) {
+      const rows = await db.all<{
+        orderId: string; eventId: string; eventName: string; riderName: string; eventDemo: boolean; orderDemo: boolean;
+      }>(
+        `SELECT o.id AS "orderId", e.id AS "eventId", v.config_json #>> '{event,name}' AS "eventName",
+                concat_ws(' ', o.rider_json ->> 'firstName', o.rider_json ->> 'lastName') AS "riderName",
+                (v.config_json #>> '{event,isDemo}') = 'true' AS "eventDemo",
+                (ov.config_json #>> '{event,isDemo}') = 'true' AS "orderDemo"
+         FROM orders o
+         JOIN events e ON e.id = o.event_id
+         JOIN event_versions v ON v.event_id = e.id AND v.version = e.published_version
+         JOIN event_versions ov ON ov.event_id = e.id AND ov.version = o.published_version
+         WHERE e.organization_id = (SELECT organization_id FROM events WHERE id = $1)
+           AND o.status = 'confirmed'
+           AND NOT EXISTS (
+             SELECT 1 FROM unnest($2::text[]) AS term(word)
+             WHERE strpos(lower(concat_ws(' ', o.rider_json ->> 'firstName', o.rider_json ->> 'lastName')), lower(term.word)) = 0
+           )
+         ORDER BY o.created_at DESC, o.seq DESC, o.id
+         LIMIT 26`,
+        [eventId, name.split(/\s+/u)],
+      );
+      return {
+        more: rows.length > 25,
+        orders: rows.slice(0, 25).map(({ orderDemo, ...row }) => ({
+          ...row, orderNumber: formatOrderNumber(row.orderId, orderDemo),
+        })),
+      };
+    },
+
     /**
      * History follows the claim saved with the order. Participant counts group adult
      * self-registrations by account. Other events are limited to the same organization.
