@@ -1,6 +1,6 @@
 # Organizer template case studies
 
-Status: Research documented; organizer template implementation remains Planned. Reviewed November 14, 2026.
+Status: Research documented. Local browser tests cover the Berkeley masters setup and creating a draft from a saved weekend template. The other exercises describe remaining validation work.
 
 Find design, payment, guardian, and email reports in the [research index](../../research/README.md). This collection keeps event-specific source observations and setup exercises together.
 
@@ -42,11 +42,11 @@ Purchase packages and overall-participation rules are independent configuration 
 
 ## Proposed validation exercises
 
-These are paper scenarios for future implementation and organizer testing, not automated tests already passing.
+Links in the table identify local browser coverage. The remaining exercises are research scenarios.
 
 | ID | Exercise | Expected result |
 |---|---|---|
-| T01 | Reuse masters presets in Berkeley with separate road starts and a combined crit start | Distinct entries/classifications and an explicit combined capacity; no new full-event template needed |
+| [T01](../../../e2e/preset-picker.spec.ts) | Reuse masters presets in Berkeley with separate road starts and a combined crit start | Distinct entries/classifications and an explicit combined capacity; no new full-event template needed |
 | T02 | Copy Tulsa Saturday to Friday | Organizer must remove unavailable categories; no Friday novice/junior entries are invented |
 | T03 | Build Chicago's first and second five-day category programs | Category definitions and start memberships can change by day; no forced ten-day package for every category |
 | T04 | Add Chicago's separate daily versus overall classification mappings | One entry can carry explicitly approved mappings without consuming another place; no automatic nested-age eligibility |
@@ -55,13 +55,13 @@ These are paper scenarios for future implementation and organizer testing, not a
 | T07 | Copy a CBR regular event to the Roger Millikan program | Junior categories, fees, durations, and times can be overridden without changing other series events |
 | T08 | Model Redlands professional stages beside a standalone public criterium | A public purchase never grants entry to the invitational/team program; unsupported workflow stays visibly unresolved |
 | T09 | Associate a series award or pass with only approved component races | Buying more/fewer races cannot silently change award eligibility; missing cross-day mappings require review |
-| T10 | Create next season from any saved example | Fresh IDs, remapped references, no participant/financial/signature history, and mandatory season/source review |
+| [T10](../../../e2e/org-templates.spec.ts) | Create a next-edition draft from a saved weekend template | Fresh IDs, remapped references, no copied orders, and [checklist acknowledgement before first publication](../../../e2e/template-screens.spec.ts) |
 
 Source-download checks and visual review notes: [source notes](source-notes.md).
 
 ## Coverage limits and decisions to resolve
 
-- The current schema supports road race and criterium only; TT and circuit-race representation need an explicit implementation decision. Do not disguise either as an ordinary criterium to make a fixture load.
+- Event setup supports road races, criteriums, and individual time trials. Circuit races and team time trials still need their own representation.
 - Team-managed invitational registration, rolling future-use entitlements, and special training/clinic registration are research boundaries, not features added by these cases.
 - None of these sources establishes a single purchase splitting revenue across independent organizing entities. They do not verify the Planned cross-organization settlement model.
 - Points, timing, rankings, and prize calculations remain out of scope. Preserve approved classification/participation identifiers for the timer instead.

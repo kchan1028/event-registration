@@ -1,10 +1,15 @@
 // @covers src/web/PresetPicker.tsx
 // @covers src/web/CategoryTable.tsx
+// @covers src/web/FieldBoard.tsx
 // @covers src/web/styles.css
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from './fixtures';
 
-type Config = { races: { id: string; name: string }[]; categories: { raceId: string; name: string; startGroupId: string | null; needsReview: boolean }[]; startGroups: { id: string; name: string }[] };
+type Config = {
+  races: { id: string; name: string }[];
+  categories: { raceId: string; name: string; startGroupId: string | null; needsReview: boolean; classifications: { code: string }[] }[];
+  startGroups: { id: string; name: string; fieldLimit: number | null }[];
+};
 
 test('organizers add the same masters presets as separate road race starts and a shared criterium start', { tag: '@smoke' }, async ({ page }) => {
   const org = await (await page.request.post('/api/organizations', { data: { name: `Preset Velo ${Date.now()}` } })).json();
@@ -78,6 +83,11 @@ test('organizers add the same masters presets as separate road race starts and a
   await picker.getByRole('button', { name: 'Add 2 categories' }).click();
   await expect(page.locator('.cat-row', { hasText: 'Masters 35+ 3/4' })).toContainText('Shared start: Masters 35+/50+ 3/4');
   await expect(page.locator('.cat-row', { hasText: 'Masters 50+ 3/4' })).toContainText('Shared start: Masters 35+/50+ 3/4');
+  const group = page.getByRole('article', { name: 'Masters 35+/50+ 3/4' });
+  await group.getByRole('button', { name: 'Edit' }).click();
+  const limit = group.getByRole('textbox', { name: 'Field limit', exact: true });
+  await limit.fill('40');
+  await limit.blur();
   await expect(page.locator('.save')).toContainText('All changes saved', { timeout: 10_000 });
 
   const { config } = (await (await page.request.get(`/api/events/${created.id}`)).json()) as { config: Config };
@@ -92,6 +102,10 @@ test('organizers add the same masters presets as separate road race starts and a
   expect(inRace(crit.id).map((c) => c.name).sort()).toEqual(names);
   expect(inRace(crit.id).map((c) => startOf(c)?.name)).toEqual(['Masters 35+/50+ 3/4', 'Masters 35+/50+ 3/4']);
   expect(new Set(inRace(crit.id).map((c) => c.startGroupId)).size).toBe(1);
+  expect(startOf(inRace(crit.id)[0])?.fieldLimit).toBe(40);
+  const classifications = inRace(crit.id).map((category) => category.classifications[0]?.code);
+  expect(classifications.every(Boolean)).toBe(true);
+  expect(new Set(classifications).size).toBe(2);
   expect(config.categories.every((c) => c.needsReview)).toBe(true);
 });
 
