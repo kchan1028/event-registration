@@ -4,11 +4,7 @@ import type { APIRequestContext } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { publishReviewed } from './support/publish';
 
-type EventConfig = {
-  categories: { id: string; timingCode: string }[];
-  registration: { waiverVersion: string };
-  event: { name: string };
-};
+import type { EventConfig } from '../src/shared/schema';
 
 type Rider = {
   firstName: string;
@@ -178,12 +174,7 @@ test('participant search shows the newest 25 confirmed orders', async ({ page })
 
 test('participant search includes a confirmed order from another event in the organization', { tag: '@smoke' }, async ({ page }) => {
   const { eventId, organizationId, eventUrl, config } = await publishedDemo(page.request);
-  const source = await (await page.request.get(eventUrl)).json() as {
-    config: EventConfig & {
-      event: { name: string; isDemo?: boolean };
-      categories: { id: string; timingCode: string; registration: { opensAt: string | null; closesAt: string | null } }[];
-    };
-  };
+  const source = await (await page.request.get(eventUrl)).json() as { config: EventConfig };
   const created = await page.request.post(`/api/organizations/${organizationId}/events`, {
     data: { name: 'Second fictional event', template: 'road_race', startDate: '2027-04-04', timeZone: 'America/Los_Angeles' },
   });
