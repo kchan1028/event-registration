@@ -559,6 +559,8 @@ The [three-stage package check](e2e/omnium-timer-export.spec.ts) verifies the $1
 
 Local exit gate: Verify the listed technical deliverables and the scripted successor handoff. The Berkeley rehearsal has passed. Stage-race setup, participant workflows, reporting, credits and remaining template checks stay open.
 
+Manual resolution of multiple approved junior claims is closed for the current local scope. The [existing safeguard](product.md#duplicate-junior-claim-resolution) leaves access intact and skips the history link until the claims can be resolved under an approved policy.
+
 Adoption is closed for the current scope. If reopened, the committee explicitly chooses adoption based on demonstrated workload savings and operational readiness. Migrate only before registration opens, unless an exceptional migration plan has been separately agreed. Never assume existing waiver signatures or payment credentials can be moved.
 
 ## Phase 6 — Expand only from observed demand
