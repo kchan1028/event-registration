@@ -151,7 +151,7 @@ test('an organizer saves a published setup and starts a draft with no riders', {
   await expect(page.getByText('No registrations yet.')).toBeVisible();
 
   await page.getByRole('link', { name: 'CycleReg, back to organizations' }).click();
-  const draftLink = page.getByRole('link', { name: /Valley Weekend 2028/ });
+  const draftLink = page.getByRole('link', { name: /Valley Weekend 2028/ }).and(page.locator(`[href="#/events/${draft.id}"]`));
   await expect(draftLink).toBeVisible();
   await expect(draftLink).toContainText('Draft');
 });

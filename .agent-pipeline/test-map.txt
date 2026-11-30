@@ -73,6 +73,7 @@ src/web/EventSettings.tsx=e2e/handoff.spec.ts
 src/web/EventSettings.tsx=e2e/overall-settings.spec.ts
 src/web/EventSettings.tsx=e2e/template-screens.spec.ts
 src/web/EventSettings.tsx=e2e/time-trial-screens.spec.ts
+src/web/FieldBoard.tsx=e2e/preset-picker.spec.ts
 src/web/FieldBoard.tsx=e2e/time-trial-screens.spec.ts
 src/web/FieldBoard.tsx=e2e/time-trial.spec.ts
 src/web/Home.tsx=e2e/template-screens.spec.ts
