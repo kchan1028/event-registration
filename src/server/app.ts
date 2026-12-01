@@ -1236,7 +1236,7 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
         const list = (await orders.listOrders(p.id)).filter(isLiveOrder);
         if (p.kind === 'finance-summary.csv') {
           const summary = eventSummary(list, await identity.keyOf(p.id), await waitlist.statuses(p.id), true);
-          body = financeSummaryCsv(summary, p.id, generatedAt);
+          body = financeSummaryCsv(summary, p.id, generatedAt, list);
         } else if (p.kind === 'entries.csv') {
           // The Registrations view: the same entry filters as the screen, applied to the rows the role may export.
           const viewed = view.active
