@@ -92,9 +92,9 @@ export function createIdentity(db: Db, orders: Orders, clock: () => Date) {
       );
     },
 
-    async searchParticipantOrders(eventId: string, query: { name?: string; team?: string; orderNumber?: string; eventName?: string }) {
-      const words = (query.eventName ?? query.team ?? query.name)?.split(/\s+/u) ?? [];
-      const field = query.eventName !== undefined ? 'event' : query.team !== undefined ? 'team' : 'name';
+    async searchParticipantOrders(eventId: string, query: { name?: string; team?: string; orderNumber?: string; eventName?: string; categoryName?: string }) {
+      const words = (query.categoryName ?? query.eventName ?? query.team ?? query.name)?.split(/\s+/u) ?? [];
+      const field = query.categoryName !== undefined ? 'category' : query.eventName !== undefined ? 'event' : query.team !== undefined ? 'team' : 'name';
       // The order reference uses the same saved-version prefix and ID slice as formatOrderNumber.
       const rows = await db.all<{
         orderId: string; eventId: string; eventName: string; riderName: string; team: string | null; eventDemo: boolean; orderDemo: boolean;
@@ -114,13 +114,24 @@ export function createIdentity(db: Db, orders: Orders, clock: () => Date) {
              CASE WHEN ov.config_json #>> '{event,isDemo}' = 'true' THEN 'DEMO-' ELSE 'CR-' END
              || upper(substr(o.id, 5, 8))
            ))
-           AND NOT EXISTS (
+           AND CASE WHEN $3::text = 'category' THEN EXISTS (
+             SELECT 1
+             FROM order_entries entry
+             JOIN LATERAL jsonb_array_elements(v.config_json -> 'categories') category
+               ON category ->> 'id' = entry.category_id
+             WHERE entry.order_id = o.id
+               AND entry.status = 'confirmed'
+               AND NOT EXISTS (
+                 SELECT 1 FROM unnest($2::text[]) AS term(word)
+                 WHERE strpos(lower(category ->> 'name'), lower(term.word)) = 0
+               )
+           ) ELSE NOT EXISTS (
              SELECT 1 FROM unnest($2::text[]) AS term(word)
              WHERE strpos(lower(CASE $3::text
                WHEN 'team' THEN coalesce(o.rider_json ->> 'team', '')
                WHEN 'event' THEN v.config_json #>> '{event,name}'
                ELSE concat_ws(' ', o.rider_json ->> 'firstName', o.rider_json ->> 'lastName') END), lower(term.word)) = 0
-           )
+           ) END
          ORDER BY o.created_at DESC, o.seq DESC, o.id
          LIMIT 26`,
         [eventId, words, field, query.orderNumber ?? null],

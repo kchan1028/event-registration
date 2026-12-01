@@ -392,6 +392,7 @@ test('participant search includes a confirmed order from another event in the or
         event: { ...source.config.event, name: 'Second fictional event', isDemo: false },
         categories: source.config.categories.map((category) => ({
           ...category,
+          name: category.timingCode === 'RR-M35-34' ? 'Fictional Category Masters' : category.name,
           registration: { ...category.registration, opensAt: null, closesAt: null },
         })),
       },
@@ -435,6 +436,10 @@ test('participant search includes a confirmed order from another event in the or
   });
   expect(foreignReference.status()).toBe(200);
   expect(await foreignReference.json()).toEqual({ more: false, orders: [] });
+  const byCategory = await page.request.post(`${eventUrl}/participant-search`, { data: { categoryName: 'masters Category' } });
+  expect(byCategory.status(), await byCategory.text()).toBe(200);
+  expect(await byCategory.json()).toMatchObject({ more: false, orders: [{ orderId: there.id }] });
+
   const byEvent = await page.request.post(`${eventUrl}/participant-search`, { data: { eventName: 'FICTIONAL Second' } });
   expect(byEvent.status(), await byEvent.text()).toBe(200);
   expect(await byEvent.json()).toMatchObject({ more: false, orders: [{ orderId: there.id, eventName: 'Second fictional event' }] });

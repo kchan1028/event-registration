@@ -222,6 +222,7 @@ test('participant search includes a confirmed order from another event in the or
         event: { ...source.config.event, name: 'Second fictional event', isDemo: false },
         categories: source.config.categories.map((category) => ({
           ...category,
+          name: category.timingCode === 'RR-M35-34' ? 'Fictional Category Masters' : category.name,
           registration: { ...category.registration, opensAt: null, closesAt: null },
         })),
       },
@@ -294,7 +295,7 @@ test('participant search includes a confirmed order from another event in the or
   await expect(teamItems.nth(1).getByText('Demo', { exact: true })).toBeVisible();
   await expect(search.getByRole('list', { name: 'Matching orders' })).not.toContainText(elsewhere.orderNumber);
   await expect(search.getByRole('list', { name: 'Matching orders' })).not.toContainText(rider.email);
-  await expect(search.getByLabel('Search by').locator('option')).toHaveText(['Rider name', 'Team', 'Event name', 'Order reference']);
+  await expect(search.getByLabel('Search by').locator('option')).toHaveText(['Rider name', 'Team', 'Event name', 'Category name', 'Order reference']);
   await search.getByLabel('Search by').selectOption('orderNumber');
   await expect(search.getByRole('list', { name: 'Matching orders' })).toHaveCount(0);
   const reference = search.getByRole('searchbox', { name: 'Order reference' });
@@ -380,5 +381,11 @@ test('participant search includes a confirmed order from another event in the or
   await expect(items.first()).toContainText(there.orderNumber);
   await expect(items.first().getByRole('link', { name: 'Second fictional event' })).toHaveAttribute('href', `#/events/${same.id}/registrations`);
   await expect(search.getByRole('list', { name: 'Matching orders' })).not.toContainText('Harbor criterium unpublished');
+
+  await search.getByLabel('Search by').selectOption('categoryName');
+  await search.getByRole('searchbox', { name: 'Category name' }).fill('Category Masters');
+  await search.getByRole('button', { name: 'Search participants' }).click();
+  await expect(items).toHaveCount(1);
+  await expect(items.first()).toContainText(there.orderNumber);
 
 });
