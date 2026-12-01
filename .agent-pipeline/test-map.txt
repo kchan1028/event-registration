@@ -3,6 +3,7 @@
 # or add it under test_map in AGENTS.md.
 src/server/app.ts=e2e/copy-event.spec.ts
 src/server/app.ts=e2e/decline-notice-delivery.spec.ts
+src/server/app.ts=e2e/deferral-preview.spec.ts
 src/server/app.ts=e2e/entries-export-privacy.spec.ts
 src/server/app.ts=e2e/finance-summary-purchases.spec.ts
 src/server/app.ts=e2e/handoff.spec.ts
@@ -26,6 +27,7 @@ src/server/db.ts=e2e/omnium-nominations.spec.ts
 src/server/db.ts=e2e/org-templates.spec.ts
 src/server/db.ts=e2e/public-event-lock.spec.ts
 src/server/db.ts=e2e/withdrawal-decline-notice.spec.ts
+src/server/deferralPreview.ts=e2e/deferral-preview.spec.ts
 src/server/email.ts=e2e/decline-notice-delivery.spec.ts
 src/server/email.ts=e2e/withdrawal-decline-notice.spec.ts
 src/server/identity.ts=e2e/organizer-participant-history.spec.ts
