@@ -1,4 +1,4 @@
-import type { ReadinessItem } from './checkout';
+import { awaitsLicenseReview, type ReadinessItem } from './checkout';
 import type { EntryColumn } from './exports';
 
 /**
@@ -15,6 +15,7 @@ export interface RegistrationFilter {
   entryStatus?: 'active' | 'withdrawn' | 'cancelled';
   /** The entry's waiver or required guardian signature is not done. */
   missingWaiver?: boolean;
+  needsLicenseReview?: boolean;
   /** Order-level: the order was bought with this package (its id), or with any package (`any`). */
   bundle?: string;
   /** Row order, not a condition: it never narrows the list. Missing means `newest`. */
@@ -62,6 +63,7 @@ interface FilterableEntry {
   raceId: string;
   categoryId: string;
   status: 'held' | 'confirmed' | 'released' | 'withdrawn' | 'cancelled';
+  licenseReviewed: boolean;
   readiness: readonly Pick<ReadinessItem, 'key' | 'state'>[];
 }
 
@@ -73,11 +75,12 @@ const STATUS_GROUP: Record<FilterableEntry['status'], RegistrationFilter['entryS
   released: null,
 };
 
-export function entryMatchesFilter(e: FilterableEntry, f: RegistrationFilter): boolean {
+export function entryMatchesFilter(e: FilterableEntry, f: RegistrationFilter, orderStatus: string): boolean {
   if (f.dayId && e.dayId !== f.dayId) return false;
   if (f.raceId && e.raceId !== f.raceId) return false;
   if (f.categoryId && e.categoryId !== f.categoryId) return false;
   if (f.entryStatus && STATUS_GROUP[e.status] !== f.entryStatus) return false;
+  if (f.needsLicenseReview && !awaitsLicenseReview(orderStatus, e)) return false;
   if (f.missingWaiver && !e.readiness.some((r) => (r.key === 'waiver' || r.key === 'guardian') && r.state !== 'done')) return false;
   return true;
 }
@@ -92,6 +95,7 @@ export function filterToParams(f: RegistrationFilter): URLSearchParams {
   if (f.raceId) p.set('raceId', f.raceId);
   if (f.categoryId) p.set('categoryId', f.categoryId);
   if (f.entryStatus) p.set('entryStatus', f.entryStatus);
+  if (f.needsLicenseReview) p.set('needsLicenseReview', '1');
   if (f.missingWaiver) p.set('missingWaiver', '1');
   if (f.bundle) p.set('bundle', f.bundle);
   if (f.sort && f.sort !== 'newest') p.set('sort', f.sort);
@@ -100,13 +104,13 @@ export function filterToParams(f: RegistrationFilter): URLSearchParams {
 }
 
 export function isFilterActive(f: RegistrationFilter): boolean {
-  return Boolean(f.dayId || f.raceId || f.categoryId || f.entryStatus || f.missingWaiver || f.bundle);
+  return Boolean(f.dayId || f.raceId || f.categoryId || f.entryStatus || f.missingWaiver || f.needsLicenseReview || f.bundle);
 }
 
 /** The package condition belongs to the order, so it is checked once here and not on each entry. */
-export function matchesRegistrationFilter(order: { entries: readonly FilterableEntry[]; quote: { bundle: { id: string } | null } }, f: RegistrationFilter): boolean {
+export function matchesRegistrationFilter(order: { status: string; entries: readonly FilterableEntry[]; quote: { bundle: { id: string } | null } }, f: RegistrationFilter): boolean {
   if (!isFilterActive(f)) return true;
   const bought = order.quote.bundle?.id;
   if (f.bundle && (f.bundle === 'any' ? !bought : bought !== f.bundle)) return false;
-  return order.entries.some((e) => entryMatchesFilter(e, f));
+  return order.entries.some((e) => entryMatchesFilter(e, f, order.status));
 }
