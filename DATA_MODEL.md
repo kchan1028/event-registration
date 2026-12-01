@@ -83,6 +83,7 @@ This describes the database the local build uses today. It covers tables, relati
 | 68 | `rider_credits`: the issuing organization, recipient, source, issued amount, expiry and terms for local credits |
 | 69 | `direct_deferral_requests` stores pending requests and the accepted destination waiver |
 | 70 | `direct_deferral_requests` records the staff account, timestamp and reason for a decline |
+| 71 | `rider_credit_reservations`: allocated entry amounts on a held demo order |
 | 66 | `omnium_nomination_reviews`: an organizer's accept or decline, with a reason, of an order's omnium nomination; append-only |
 | 65 | `organization_templates`: an organization's saved event setups, frozen snapshots of a published version, versioned by name |
 
@@ -112,6 +113,8 @@ erDiagram
     organizations ||--o{ rider_credits : issues
     accounts ||--o{ rider_credits : "receives or issues"
     orders |o--o{ rider_credits : "source purchase"
+    rider_credits ||--o{ rider_credit_reservations : funds
+    order_entries ||--o{ rider_credit_reservations : reserves
     order_entries |o--o{ rider_credits : "source entry"
     orders ||--|{ order_entries : contains
     orders ||--o{ payment_attempts : "payment results"
@@ -434,6 +437,17 @@ Local credit issuance records (migration 68). Each row records an issued amount.
 | `issued_cents`, `currency` | Positive integer amount in USD |
 | `issued_at`, `expires_at` | The expiry must follow issuance. The expiry stays with the original record |
 | `reason`, `policy_version`, `restrictions_json` | Audit reason, accepted policy, and event/category restrictions for future redemption |
+
+### rider_credit_reservations
+
+A row records the portion of one credit reserved for one entry. A reservation expires at the earlier of the order hold deadline and the original credit expiry. An active reservation uses the credit balance. A released or expired unredeemed reservation frees it. A redeemed reservation consumes the value until a separate restoration is recorded. Redemption and restoration are still planned.
+
+| Column | Notes |
+| --- | --- |
+| `credit_id`, `entry_id` | Composite primary key. References the issued credit and the entry that uses it |
+| `reserved_cents` | Positive amount applied to that entry after discounts |
+| `reserved_at`, `expires_at` | Reservation time and deadline |
+| `redeemed_at`, `released_at` | Optional terminal states. A reservation cannot be both redeemed and released |
 
 ### orders
 
