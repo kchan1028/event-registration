@@ -278,9 +278,9 @@ Run `tests/email.test.ts` for a mocked Resend refusal, timeout, network failure,
 
 The Berkeley case in the same spec creates its own fictional organization and event and checks the $130 package and separate Saturday and Sunday purchases. With a two-place limit for the shared criterium start, a full field must reject the whole next package and leave no hold. Transfer the first package's road entry without changing its paid amount. After both days, compare confirmed entries by day and check the simulated payment, partial refund and weekend total against the finance export. Hand the same event to a successor in a separate session. Check that they can read the same finance results and publish a new edition without inheriting orders or changing the original venue.
 
-### Participant name search
+### Participant search
 
-Run `e2e/participant-search-api.spec.ts` for same-organization and cross-organization matching, confirmed orders, role restrictions, validation, and the 25-result limit. Run `e2e/participant-search-screen.spec.ts` for the organizer search, event links, result limits and retry after failure.
+Run `e2e/participant-search-api.spec.ts` for rider and team matching, organization isolation, confirmed orders, role restrictions, validation, and the 25-result limit. Run `e2e/participant-search-screen.spec.ts` for the organizer search, event links, result limits and retry after failure.
 
 ### Prior-year registration pace
 

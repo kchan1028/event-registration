@@ -55,13 +55,13 @@ async function place(request: APIRequestContext, eventId: string, config: EventC
   return order;
 }
 
-test('participant search matches every name word, ignores unpaid and non-name fields, and rejects a bad name', async ({ page }) => {
+test('participant search matches every rider or team word, ignores unpaid and non-name fields, and rejects a bad query', async ({ page }) => {
   const { eventId, eventUrl, config } = await publishedDemo(page.request);
   const rider = { firstName: 'Nia', lastName: 'Searchbound', email: 'nia.searchbound@example.test', team: 'Veloteamunique' };
   const paid = await place(page.request, eventId, config, 'api-paid', rider, true);
   const held = await place(page.request, eventId, config, 'api-held', { ...rider, email: 'held.searchbound@example.test' }, false);
   const other = await place(page.request, eventId, config, 'api-other', {
-    firstName: 'Nia', lastName: 'Othername', email: 'nia.othername@example.test',
+    firstName: 'Nia', lastName: 'Othername', email: 'nia.othername@example.test', team: 'Unique Others',
   }, true);
   const searchUrl = `${eventUrl}/participant-search`;
 
@@ -86,6 +86,47 @@ test('participant search matches every name word, ignores unpaid and non-name fi
     headers: { Authorization: 'Bearer test:participant-outsider@example.test' }, data: { name: 'Nia' },
   });
   expect(outsider.status()).toBe(404);
+  expect((await page.request.post(searchUrl, {
+    headers: { Authorization: 'Bearer test:participant-outsider@example.test' }, data: { team: 'Veloteamunique' },
+  })).status()).toBe(404);
+
+  const teamOrder = {
+    orderId: paid.id,
+    eventId,
+    eventName: config.event.name,
+    riderName: 'Nia Searchbound',
+    team: 'Veloteamunique',
+    eventDemo: true,
+    orderNumber: paid.orderNumber,
+  };
+  const byTeam = await page.request.post(searchUrl, { data: { team: 'veloteam' } });
+  expect(byTeam.status(), await byTeam.text()).toBe(200);
+  expect(byTeam.headers()['cache-control']).toBe('no-store');
+  expect(await byTeam.json()).toMatchObject({ more: false, orders: [{ orderId: paid.id, team: 'Veloteamunique' }] });
+  expect(await byTeam.json()).toEqual({ more: false, orders: [teamOrder] });
+  expect(await (await page.request.post(searchUrl, { data: { team: '  UNIQUE   velo  ' } })).json()).toEqual({ more: false, orders: [teamOrder] });
+  expect((await (await page.request.post(searchUrl, { data: { team: 'unique' } })).json() as { orders: { orderId: string; team?: string }[] }).orders).toEqual([
+    expect.objectContaining({ orderId: other.id, team: 'Unique Others', riderName: 'Nia Othername' }),
+    expect.objectContaining({ orderId: paid.id, team: 'Veloteamunique' }),
+  ]);
+  for (const team of ['Searchbound', 'Contactonly', 'nia.searchbound@example.test', 'veloteam nomatch', 'Nia Veloteam', 'others velo']) {
+    const empty = await page.request.post(searchUrl, { data: { team } });
+    expect(await empty.json(), team).toEqual({ more: false, orders: [] });
+  }
+  expect(JSON.stringify(await (await page.request.post(searchUrl, { data: { team: 'Veloteamunique' } })).json())).not.toContain(held.id);
+  expect((await page.request.post(searchUrl, { data: { name: 'Nia', team: 'veloteam' } })).status()).toBe(400);
+  const both = await page.request.post(searchUrl, { data: { name: 'Nia', team: 'veloteam' } });
+  expect(both.status()).toBe(400);
+  expect(await both.json()).toEqual({
+    error: 'Some fields are not valid.',
+    details: [{ path: '', message: 'Enter a rider name or a team name.' }],
+  });
+  const neither = await page.request.post(searchUrl, { data: {} });
+  expect(neither.status()).toBe(400);
+  expect(await neither.json()).toEqual({
+    error: 'Some fields are not valid.',
+    details: [{ path: '', message: 'Enter a rider name or a team name.' }],
+  });
 
   const byFirstName = await page.request.post(searchUrl, { data: { name: 'Nia' } });
   expect((await byFirstName.json() as { orders: { orderId: string }[] }).orders.map((order) => order.orderId)).toEqual([other.id, paid.id]);
@@ -106,12 +147,20 @@ test('participant search matches every name word, ignores unpaid and non-name fi
       details: [expect.objectContaining({ path: 'name' })],
     });
   }
+  for (const team of ['ab', '   ', 'a'.repeat(101), 'Velo\u0000team']) {
+    const rejected = await page.request.post(searchUrl, { data: { team } });
+    expect(rejected.status(), team).toBe(400);
+    expect(await rejected.json(), team).toMatchObject({
+      error: 'Some fields are not valid.',
+      details: expect.arrayContaining([expect.objectContaining({ path: 'team' })]),
+    });
+  }
 });
 
 test('registration managers can search, and finance and check-in cannot', async ({ page, browser, baseURL }) => {
   const { eventId, organizationId, eventUrl, config } = await publishedDemo(page.request);
   const paid = await place(page.request, eventId, config, 'role-paid', {
-    firstName: 'Nia', lastName: 'Searchbound', email: 'nia.searchbound@example.test',
+    firstName: 'Nia', lastName: 'Searchbound', email: 'nia.searchbound@example.test', team: 'Roleclubunique',
   }, true);
   const searchUrl = `${eventUrl}/participant-search`;
   const openAs = async (email: string, role: string) => {
@@ -130,13 +179,31 @@ test('registration managers can search, and finance and check-in cannot', async 
     const allowed = await managerContext.request.post(searchUrl, { data: { name: 'Searchbound' } });
     expect(allowed.status(), await allowed.text()).toBe(200);
     expect(await allowed.json()).toMatchObject({ orders: [{ orderId: paid.id, orderNumber: paid.orderNumber }] });
+    const allowedTeam = await managerContext.request.post(searchUrl, { data: { team: '  roleclub  ' } });
+    expect(allowedTeam.status(), await allowedTeam.text()).toBe(200);
+    expect(await allowedTeam.json()).toEqual({
+      more: false,
+      orders: [{
+        orderId: paid.id,
+        eventId,
+        eventName: config.event.name,
+        riderName: 'Nia Searchbound',
+        team: 'Roleclubunique',
+        eventDemo: true,
+        orderNumber: paid.orderNumber,
+      }],
+    });
     const financeDenied = await financeContext.request.post(searchUrl, { data: { name: 'Searchbound' } });
     expect(financeDenied.status()).toBe(403);
+    expect((await financeContext.request.post(searchUrl, { data: { team: 'Veloteamunique' } })).status()).toBe(403);
     expect(await financeDenied.json()).toEqual({ error: 'Your role in this organization does not allow this.' });
 
     const volunteerDenied = await volunteerContext.request.post(searchUrl, { data: { name: 'Searchbound' } });
     expect(volunteerDenied.status()).toBe(403);
     expect(await volunteerDenied.json()).toEqual({ error: 'Your role in this organization does not allow this.' });
+    const volunteerTeam = await volunteerContext.request.post(searchUrl, { data: { team: 'Roleclubunique' } });
+    expect(volunteerTeam.status()).toBe(403);
+    expect(await volunteerTeam.json()).toEqual({ error: 'Your role in this organization does not allow this.' });
   } finally {
     await managerContext.close();
     await financeContext.close();
@@ -151,7 +218,7 @@ test('participant search shows the newest 25 confirmed orders', async ({ page })
   for (let i = 0; i < 26; i += 1) {
     const firstName = `Quota${String(i).padStart(2, '0')}`;
     orders.push(await place(page.request, eventId, config, `quota-${i}`, {
-      firstName, lastName: 'Quotafound', email: `${firstName.toLowerCase()}@example.test`, licenseCategory: '4',
+      firstName, lastName: 'Quotafound', email: `${firstName.toLowerCase()}@example.test`, licenseCategory: '4', team: 'Quotasquadunique',
     }, true, 'RR-45'));
   }
   const oldest = orders[0];
@@ -164,6 +231,16 @@ test('participant search shows the newest 25 confirmed orders', async ({ page })
   expect(body.orders).toHaveLength(25);
   expect(body.orders[0].orderId).toBe(newest.id);
   expect(body.orders.map((order) => order.orderId)).not.toContain(oldest.id);
+  expect(JSON.stringify(body)).not.toContain('Quotasquadunique');
+
+  const cappedTeam = await page.request.post(searchUrl, { data: { team: 'Quotasquad' } });
+  expect(cappedTeam.status(), await cappedTeam.text()).toBe(200);
+  const teamBody = await cappedTeam.json() as { more: boolean; orders: { orderId: string; team?: string }[] };
+  expect(teamBody.more).toBe(true);
+  expect(teamBody.orders).toHaveLength(25);
+  expect(teamBody.orders[0]).toMatchObject({ orderId: newest.id, team: 'Quotasquadunique' });
+  expect(teamBody.orders.map((order) => order.orderId)).not.toContain(oldest.id);
+  expect(teamBody.orders.every((order) => order.team === 'Quotasquadunique')).toBe(true);
 
   const narrowed = await page.request.post(searchUrl, { data: { name: 'Quota00' } });
   expect(await narrowed.json()).toEqual({
@@ -197,7 +274,7 @@ test('participant search includes a confirmed order from another event in the or
   expect((await publishReviewed(page.request, `/api/events/${same.id}`, { acknowledgeWarnings: true })).status()).toBe(200);
   const secondConfig = (await (await page.request.get(`/api/events/${same.id}`)).json() as { config: EventConfig }).config;
 
-  const rider = { firstName: 'Ada', lastName: 'Crossorg', email: 'ada.crossorg@example.test' };
+  const rider = { firstName: 'Ada', lastName: 'Crossorg', email: 'ada.crossorg@example.test', team: 'Crossclubunique' };
   const here = await place(page.request, eventId, config, 'cross-here', rider, true);
   const there = await place(page.request, same.id, secondConfig, 'cross-there', { ...rider, email: 'ada.crossorg.there@example.test' }, true);
   const outside = await publishedDemo(page.request);
@@ -221,6 +298,32 @@ test('participant search includes a confirmed order from another event in the or
         eventId,
         eventName: config.event.name,
         riderName: 'Ada Crossorg',
+        eventDemo: true,
+        orderNumber: here.orderNumber,
+      },
+    ],
+  });
+
+  const byTeam = await page.request.post(`${eventUrl}/participant-search`, { data: { team: 'crossclub' } });
+  expect(byTeam.status(), await byTeam.text()).toBe(200);
+  expect(await byTeam.json()).toEqual({
+    more: false,
+    orders: [
+      {
+        orderId: there.id,
+        eventId: same.id,
+        eventName: 'Second fictional event',
+        riderName: 'Ada Crossorg',
+        team: 'Crossclubunique',
+        eventDemo: false,
+        orderNumber: there.orderNumber,
+      },
+      {
+        orderId: here.id,
+        eventId,
+        eventName: config.event.name,
+        riderName: 'Ada Crossorg',
+        team: 'Crossclubunique',
         eventDemo: true,
         orderNumber: here.orderNumber,
       },

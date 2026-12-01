@@ -62,7 +62,7 @@ function searchSection(page: Page) {
   return page.locator('details').filter({ has: page.getByText('Search participants across events', { exact: true }) });
 }
 
-test('an organizer finds a confirmed rider by name and skips an unpaid order', { tag: '@smoke' }, async ({ page }) => {
+test('an organizer finds a confirmed rider by name or team and skips an unpaid order', { tag: '@smoke' }, async ({ page }) => {
   const { eventId, organizationId, config } = await publishedDemo(page.request);
   const rider = { firstName: 'Nia', lastName: 'Searchbound', email: 'nia.searchbound@example.test', team: 'Veloteamunique' };
   const paid = await place(page.request, eventId, config, 'smoke-paid', rider, true);
@@ -115,6 +115,38 @@ test('an organizer finds a confirmed rider by name and skips an unpaid order', {
   await expect(search.getByRole('alert')).toHaveCount(0);
   await expect(search.getByRole('status')).toHaveText('Found 1 confirmed order.');
   await expect(search.getByRole('list', { name: 'Matching orders' })).toContainText(paid.orderNumber);
+  await expect(matches).toContainText('Nia Searchbound');
+  await expect(matches).not.toContainText('Veloteamunique');
+  await search.getByLabel('Search by').selectOption('team');
+  await expect(matches).toHaveCount(0);
+  const teamBox = search.getByRole('searchbox', { name: 'Team name' });
+  await expect(teamBox).toHaveValue('');
+  await expect(teamBox).toHaveAttribute('maxLength', '100');
+  await expect(teamBox).toHaveAccessibleDescription('Enter at least three characters. Searches confirmed orders in this organization.');
+  await expect(submit).toBeDisabled();
+  await teamBox.fill('Ve');
+  await expect(submit).toBeDisabled();
+  await search.getByRole('searchbox', { name: 'Team name' }).fill('Veloteam');
+  await submit.click();
+  await expect(matches.getByRole('listitem')).toHaveCount(1);
+  await expect(matches).toContainText('Veloteamunique');
+  await expect(search.getByRole('status')).toHaveText('Found 1 confirmed order.');
+  await expect(matches.getByRole('listitem')).toContainText(`Nia Searchbound · Veloteamunique · ${paid.orderNumber}`);
+  await expect(matches).not.toContainText(held.orderNumber);
+  await expect(matches).not.toContainText(rider.email);
+  await expect(matches.getByText('Demo', { exact: true })).toBeVisible();
+
+  await page.route('**/participant-search', async (route) => {
+    await route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: 'Enter a rider name or a team name.' }) });
+  });
+  await submit.click();
+  await expect(search.getByRole('alert')).toHaveText('Enter a rider name or a team name.');
+  await search.getByLabel('Search by').selectOption('name');
+  await expect(search.getByRole('alert')).toHaveCount(0);
+  await expect(search.getByRole('searchbox', { name: 'Rider name' })).toHaveValue('');
+  await expect(matches).toHaveCount(0);
+  await page.unroute('**/participant-search');
+
   const created = await page.request.post(`/api/organizations/${organizationId}/events`, {
     data: { name: 'Unpublished search event', template: 'road_race', startDate: '2027-04-04', timeZone: 'America/Los_Angeles' },
   });
@@ -132,7 +164,7 @@ test('participant search shows the newest 25 confirmed orders', async ({ page })
   for (let i = 0; i < 26; i += 1) {
     const firstName = `Quota${String(i).padStart(2, '0')}`;
     orders.push(await place(page.request, eventId, config, `quota-${i}`, {
-      firstName, lastName: 'Quotafound', email: `${firstName.toLowerCase()}@example.test`, licenseCategory: '4',
+      firstName, lastName: 'Quotafound', email: `${firstName.toLowerCase()}@example.test`, licenseCategory: '4', team: 'Quotasquadunique',
     }, true, 'RR-45'));
   }
   const oldest = orders[0];
@@ -162,6 +194,16 @@ test('participant search shows the newest 25 confirmed orders', async ({ page })
   await expect(matches.getByRole('listitem')).toHaveCount(25);
   await expect(matches.getByRole('listitem').first()).toContainText(newest.orderNumber);
   await expect(matches).not.toContainText(oldest.orderNumber);
+  await expect(matches).not.toContainText('Quotasquadunique');
+  await search.getByLabel('Search by').selectOption('team');
+  await expect(matches).toHaveCount(0);
+  await search.getByRole('searchbox', { name: 'Team name' }).fill('Quotasquad');
+  await search.getByRole('button', { name: 'Search participants' }).click();
+  await expect(search.getByRole('status')).toHaveText('Showing the newest 25 orders. Use more of the team name to narrow your search.');
+  await expect(matches.getByRole('listitem')).toHaveCount(25);
+  await expect(matches.getByRole('listitem').first()).toContainText(newest.orderNumber);
+  await expect(matches.getByRole('listitem').first()).toContainText('Quotasquadunique');
+  await expect(matches).not.toContainText(oldest.orderNumber);
 });
 
 test('participant search includes a confirmed order from another event in the organization', { tag: '@smoke' }, async ({ page }) => {
@@ -189,7 +231,7 @@ test('participant search includes a confirmed order from another event in the or
   expect((await publishReviewed(page.request, `/api/events/${same.id}`, { acknowledgeWarnings: true })).status()).toBe(200);
   const secondConfig = (await (await page.request.get(`/api/events/${same.id}`)).json() as { config: EventConfig }).config;
 
-  const rider = { firstName: 'Ada', lastName: 'Crossorg', email: 'ada.crossorg@example.test' };
+  const rider = { firstName: 'Ada', lastName: 'Crossorg', email: 'ada.crossorg@example.test', team: 'Crossclubunique' };
   const here = await place(page.request, eventId, config, 'cross-here', rider, true);
   const there = await place(page.request, same.id, secondConfig, 'cross-there', { ...rider, email: 'ada.crossorg.there@example.test' }, true);
   const outside = await publishedDemo(page.request);
@@ -233,6 +275,23 @@ test('participant search includes a confirmed order from another event in the or
   await expect(items.nth(1)).toContainText(here.orderNumber);
   await expect(items.nth(1).getByRole('link', { name: config.event.name })).toHaveAttribute('href', `#/events/${eventId}/registrations`);
   await expect(items.nth(1).getByText('Demo', { exact: true })).toBeVisible();
+  await expect(search.getByRole('list', { name: 'Matching orders' })).not.toContainText(elsewhere.orderNumber);
+  await expect(search.getByRole('list', { name: 'Matching orders' })).not.toContainText(rider.email);
+  await expect(search.getByRole('list', { name: 'Matching orders' })).not.toContainText('Crossclubunique');
+
+  await search.getByLabel('Search by').selectOption('team');
+  await expect(search.getByRole('list', { name: 'Matching orders' })).toHaveCount(0);
+  await search.getByRole('searchbox', { name: 'Team name' }).fill('crossclub');
+  await search.getByRole('button', { name: 'Search participants' }).click();
+  await expect(search.getByRole('status')).toHaveText('Found 2 confirmed orders.');
+  const teamItems = search.getByRole('list', { name: 'Matching orders' }).getByRole('listitem');
+  await expect(teamItems).toHaveCount(2);
+  await expect(teamItems.nth(0)).toContainText(`Ada Crossorg · Crossclubunique · ${there.orderNumber}`);
+  await expect(teamItems.nth(0).getByRole('link', { name: 'Second fictional event' })).toHaveAttribute('href', `#/events/${same.id}/registrations`);
+  await expect(teamItems.nth(0).getByText('Demo', { exact: true })).toHaveCount(0);
+  await expect(teamItems.nth(1)).toContainText(`Ada Crossorg · Crossclubunique · ${here.orderNumber}`);
+  await expect(teamItems.nth(1).getByRole('link', { name: config.event.name })).toHaveAttribute('href', `#/events/${eventId}/registrations`);
+  await expect(teamItems.nth(1).getByText('Demo', { exact: true })).toBeVisible();
   await expect(search.getByRole('list', { name: 'Matching orders' })).not.toContainText(elsewhere.orderNumber);
   await expect(search.getByRole('list', { name: 'Matching orders' })).not.toContainText(rider.email);
 });

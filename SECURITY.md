@@ -66,9 +66,9 @@ Financial-preflight reads require current event finance authority and an event-s
 
 `GET /api/events/:id/omnium-nominations` and `POST /api/events/:id/omnium-nominations/:orderId/review` need `entries.manage` (owners and registration managers; non-members get 404); the review rechecks the role under the event lock. The list shows the order number, rider name, nomination and reviews with the reviewer's email; it carries no contact, emergency or payment details. A review never changes payment, readiness or entries. Checkout records a new nomination only when the rider explicitly chooses a package that offers overall participation.
 
-## Participant name search
+## Participant search
 
-Searching across events requires `entries.manage` and stays within the selected event’s organization. Results contain the rider name, event name and order reference for confirmed orders. Search terms are sent in the request body. Responses disable HTTP caching.
+Searching across events requires `entries.manage` and stays within the selected event’s organization. Results contain the rider name, event name and order reference for confirmed orders. Team searches also return the matching team name. Search terms are sent in the request body. Responses disable HTTP caching.
 
 ## Registration pace
 
