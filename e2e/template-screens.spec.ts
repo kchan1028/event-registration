@@ -5,6 +5,7 @@
 // @covers src/web/Publish.tsx
 // @covers src/web/api.ts
 // @covers src/server/app.ts
+// @covers src/shared/schema.ts
 import AxeBuilder from '@axe-core/playwright';
 import type { EventConfig } from '../src/shared/schema';
 import { expect, test } from './fixtures';
@@ -147,7 +148,7 @@ test('a copied edition can publish different junior fees and schedules while the
   expect(await juniorProgram(eventId)).toEqual(original);
 });
 
-test('an organizer can save a ten-day program with distinct race schedules', async ({ page }) => {
+test('an organizer can save a ten-day program with distinct race schedules', { tag: '@smoke' }, async ({ page }) => {
   const organization = await page.request.post('/api/organizations', { data: { name: 'Fictional Ten Days Club' } });
   expect(organization.status()).toBe(201);
   const { id: organizationId } = await organization.json() as { id: string };
