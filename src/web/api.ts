@@ -163,6 +163,7 @@ export interface OrderView {
     categoryName: string;
     code: string;
     raceName: string;
+    raceId: string;
     dayId: string;
     startTime: string | null;
     /** An individual time trial: `startTime` is the rider's own, set only once the organizer locks the start list. */

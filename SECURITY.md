@@ -52,7 +52,7 @@ Financial-preflight reads require current event finance authority and an event-s
 
 ## Saved Registrations views (Implemented locally)
 
-`/api/events/:id/saved-views` (list, save, delete) needs `orders.view` on the event and returns or changes only the caller's own views; another account's view cannot be read or deleted (404). A view stores entry filters, a row order and chosen download columns only (a subset of the entries export's columns, never more), never search text, and loading one grants no access.
+`/api/events/:id/saved-views` (list, save, delete) needs `orders.view` on the event and returns or changes only the caller's own views; another account's view cannot be read or deleted (404). A view stores entry filters (including event-local day and race IDs), a row order and chosen download columns only (a subset of the entries export's columns, never more), never search text, and loading one grants no access.
 
 ## Copying an event as its next edition (Implemented locally)
 

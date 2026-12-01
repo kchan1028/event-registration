@@ -13,7 +13,7 @@ import { sortRegistrations } from '../src/shared/registrationFilters';
 import { expect, test } from './fixtures';
 import { publishReviewed } from './support/publish';
 
-type Entry = { id: string; dayId: string; categoryId: string; status: string; raceName: string };
+type Entry = { id: string; dayId: string; raceId: string; categoryId: string; status: string; raceName: string };
 type Order = { id: string; orderNumber: string; createdAt: string; rider: { firstName: string; lastName: string }; entries: Entry[]; quote: { bundle: { id: string } | null } };
 
 const byText = (a: string, b: string) => a.localeCompare(b, 'en', { sensitivity: 'base' });
@@ -78,6 +78,35 @@ function csvEntryRows(file: { header: string[]; rows: string[][] }): string[][] 
   const race = file.header.indexOf('race');
   return file.rows.map((row) => [row[number], row[last], row[first], row[race]]);
 }
+
+test('a race filter can be saved and exported without including entries in other races', async ({ page }) => {
+  const { eventId } = await (await page.request.post('/api/demo')).json();
+  const eventUrl = `/api/events/${eventId}`;
+  expect((await publishReviewed(page.request, eventUrl, { acknowledgeWarnings: true })).status()).toBe(200);
+  expect((await page.request.post(`${eventUrl}/check-in-demo-riders`)).ok()).toBe(true);
+  const orders = await (await page.request.get(`${eventUrl}/orders`)).json() as Order[];
+  const weekend = orders.find((order) => new Set(order.entries.map((entry) => entry.raceId)).size > 1)!;
+  expect(weekend).toBeTruthy();
+  const selectedRace = weekend.entries[0].raceId;
+  const expected = orders
+    .map((order) => ({ ...order, entries: order.entries.filter((entry) => entry.raceId === selectedRace) }))
+    .filter((order) => order.entries.length > 0);
+  await page.goto(`/#/events/${eventId}/registrations`);
+  const filters = page.getByRole('group', { name: 'Narrow by entry' });
+  const race = filters.getByRole('combobox', { name: 'Race', exact: true });
+  await race.selectOption(selectedRace);
+  await filters.getByLabel('View name').fill('One race');
+  await filters.getByRole('button', { name: 'Save view' }).click();
+  const view = filters.getByLabel('Saved view');
+  await expect(view.locator('option:checked')).toHaveText('One race');
+  await race.selectOption('');
+  await expect(view).toHaveValue('');
+  await page.reload();
+  await view.selectOption({ label: 'One race' });
+  await expect(race).toHaveValue(selectedRace);
+  const file = await downloadView(page, filters.getByRole('link', { name: 'Download this view (CSV)' }));
+  expect(csvEntryRows(file)).toEqual(viewEntryRows(expected, 'newest'));
+});
 
 test('organizers narrow registrations by race day, category, entry status and missing waiver', { tag: '@smoke' }, async ({ page }) => {
   const { eventId } = await (await page.request.post('/api/demo')).json();
