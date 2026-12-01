@@ -6,6 +6,7 @@
 // @covers src/web/api.ts
 // @covers src/server/app.ts
 import AxeBuilder from '@axe-core/playwright';
+import type { EventConfig } from '../src/shared/schema';
 import { expect, test } from './fixtures';
 import { publishReviewed } from './support/publish';
 
@@ -100,4 +101,48 @@ test('a draft started from a saved template needs the checklist confirmation bef
   await publish.click();
   await expect(page.locator('.publish-box').getByRole('status')).toContainText('Published as version 1');
   await expect(reviewed).toHaveCount(0);
+});
+
+test('a copied edition can publish different junior fees and schedules while the source keeps its program', async ({ page }) => {
+  const demo = await page.request.post('/api/demo');
+  expect(demo.ok()).toBe(true);
+  const { eventId } = await demo.json() as { eventId: string };
+  const sourceUrl = `/api/events/${eventId}`;
+  expect((await publishReviewed(page.request, sourceUrl, { acknowledgeWarnings: true })).status()).toBe(200);
+  const copy = await page.request.post(`${sourceUrl}/copy`, { data: { name: 'Fictional Series Junior Program' } });
+  expect(copy.status()).toBe(201);
+  const { id, config, revision } = await copy.json() as { id: string; config: EventConfig; revision: number };
+  const junior = config.categories.find((category) => category.timingCode === 'CR-J1014')!;
+  const juniorStart = config.startGroups.find((group) => group.id === junior.startGroupId)!;
+  const original = {
+    name: junior.name,
+    fee: junior.pricing.baseCents,
+    length: junior.length,
+    startTime: juniorStart.startTime,
+  };
+  junior.name = 'Junior 10–14 Series Field';
+  junior.pricing.baseCents = 1500;
+  junior.length = { kind: 'duration', minutes: 25, plusLaps: null };
+  juniorStart.startTime = '11:50';
+  const copyUrl = `/api/events/${id}`;
+  const saved = await page.request.put(`${copyUrl}/config`, { data: { config, revision } });
+  expect(saved.status(), await saved.text()).toBe(200);
+  const published = await publishReviewed(page.request, copyUrl, { acknowledgeWarnings: true, acknowledgeCopiedReview: true });
+  expect(published.status(), await published.text()).toBe(200);
+
+  const juniorProgram = async (event: string) => {
+    const response = await page.request.get(`/api/public/events/${event}`);
+    expect(response.ok()).toBe(true);
+    const { config: publishedConfig } = await response.json() as { config: EventConfig };
+    const field = publishedConfig.categories.find((category) => category.timingCode === 'CR-J1014')!;
+    const start = publishedConfig.startGroups.find((group) => group.id === field.startGroupId)!;
+    return { name: field.name, fee: field.pricing.baseCents, length: field.length, startTime: start.startTime };
+  };
+  expect(await juniorProgram(id)).toEqual({
+    name: 'Junior 10–14 Series Field',
+    fee: 1500,
+    length: { kind: 'duration', minutes: 25, plusLaps: null },
+    startTime: '11:50',
+  });
+  expect(await juniorProgram(eventId)).toEqual(original);
 });
