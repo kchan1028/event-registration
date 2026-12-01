@@ -3,7 +3,7 @@ import { filterToParams, isFilterActive, matchesRegistrationFilter, sortRegistra
 
 type Entry = Parameters<typeof matchesRegistrationFilter>[0]['entries'][number];
 const done = [{ key: 'waiver', state: 'done' }, { key: 'license', state: 'needs_review' }] as Entry['readiness'];
-const entry = (over: Partial<Entry> = {}): Entry => ({ dayId: 'sat', categoryId: 'rr-m35', status: 'confirmed', readiness: done, ...over });
+const entry = (over: Partial<Entry> = {}): Entry => ({ dayId: 'sat', raceId: 'road', categoryId: 'rr-m35', status: 'confirmed', readiness: done, ...over });
 
 const noBundle = { bundle: null };
 
@@ -14,9 +14,11 @@ describe('registration filters', () => {
   });
 
   it('matches an order when one entry meets every chosen condition', () => {
-    const weekend = { quote: noBundle, entries: [entry(), entry({ dayId: 'sun', categoryId: 'cr-m35' })] };
+    const weekend = { quote: noBundle, entries: [entry(), entry({ dayId: 'sun', raceId: 'crit', categoryId: 'cr-m35' })] };
     expect(matchesRegistrationFilter(weekend, { dayId: 'sun' })).toBe(true);
     expect(matchesRegistrationFilter(weekend, { dayId: 'sun', categoryId: 'cr-m35' })).toBe(true);
+    expect(matchesRegistrationFilter(weekend, { dayId: 'sun', raceId: 'crit' })).toBe(true);
+    expect(matchesRegistrationFilter(weekend, { dayId: 'sun', raceId: 'road' })).toBe(false);
     // Conditions apply to the same entry, not across entries.
     expect(matchesRegistrationFilter(weekend, { dayId: 'sun', categoryId: 'rr-m35' })).toBe(false);
   });

@@ -13,6 +13,7 @@ import { HttpError } from './repo';
 
 export const savedViewFilterSchema = z.object({
   dayId: z.string().min(1).max(64).optional(),
+  raceId: z.string().min(1).max(64).optional(),
   categoryId: z.string().min(1).max(64).optional(),
   entryStatus: z.enum(['active', 'withdrawn', 'cancelled']).optional(),
   missingWaiver: z.literal(true).optional(),

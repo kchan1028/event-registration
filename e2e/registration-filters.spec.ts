@@ -1,4 +1,5 @@
 // @covers src/web/Registrations.tsx
+// @covers src/web/api.ts
 // @covers src/shared/registrationFilters.ts
 // @covers src/web/styles.css
 // @covers src/server/app.ts
@@ -13,7 +14,7 @@ import { sortRegistrations } from '../src/shared/registrationFilters';
 import { expect, test } from './fixtures';
 import { publishReviewed } from './support/publish';
 
-type Entry = { id: string; dayId: string; categoryId: string; status: string; raceName: string };
+type Entry = { id: string; dayId: string; raceId: string; categoryId: string; status: string; raceName: string };
 type Order = { id: string; orderNumber: string; createdAt: string; rider: { firstName: string; lastName: string }; entries: Entry[]; quote: { bundle: { id: string } | null } };
 
 const byText = (a: string, b: string) => a.localeCompare(b, 'en', { sensitivity: 'base' });
@@ -78,6 +79,88 @@ function csvEntryRows(file: { header: string[]; rows: string[][] }): string[][] 
   const race = file.header.indexOf('race');
   return file.rows.map((row) => [row[number], row[last], row[first], row[race]]);
 }
+
+test('a race filter can be saved and exported without including entries in other races', { tag: '@smoke' }, async ({ page }) => {
+  const { eventId } = await (await page.request.post('/api/demo')).json();
+  const eventUrl = `/api/events/${eventId}`;
+  expect((await publishReviewed(page.request, eventUrl, { acknowledgeWarnings: true })).status()).toBe(200);
+  expect((await page.request.post(`${eventUrl}/check-in-demo-riders`)).ok()).toBe(true);
+  const { config } = await (await page.request.get(eventUrl)).json();
+  const seeded = await (await page.request.get(`${eventUrl}/orders`)).json() as Order[];
+  const weekend = seeded.find((order) => new Set(order.entries.map((entry) => entry.raceId)).size > 1)!;
+  expect(weekend).toBeTruthy();
+  const selectedEntry = weekend.entries[0];
+  const selectedRace = selectedEntry.raceId;
+  const otherEntry = weekend.entries.find((entry) => entry.dayId !== selectedEntry.dayId)!;
+  expect(otherEntry.raceId).not.toBe(selectedRace);
+  // One rider enters only the other race, so the selected race has an order to leave out.
+  const singleCategory = config.categories.find((item: { raceId: string; timingCode: string }) => item.raceId === otherEntry.raceId && (item.timingCode === 'RR-M35-34' || item.timingCode === 'CR-M35-34'));
+  expect(singleCategory).toBeTruthy();
+  const created = await page.request.post(`/api/rider/events/${eventId}/orders`, { data: {
+    clientRequestId: `race-filter-${eventId}`,
+    categoryIds: [singleCategory.id],
+    rider: { firstName: 'Riley', lastName: 'Single', email: 'riley.single@example.test', team: '', racingAge: 40, licenseCategory: '3', licenseType: 'annual', competitionClass: 'men', collegiateDivision: null, guardian: null, emergencyContact: { name: 'Fictional Contact', phone: '555-555-0199' } },
+    waiver: { version: config.registration.waiverVersion, read: true, agreed: true, signatureName: 'Riley Single', signerRole: 'rider' },
+  } });
+  expect(created.status(), created.status() === 201 ? '' : await created.text()).toBe(201);
+  const rileyId = (await created.json()).id as string;
+  expect((await page.request.post(`/api/orders/${rileyId}/payment`, { data: { attemptId: `race-filter-pay-${eventId}`, outcome: 'success' } })).ok()).toBe(true);
+  const orders = await (await page.request.get(`${eventUrl}/orders`)).json() as Order[];
+  const riley = orders.find((order) => order.id === rileyId)!;
+  expect(riley.entries.every((entry) => entry.raceId === otherEntry.raceId)).toBe(true);
+  const expected = orders
+    .map((order) => ({ ...order, entries: order.entries.filter((entry) => entry.raceId === selectedRace) }))
+    .filter((order) => order.entries.length > 0);
+  expect(expected.length).toBeGreaterThan(0);
+  expect(expected.length).toBeLessThan(orders.length);
+  expect(expected.some((order) => order.id === rileyId)).toBe(false);
+  await page.goto(`/#/events/${eventId}/registrations`);
+  const filters = page.getByRole('group', { name: 'Narrow by entry' });
+  const rows = page.getByRole('list', { name: 'Registrations', exact: true }).locator('> li');
+  const allCount = page.getByRole('group', { name: 'Show registrations' }).getByRole('button', { name: /^All/ }).locator('.num');
+  const race = filters.getByRole('combobox', { name: 'Race', exact: true });
+  const dayLabel = (dayId: string) => config.days.find((day: { id: string }) => day.id === dayId).label as string;
+  await expect(race.locator('option')).toHaveText(['All races', ...config.races.map((item: { name: string; dayId: string }) => `${item.name} (${dayLabel(item.dayId)})`)]);
+  await expect(allCount).toHaveText(String(orders.length));
+  await race.selectOption(selectedRace);
+  await expect(allCount).toHaveText(String(expected.length));
+  await expect(rows.filter({ hasText: `order ${weekend.orderNumber}` })).toHaveCount(1);
+  await expect(rows.filter({ hasText: `order ${riley.orderNumber}` })).toHaveCount(0);
+  await expect(filters.getByRole('link', { name: 'Download this view (CSV)' })).toHaveAttribute('href', new RegExp(`[?&]raceId=${selectedRace}$`));
+  // Race and day apply to the same entry. The weekend order's other day is a different race.
+  await filters.getByLabel('Race day').selectOption(otherEntry.dayId);
+  await expect(allCount).toHaveText('0');
+  await expect(rows).toHaveCount(0);
+  await filters.getByLabel('Race day').selectOption(selectedEntry.dayId);
+  const sameEntry = orders.filter((order) => order.entries.some((entry) => entry.raceId === selectedRace && entry.dayId === selectedEntry.dayId));
+  await expect(allCount).toHaveText(String(sameEntry.length));
+  await expect(rows.filter({ hasText: `order ${weekend.orderNumber}` })).toHaveCount(1);
+  await filters.getByLabel('Race day').selectOption('');
+  await expect(race).toHaveValue(selectedRace);
+  await expect(allCount).toHaveText(String(expected.length));
+  await filters.getByLabel('View name').fill('One race');
+  await filters.getByRole('button', { name: 'Save view' }).click();
+  const view = filters.getByLabel('Saved view');
+  await expect(view.locator('option:checked')).toHaveText('One race');
+  await race.selectOption('');
+  await expect(view).toHaveValue('');
+  await page.reload();
+  await view.selectOption({ label: 'One race' });
+  await expect(race).toHaveValue(selectedRace);
+  await expect(allCount).toHaveText(String(expected.length));
+  await expect(rows.filter({ hasText: `order ${riley.orderNumber}` })).toHaveCount(0);
+  const file = await downloadView(page, filters.getByRole('link', { name: 'Download this view (CSV)' }));
+  expect(csvEntryRows(file)).toEqual(viewEntryRows(expected, 'newest'));
+  await filters.getByLabel('Race day').selectOption(otherEntry.dayId);
+  await expect(view).toHaveValue('');
+  await expect(allCount).toHaveText('0');
+  await filters.getByRole('button', { name: 'Clear entry filters' }).click();
+  await expect(race).toHaveValue('');
+  await expect(filters.getByLabel('Race day')).toHaveValue('');
+  await expect(allCount).toHaveText(String(orders.length));
+  await expect(filters.getByRole('link', { name: 'Download this view (CSV)' })).toHaveCount(0);
+  await expect(filters.getByRole('button', { name: 'Clear entry filters' })).toHaveCount(0);
+});
 
 test('organizers narrow registrations by race day, category, entry status and missing waiver', { tag: '@smoke' }, async ({ page }) => {
   const { eventId } = await (await page.request.post('/api/demo')).json();

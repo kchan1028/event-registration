@@ -139,6 +139,13 @@ export function Registrations({ draft }: { draft: Draft }) {
           </select>
         </label>
         <label className="small">
+          Race{' '}
+          <select className="input" value={entryFilter.raceId ?? ''} onChange={(e) => setEntry({ raceId: e.target.value || undefined })}>
+            <option value="">All races</option>
+            {draft.config.races.map((race) => <option key={race.id} value={race.id}>{race.name} ({draft.config.days.find((day) => day.id === race.dayId)?.label})</option>)}
+          </select>
+        </label>
+        <label className="small">
           Category{' '}
           <select className="input" value={entryFilter.categoryId ?? ''} onChange={(e) => setEntry({ categoryId: e.target.value || undefined })}>
             <option value="">All categories</option>
@@ -287,7 +294,7 @@ function SavedViews({ eventId, filter, onApply }: { eventId: string; filter: Reg
   // or clearing them deselects it and Delete view never targets a view nobody chose.
   const [chosenId, setChosenId] = useState('');
   const same = (a: RegistrationFilter, b: RegistrationFilter) =>
-    (a.dayId ?? '') === (b.dayId ?? '') && (a.categoryId ?? '') === (b.categoryId ?? '') && (a.entryStatus ?? '') === (b.entryStatus ?? '') && Boolean(a.missingWaiver) === Boolean(b.missingWaiver) && (a.bundle ?? '') === (b.bundle ?? '') && (a.sort ?? 'newest') === (b.sort ?? 'newest')
+    (a.dayId ?? '') === (b.dayId ?? '') && (a.raceId ?? '') === (b.raceId ?? '') && (a.categoryId ?? '') === (b.categoryId ?? '') && (a.entryStatus ?? '') === (b.entryStatus ?? '') && Boolean(a.missingWaiver) === Boolean(b.missingWaiver) && (a.bundle ?? '') === (b.bundle ?? '') && (a.sort ?? 'newest') === (b.sort ?? 'newest')
     && downloadedColumns(a.columns) === downloadedColumns(b.columns);
   const chosen = views?.find((v) => v.id === chosenId);
   const selected = chosen && same(chosen.filter, filter) ? chosen.id : '';

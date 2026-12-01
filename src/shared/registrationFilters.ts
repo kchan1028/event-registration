@@ -9,6 +9,7 @@ import type { EntryColumn } from './exports';
 export interface RegistrationFilter {
   /** A race day id from the event configuration. */
   dayId?: string;
+  raceId?: string;
   categoryId?: string;
   /** `active` is a held or confirmed entry. */
   entryStatus?: 'active' | 'withdrawn' | 'cancelled';
@@ -58,6 +59,7 @@ export function sortRegistrations<T extends SortableOrder>(orders: readonly T[],
 
 interface FilterableEntry {
   dayId: string;
+  raceId: string;
   categoryId: string;
   status: 'held' | 'confirmed' | 'released' | 'withdrawn' | 'cancelled';
   readiness: readonly Pick<ReadinessItem, 'key' | 'state'>[];
@@ -73,6 +75,7 @@ const STATUS_GROUP: Record<FilterableEntry['status'], RegistrationFilter['entryS
 
 export function entryMatchesFilter(e: FilterableEntry, f: RegistrationFilter): boolean {
   if (f.dayId && e.dayId !== f.dayId) return false;
+  if (f.raceId && e.raceId !== f.raceId) return false;
   if (f.categoryId && e.categoryId !== f.categoryId) return false;
   if (f.entryStatus && STATUS_GROUP[e.status] !== f.entryStatus) return false;
   if (f.missingWaiver && !e.readiness.some((r) => (r.key === 'waiver' || r.key === 'guardian') && r.state !== 'done')) return false;
@@ -86,6 +89,7 @@ export function entryMatchesFilter(e: FilterableEntry, f: RegistrationFilter): b
 export function filterToParams(f: RegistrationFilter): URLSearchParams {
   const p = new URLSearchParams();
   if (f.dayId) p.set('dayId', f.dayId);
+  if (f.raceId) p.set('raceId', f.raceId);
   if (f.categoryId) p.set('categoryId', f.categoryId);
   if (f.entryStatus) p.set('entryStatus', f.entryStatus);
   if (f.missingWaiver) p.set('missingWaiver', '1');
@@ -96,7 +100,7 @@ export function filterToParams(f: RegistrationFilter): URLSearchParams {
 }
 
 export function isFilterActive(f: RegistrationFilter): boolean {
-  return Boolean(f.dayId || f.categoryId || f.entryStatus || f.missingWaiver || f.bundle);
+  return Boolean(f.dayId || f.raceId || f.categoryId || f.entryStatus || f.missingWaiver || f.bundle);
 }
 
 /** The package condition belongs to the order, so it is checked once here and not on each entry. */
