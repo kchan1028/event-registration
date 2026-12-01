@@ -881,6 +881,8 @@ Resolution items for paid entries affected by a published change (migration 12).
 | `categories` | Up to 300; each has eligibility paths, pricing and price changes, a registration window, race length, classifications, a start group, an optional `waitlistEnabled` flag (off when absent), optional `questions` (up to 5: wording, required, and answer choices or free text), an optional `addendum` (title and text the rider accepts), an optional `bibRange` (first and last, used at check-in instead of the event or day range), and a status of `active`, `closed`, or `archived` |
 | `capacityPools` | Up to 50 shared limits over listed categories and start groups |
 
+A package can reference up to ten races from the same event.
+
 The Berkeley demo seeds $80 road race and $60 criterium base prices and a fixed $130 bundle (`priceCents: 13000`, `discountCents: 0`); the fixed price takes precedence over a discount amount. Existing drafts and published orders are not migrated.
 
 Bundles may carry optional `omnium` metadata (`code`, `label`). When such a bundle applies, `orders.quote_json.bundle.omnium` snapshots those values, the two bundled category IDs, and `status: needs_review`. This records a podium nomination, not an awarded classification, additional entry, or clearance. It is provisional until the order is confirmed; cancelled, expired, or released orders do not represent entered packages. No nomination approval or results storage exists. Older bundles and quotes omit this optional metadata. Existing databases need no SQL migration.

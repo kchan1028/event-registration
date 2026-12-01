@@ -29,3 +29,32 @@ test('an organizer can set and remove overall participation on a package', { tag
   await expect(code).toHaveValue('OVERALL');
   await expect(page.locator('.save')).toContainText('All changes saved');
 });
+
+test('an organizer can select ten package races from a longer program', async ({ page }) => {
+  const made = await page.request.post('/api/demo');
+  const { eventId } = await made.json() as { eventId: string };
+  const url = `/api/events/${eventId}`;
+  const { config, revision } = await (await page.request.get(url)).json() as {
+    config: import('../src/shared/schema').EventConfig;
+    revision: number;
+  };
+  for (let i = config.races.length; i < 11; i++) {
+    config.races.push({ id: `race_extra_${i}`, dayId: config.days[0].id, name: `Extra race ${i}`, discipline: 'criterium', course: '' });
+  }
+  const saved = await page.request.put(`${url}/config`, { data: { config, revision } });
+  expect(saved.status(), await saved.text()).toBe(200);
+  await page.goto(`/#/events/${eventId}/setup`);
+  await page.getByRole('button', { name: 'Add bundle' }).click();
+  const races = page.getByRole('group', { name: 'Races in Weekend entry', exact: true }).last();
+  const choices = races.getByRole('checkbox');
+  await expect(choices).toHaveCount(11);
+  await expect(races.locator('input:checked')).toHaveCount(0);
+  for (let i = 0; i < 10; i++) await choices.nth(i).check();
+  await expect(choices.nth(10)).toBeDisabled();
+  await expect.poll(async () => {
+    const draft = await (await page.request.get(url)).json();
+    return draft.config.registration.bundles.at(-1).raceIds;
+  }).toEqual(config.races.slice(0, 10).map((race) => race.id));
+  await choices.nth(0).uncheck();
+  await expect(choices.nth(10)).toBeEnabled();
+});
