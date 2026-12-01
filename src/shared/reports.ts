@@ -184,8 +184,8 @@ export function eventSummary(orders: readonly SummaryOrder[], riderKey: (orderId
   };
 }
 
-/** One row per metric and scope. Money appears only at event scope. */
-export function financeSummaryCsv(summary: EventSummary, eventId: string, generatedAt: string): string {
+/** One row per metric and scope. Purchase amounts use the accepted quote, before any transfers or refunds. */
+export function financeSummaryCsv(summary: EventSummary, eventId: string, generatedAt: string, orders: readonly SummaryOrder[]): string {
   const rows: unknown[][] = [['generated_at', 'event_id', 'scope', 'scope_id', 'scope_name', 'metric', 'value', 'unit']];
   function add(scope: string, id: string, name: string, metrics: Record<string, number>, unit = 'count') {
     for (const [metric, value] of Object.entries(metrics)) {
@@ -222,6 +222,24 @@ export function financeSummaryCsv(summary: EventSummary, eventId: string, genera
       net: money.netCents,
       needs_attention: money.needsAttention.cents,
     }, 'usd_cents');
+
+    const allocations = new Map<string, { scope: string; id: string; charges: number; discounts: number }>();
+    for (const order of orders) {
+      if (order.status !== 'confirmed') continue;
+      for (const line of order.quote.lines) {
+        for (const [scope, id] of [['purchase_day', line.dayId], ['purchase_race', line.raceId]]) {
+          if (!id) continue;
+          const key = `${scope}:${id}`;
+          const row = allocations.get(key) ?? { scope, id, charges: 0, discounts: 0 };
+          row.charges += line.totalCents;
+          row.discounts += line.discountCents;
+          allocations.set(key, row);
+        }
+      }
+    }
+    for (const { scope, id, charges, discounts } of [...allocations.values()].sort((a, b) => a.scope.localeCompare(b.scope) || a.id.localeCompare(b.id))) {
+      add(scope, id, '', { confirmed_entry_charges: charges, confirmed_entry_discounts: discounts }, 'usd_cents');
+    }
   }
   return writeCsv(rows);
 }

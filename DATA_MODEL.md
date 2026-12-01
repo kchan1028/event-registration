@@ -802,7 +802,7 @@ Migration 64. An organizer's named view of an event's Registrations list. Privat
 | `event_id` | References `events`; cascades on delete |
 | `account_id` | The organizer who saved it. References `accounts`; cascades on delete |
 | `name` | 1 to 60 characters; unique per event and account, ignoring case |
-| `filter_json` | Race day, race, category, entry status, missing-waiver flag, package (`bundle`: a package id or `any`), row order (`sort`: newest, oldest, name or order) and download `columns` (a subset of the entries export columns); all optional, at least one filter required |
+| `filter_json` | Race day, race, category, entry status, missing-waiver flag, license-review flag, package (`bundle`: a package id or `any`), row order (`sort`: newest, oldest, name or order) and download `columns` (a subset of the entries export columns); all optional, at least one filter required |
 | `created_at` | |
 
 ### time_trial_start_orders
