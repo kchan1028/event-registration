@@ -103,7 +103,7 @@ export function planImport(config: EventConfig, table: string[][], mapping: Reco
   const rows: RowResult[] = [];
   const seenCodes = new Map<string, number>(); // raceId|CODE -> line
   for (const c of config.categories) if (c.status !== 'archived') seenCodes.set(`${c.raceId}|${c.timingCode.trim().toUpperCase()}`, 0);
-  const groupTimes = new Map<string, { line: number; start: string | null; staging: string | null; limit: number | null }>();
+  const groupRows = new Map<string, RowResult[]>();
 
   table.slice(1).forEach((cells, i) => {
     const line = i + 2;
@@ -180,13 +180,7 @@ export function planImport(config: EventConfig, table: string[][], mapping: Reco
     if (!get('start_time')) errors.push('Start time is empty.');
     const stagingTime = time('staging_time', 'Staging time');
     const fieldLimit = int('field_limit', 'Field limit', 1);
-    if (race && sgName) {
-      const gkey = `${race.id}|${matchKey(sgName)}`;
-      const prev = groupTimes.get(gkey);
-      if (prev && (prev.start !== startTime || prev.staging !== stagingTime || prev.limit !== fieldLimit)) {
-        errors.push(`Start group "${sgName}" has a different start time, staging time, or field limit on line ${prev.line}. Rows in one start group must agree.`);
-      } else if (!prev) groupTimes.set(gkey, { line, start: startTime, staging: stagingTime, limit: fieldLimit });
-    }
+
 
     const licenseCategories = listOf<LicenseCategory>(get('license_categories'), LICENSE_CATEGORIES, 'License categories', errors);
     const licenseTypesRaw = listOf<LicenseType>(get('license_types'), LICENSE_TYPES, 'License types', errors);
@@ -261,7 +255,7 @@ export function planImport(config: EventConfig, table: string[][], mapping: Reco
         }
       : null;
 
-    rows.push({
+    const result: RowResult = {
       line,
       name: name || '(no name)',
       errors,
@@ -269,8 +263,28 @@ export function planImport(config: EventConfig, table: string[][], mapping: Reco
       category: errors.length ? null : category,
       startGroup: { raceId: race?.id ?? '', name: sgName, startTime, stagingTime, fieldLimit },
       displayGroup: get('display_group'),
-    });
+    };
+    rows.push(result);
+    if (race && sgName) {
+      const key = `${race.id}|${matchKey(sgName)}`;
+      const group = groupRows.get(key) ?? [];
+      group.push(result);
+      groupRows.set(key, group);
+    }
   });
+
+  const schedule = (group: RowResult['startGroup']) =>
+    `start ${group.startTime ?? 'blank'}, staging ${group.stagingTime ?? 'blank'}, field limit ${group.fieldLimit ?? 'blank'}`;
+  for (const group of groupRows.values()) {
+    const first = group[0];
+    const different = group.find((row) => schedule(row.startGroup) !== schedule(first.startGroup));
+    if (!different) continue;
+    for (const row of group) {
+      const other = schedule(row.startGroup) === schedule(first.startGroup) ? different : first;
+      row.errors.push(`Start group "${row.startGroup.name}" conflicts with line ${other.line}. This row has ${schedule(row.startGroup)}. Line ${other.line} has ${schedule(other.startGroup)}. Rows in one start group must agree.`);
+      row.category = null;
+    }
+  }
 
   const errorCount = rows.filter((r) => r.errors.length).length;
   return { rows, missingRequired, validCount: rows.length - errorCount, errorCount };

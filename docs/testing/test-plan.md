@@ -82,6 +82,10 @@ Run `tests/identity.test.ts`, `tests/juniors.test.ts`, and `tests/profileClaims.
 
 Run `tests/lookup.test.ts` and the license and bib case in `e2e/checkout.spec.ts` when registration search changes. The Registrations field and `GET /api/events/:id/orders?q=` use `matchesRegistration`. A license matches only as the whole number, ignoring case, spaces, and hyphens. An active bib matches the exact number, the same rule as check-in, including a leading zero. A released bib drops out of the order view and out of search. Check-in search stays in `src/server/checkin.ts` and does not read license numbers. The browser check registers one fictional paid rider, assigns one bib, and confirms the whole license and that bib each return that row, a shorter piece of the license does not, and the field still filters at 390px without horizontal overflow.
 
+### Conflicting CSV start groups
+
+Run `tests/csv.test.ts` and `e2e/csv.spec.ts`. Verify that the preview shows conflicting start values and that importing valid rows omits every row in the disputed group.
+
 ### Saved registration views
 
 For a race-filtered registration view, run `tests/registration-filters.test.ts`, `tests/view-export.test.ts` and `e2e/registration-filters.spec.ts`. Check that race and day match the same entry, a saved race filter reloads, and its CSV includes only entries in the selected race. Verify that a saved license-review filter exports only confirmed entries on confirmed orders that still need a review.

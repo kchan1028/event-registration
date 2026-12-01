@@ -110,6 +110,8 @@ The schedule table must show category, eligibility summary, start/staging time, 
 
 CSV import of category schedules is P0: provide a template, map columns, validate into a draft, and show errors per row before saving. (Implemented November 14, 2026: an import only adds categories to the draft, rows with errors are skipped only after the organizer confirms it, and the format is documented in [docs/csv-category-format.md](docs/csv-category-format.md).) Never silently interpret a label as a federation rule. Export the configured schedule and rules for review; importing competitor exports does not imply access to their private systems or automatic equivalence of their rules.
 
+When CSV rows disagree about a shared start time, staging time, or field limit, the preview shows both values and holds every row in that start group for correction. Other valid start groups can still be added.
+
 #### Rider-facing behavior
 
 - Show the complete published schedule by default, with eligible categories emphasized and clear explanations for unavailable or review-required options. Do not hide the schedule simply because a rider has not entered a profile.
