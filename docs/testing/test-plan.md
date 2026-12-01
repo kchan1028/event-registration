@@ -260,6 +260,8 @@ Run the reviewed-draft cases in `tests/auth.test.ts`: an older draft, another li
 
 For first publication of a copy or a saved-template draft, run `tests/copy-event.test.ts`, `tests/org-templates.test.ts`, and `e2e/copy-event.spec.ts`. Verify refusal without acknowledgement, stale revision refusal, preserved source provenance after an ordinary save, and successful first publication after review. Later publications use the normal publishing checks.
 
+For a copied program with junior overrides, `e2e/template-screens.spec.ts` checks the published field name, fee, duration, and start time in both editions.
+
 ### Waiver acceptance evidence
 
 Run `tests/orders.test.ts`, `tests/juniors.test.ts` and `tests/migrations.test.ts` for server-derived signer account/declared racing age/time, ignored forged client evidence, identical checkout replay, correction preservation and schema upgrade leaving old evidence unknown. The evidence stays behind existing order authorization. These checks do not establish actual legal age, a valid official waiver, real identity or an approved retention policy. This increment changes data/API behavior, not screens.
