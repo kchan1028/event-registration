@@ -228,9 +228,18 @@ describe('event summary', () => {
     expect(m).toMatchObject({ refundedCents: 2000, duplicateChargeRefundedCents: 8800, netCents: m.receivedCents - 2000, needsAttention: { orders: 1, cents: 8500 } });
 
     const generatedAt = '2027-03-02T12:00:00.000Z';
-    const report = table(financeSummaryCsv(s, 'event_1', generatedAt));
+    const report = table(financeSummaryCsv(s, 'event_1', generatedAt, all));
     expect(report.filter((row) => row.generated_at !== generatedAt || row.event_id !== 'event_1')).toEqual([]);
-    expect(report.filter((row) => row.unit === 'usd_cents' && row.scope !== 'event')).toEqual([]);
+    const purchases = report.filter((row) => row.scope.startsWith('purchase_'));
+    const accepted = confirmed.quote.lines;
+    const acceptedCharges = accepted.reduce((sum, line) => sum + line.totalCents, 0) * 3;
+    const acceptedDiscounts = accepted.reduce((sum, line) => sum + line.discountCents, 0) * 3;
+    expect(purchases.map(({ scope, scope_id, metric, value }) => [scope, scope_id, metric, value])).toEqual([
+      ['purchase_day', 'day_1', 'confirmed_entry_charges', String(acceptedCharges)],
+      ['purchase_day', 'day_1', 'confirmed_entry_discounts', String(acceptedDiscounts)],
+      ['purchase_race', 'race_1', 'confirmed_entry_charges', String(acceptedCharges)],
+      ['purchase_race', 'race_1', 'confirmed_entry_discounts', String(acceptedDiscounts)],
+    ]);
     expect(report).toEqual(expect.arrayContaining([
       expect.objectContaining({ scope: 'event', metric: 'net', value: String(m.netCents), unit: 'usd_cents' }),
       expect.objectContaining({ scope: 'event', metric: 'needs_attention', value: '8500', unit: 'usd_cents' }),
@@ -239,7 +248,7 @@ describe('event summary', () => {
       expect.objectContaining({ scope: 'category', scope_name: expect.stringContaining('Saturday road race, RR-A'), metric: 'orders', value: '2' }),
       expect.objectContaining({ scope: 'waitlist', metric: 'waiting', value: '2' }),
     ]));
-    expect(table(financeSummaryCsv(eventSummary(all, (id) => id, [], false), 'event_1', generatedAt))
+    expect(table(financeSummaryCsv(eventSummary(all, (id) => id, [], false), 'event_1', generatedAt, all))
       .filter((row) => row.unit === 'usd_cents')).toEqual([]);
     expect(eventSummary(all, (id) => id, [], false).money).toBeNull();
   });
