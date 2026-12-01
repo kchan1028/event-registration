@@ -90,6 +90,12 @@ it('issues one fictional credit to a confirmed self-registering rider and refuse
     expect(await settleDemoCredit(db, eventIds[winner], orderIds[winner], 'redeem', () => now)).toBe(5000);
     const paidView = await app.inject({ url: `/api/orders/${orderIds[winner]}`, headers });
     expect(paidView.json().creditAllocation).toEqual({ reservedCents: 0, redeemedCents: 5000, cashPortionCents: 0 });
+    const refunded = await app.inject({
+      method: 'POST', url: `/api/orders/${orderIds[winner]}/refunds`, headers: finance,
+      payload: { clientRequestId: 'cash-refund-guard', entryId, amountCents: 500, reason: 'Fictional cash refusal' },
+    });
+    expect(refunded.statusCode, refunded.body).toBe(409);
+    expect(refunded.json().error).toContain('This order used credit');
 
     const failure = 1 - winner;
     const secondIssue = await issue({ ...payload, requestId: 'second-demo-credit', cents: 2000 }, finance);

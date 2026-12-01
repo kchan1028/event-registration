@@ -1,4 +1,5 @@
 import { orderHasApprovedDeferral } from './deferralSettlement';
+import { hasOrderCredit } from './creditReservations';
 import { newId } from '../shared/factory';
 import { formatCents } from '../shared/format';
 import { todayIn, type Quote } from '../shared/pricing';
@@ -154,6 +155,7 @@ export function createRefunds(db: Db, provider: PaymentProvider, clock: () => Da
       }
       const order = await db.get<{ status: string; quote_json: Quote }>(`SELECT status, quote_json FROM orders WHERE id = $1`, [orderId]);
       if (!order) throw new HttpError(404, 'Order not found.');
+      if (await hasOrderCredit(db, orderId, true)) throw new HttpError(409, 'This order used credit. Cash and credit must be reconciled before a return.');
       if (scope === 'ordinary' && await orderHasApprovedDeferral(db, orderId)) {
         throw new HttpError(409, 'This purchase is linked to an approved deferral. Refund it through the linked deferral workflow.');
       }
@@ -204,6 +206,7 @@ export function createRefunds(db: Db, provider: PaymentProvider, clock: () => Da
         const payments = await paymentsOf(orderId);
         const refunds = await rowsOf(orderId);
         const reviewReasons: string[] = [];
+        if (await hasOrderCredit(db, orderId, true)) reviewReasons.push('This order used credit. Cash and credit must be reconciled before a return.');
         if (!entitlement) reviewReasons.push('No structured refund policy was accepted with this order.');
         if (entitlement && entitlement.returnAs !== 'cash') reviewReasons.push('Credit issuance and rider choice require an external process; no cash amount is suggested.');
         if (order.status !== 'confirmed') reviewReasons.push('The order is not confirmed; reconcile its entry and payment state first.');

@@ -1,3 +1,4 @@
+import { hasOrderCredit } from './creditReservations';
 import { recordEntryChangeNotice, recordRegistrationConfirmation, recordRegistrationReceipt } from './email';
 import { orderHasApprovedDeferral } from './deferralSettlement';
 import { isResearchExample, RESEARCH_REGISTRATION_MESSAGE } from '../shared/researchExamples';
@@ -695,6 +696,7 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
         await lockEventOf('SELECT event_id FROM orders WHERE id=$1', orderId);
         const row = await orderRow(orderId);
         if (!row) throw new HttpError(404, 'Order not found.');
+        if (await hasOrderCredit(db, orderId)) throw new HttpError(409, 'This order uses local credit and cannot open provider checkout.');
         await requireCancellationOpen(db, row.event_id, (await repo.getPublished(row.event_id)).config, (await entryRows(orderId)).map((e) => e.category_id));
       });
     },

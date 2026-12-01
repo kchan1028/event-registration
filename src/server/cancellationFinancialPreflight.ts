@@ -1,4 +1,5 @@
 import { orderHasApprovedDeferral } from './deferralSettlement';
+import { hasOrderCredit } from './creditReservations';
 import type { CancellationFinancialPreflight } from '../shared/cancellations';
 import type { createCancellationConfirmations } from './cancellationConfirmations';
 import type { Db } from './db';
@@ -37,7 +38,7 @@ export function createCancellationFinancialPreflight(db: Db, confirmations: Retu
           if (await orderHasApprovedDeferral(db, orderId)) blockers.push({ code: 'allocation_review', orderId });
           const evidence = await simulatedPaymentEvidence(db, orderId, order?.total_cents ?? 0);
           if (evidence.providerEvidence) blockers.push({ code: 'provider_payment', orderId });
-          if (!order || !evidence.recordedTotal) blockers.push({ code: 'payment_reconciliation', orderId });
+          if (!order || !evidence.recordedTotal || await hasOrderCredit(db, orderId, true)) blockers.push({ code: 'payment_reconciliation', orderId });
           if (evidence.hasRefundHistory) blockers.push({ code: 'refund_history', orderId });
           const nominal = result.entries.filter((e) => e.orderId === orderId).reduce((sum, e) => sum + (e.nominalCashCents ?? 0), 0);
           if (order && nominal > order.total_cents && !blockers.some((b) => b.code === 'payment_reconciliation' && b.orderId === orderId)) blockers.push({ code: 'payment_reconciliation', orderId });
