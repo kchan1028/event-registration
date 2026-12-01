@@ -1,5 +1,6 @@
 import { allocateCredit } from '../shared/creditAllocation';
 import type { Quote } from '../shared/pricing';
+import { availableCreditCentsSql } from './creditBalance';
 import type { Db } from './db';
 import { eventLock, HttpError } from './repo';
 
@@ -11,7 +12,7 @@ type HeldOrder = {
   quote_json: Quote;
 };
 
-type Credit = { issued_cents: number; expires_at: string };
+type Credit = { available_cents: string; expires_at: string };
 
 export async function reserveDemoCredit(db: Db, eventId: string, orderId: string, creditId: string, now: Date) {
   const timestamp = now.toISOString();
@@ -27,9 +28,9 @@ export async function reserveDemoCredit(db: Db, eventId: string, orderId: string
     `, [orderId, eventId]);
     if (!order || order.status !== 'held' || order.hold_expires_at <= timestamp) throw new HttpError(409, 'This order has no active demo hold.');
     const credit = await db.get<Credit>(`
-      SELECT issued_cents, expires_at FROM rider_credits
-      WHERE id = $1 AND organization_id = $2 AND rider_account_id = $3 AND restrictions_json = '{}'::jsonb
-    `, [creditId, order.organization_id, order.self_registration_account_id]);
+      SELECT expires_at, (${availableCreditCentsSql})::text AS available_cents FROM rider_credits c
+      WHERE id = $1 AND organization_id = $3 AND rider_account_id = $4 AND restrictions_json = '{}'::jsonb
+    `, [creditId, timestamp, order.organization_id, order.self_registration_account_id]);
     if (!credit) throw new HttpError(404, 'Credit is unavailable for this order.');
     if (credit.expires_at <= timestamp) throw new HttpError(422, 'This credit has expired.');
 
@@ -46,19 +47,11 @@ export async function reserveDemoCredit(db: Db, eventId: string, orderId: string
       return { creditCents, cashCents: order.quote_json.totalCents - creditCents };
     }
 
-    const reserved = await db.get<{ cents: string }>(`
-      SELECT (
-        COALESCE((SELECT SUM(reserved_cents) FROM rider_credit_reservations
-          WHERE credit_id = $1 AND released_at IS NULL AND (redeemed_at IS NOT NULL OR expires_at > $2)), 0)
-        - COALESCE((SELECT SUM(restored_cents) FROM rider_credit_restorations WHERE credit_id = $1), 0)
-      )::text AS cents
-    `, [creditId, timestamp]);
     const entries = await db.all<{ id: string; category_id: string }>(`
       SELECT id, category_id FROM order_entries WHERE order_id = $1 AND status = 'held'
     `, [orderId]);
     const entryByCategory = new Map(entries.map((entry) => [entry.category_id, entry.id]));
-    const available = credit.issued_cents - Number(reserved?.cents ?? 0);
-    const allocation = allocateCredit(order.quote_json, available, new Set(entryByCategory.keys()));
+    const allocation = allocateCredit(order.quote_json, Number(credit.available_cents), new Set(entryByCategory.keys()));
     if (!allocation.creditCents) throw new HttpError(422, 'There is no eligible credit to reserve.');
     const expiresAt = credit.expires_at < order.hold_expires_at ? credit.expires_at : order.hold_expires_at;
     for (const line of allocation.lines) {

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { newId } from '../shared/factory';
+import { availableCreditCentsSql } from './creditBalance';
 import type { Db } from './db';
 import { HttpError } from './repo';
 
@@ -53,16 +54,16 @@ export async function issueDemoCredit(db: Db, event: { id: string; organizationI
 }
 
 export async function listDemoCredits(db: Db, accountId: string, now: Date) {
-  const rows = await db.all<{ id: string; organization_name: string; issued_cents: number; expires_at: string }>(`
-    SELECT c.id, o.name AS organization_name, c.issued_cents, c.expires_at
+  const timestamp = now.toISOString();
+  const rows = await db.all<{ id: string; organization_name: string; issued_cents: number; expires_at: string; available_cents: string }>(`
+    SELECT c.id, o.name AS organization_name, c.issued_cents, c.expires_at, (${availableCreditCentsSql})::text AS available_cents
     FROM rider_credits c
     JOIN organizations o ON o.id = c.organization_id
     JOIN accounts a ON a.id = c.rider_account_id
     WHERE a.id = $1 AND lower(a.email) LIKE '%.test'
     ORDER BY c.expires_at, c.id
-  `, [accountId]);
-  const timestamp = now.toISOString();
-  return rows.map(({ id, organization_name, issued_cents, expires_at }) => ({
-    id, organizationName: organization_name, issuedCents: issued_cents, expiresAt: expires_at, expired: expires_at <= timestamp,
+  `, [accountId, timestamp]);
+  return rows.map(({ id, organization_name, issued_cents, expires_at, available_cents }) => ({
+    id, organizationName: organization_name, issuedCents: issued_cents, availableCents: Number(available_cents), expiresAt: expires_at, expired: expires_at <= timestamp,
   }));
 }

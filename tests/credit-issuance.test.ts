@@ -53,7 +53,7 @@ it('issues one fictional credit to a confirmed self-registering rider and refuse
   const visible = await app.inject({ url: '/api/rider/demo-credits', headers });
   expect(visible.statusCode).toBe(200);
   expect(visible.headers['cache-control']).toBe('no-store');
-  expect(visible.json()).toEqual([expect.objectContaining({ id: concurrent[0].json().id, issuedCents: 5000, expired: false })]);
+  expect(visible.json()).toEqual([expect.objectContaining({ id: concurrent[0].json().id, issuedCents: 5000, availableCents: 5000, expired: false })]);
   expect(visible.json()[0]).not.toHaveProperty('reason');
   expect((await app.inject({ url: '/api/rider/demo-credits', headers: finance })).json()).toEqual([]);
 
@@ -123,6 +123,8 @@ it('issues one fictional credit to a confirmed self-registering rider and refuse
     expect(afterExpiry.statusCode, afterExpiry.body).toBe(201);
     await expect(reserveDemoCredit(db, eventId, afterExpiry.json().id, creditId, now))
       .rejects.toThrow('This credit has expired.');
+    const balance = await app.inject({ url: '/api/rider/demo-credits', headers });
+    expect(balance.json()).toEqual(expect.arrayContaining([expect.objectContaining({ id: creditId, issuedCents: 5000, availableCents: 0, expired: true })]));
   } finally {
     await db.close();
   }
