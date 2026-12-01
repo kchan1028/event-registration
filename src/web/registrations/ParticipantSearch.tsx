@@ -3,7 +3,7 @@ import { href } from '../App';
 import { api, type ApiError } from '../api';
 import { Field } from '../ui';
 
-const searchLabels = { name: 'Rider name', team: 'Team name', eventName: 'Event name', categoryName: 'Category name', orderNumber: 'Order reference' } as const;
+const searchLabels = { name: 'Rider name', team: 'Team name', eventName: 'Event name', categoryName: 'Category name', orderNumber: 'Order reference', bib: 'Bib number' } as const;
 
 export function ParticipantSearch({ eventId }: { eventId: string }) {
   const [value, setValue] = useState('');
@@ -12,15 +12,17 @@ export function ParticipantSearch({ eventId }: { eventId: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
+  const term = value.trim();
+  const canSearch = field === 'bib' ? /^\d{1,5}$/.test(term) && Number(term) > 0 : term.length >= 3;
+
   async function search(event: FormEvent) {
     event.preventDefault();
-    if (busy || value.trim().length < 3) return;
+    if (busy || !canSearch) return;
     setBusy(true);
     setError('');
     setResult(null);
     try {
-      const term = value.trim();
-      const query = field === 'orderNumber' ? { orderNumber: term } : field === 'eventName' ? { eventName: term }
+      const query = field === 'bib' ? { bib: Number(term) } : field === 'orderNumber' ? { orderNumber: term } : field === 'eventName' ? { eventName: term }
         : field === 'categoryName' ? { categoryName: term } : field === 'team' ? { team: term } : { name: term };
       setResult(await api.searchParticipantOrders(eventId, query));
     } catch (failure) {
@@ -46,23 +48,25 @@ export function ParticipantSearch({ eventId }: { eventId: string }) {
             <option value="eventName">Event name</option>
             <option value="categoryName">Category name</option>
             <option value="orderNumber">Order reference</option>
+            <option value="bib">Bib number</option>
           </select>
         )}</Field>
         <Field label={searchLabels[field]} hint={field === 'orderNumber'
           ? 'Enter the full reference, including CR- or DEMO-.'
+          : field === 'bib' ? 'Enter the exact active bib number.'
           : 'Enter at least three characters. Searches confirmed orders in this organization.'}>
           {(id, description) => (
-            <input id={id} aria-describedby={description} className="input" type="search"
+            <input id={id} aria-describedby={description} className="input" type="search" inputMode={field === 'bib' ? 'numeric' : undefined}
               value={value} onChange={(event) => setValue(event.target.value)} disabled={busy} maxLength={100} />
           )}
         </Field>
-        <button className="btn btn--secondary" type="submit" disabled={busy || value.trim().length < 3}>Search participants</button>
+        <button className="btn btn--secondary" type="submit" disabled={busy || !canSearch}>Search participants</button>
       </form>
       {error && <p className="alert alert--error" role="alert">{error}</p>}
       {busy && <p role="status">Searching participants…</p>}
       {result && (
         <>
-          <p role="status">{result.more ? `Showing the newest 25 orders. Use more of the ${searchLabels[field].toLowerCase()} to narrow your search.`
+          <p role="status">{result.more ? field === 'bib' ? 'Showing the newest 25 orders with this bib number.' : `Showing the newest 25 orders. Use more of the ${searchLabels[field].toLowerCase()} to narrow your search.`
             : result.orders.length === 0 ? 'No confirmed orders matched.' : `Found ${result.orders.length} confirmed ${result.orders.length === 1 ? 'order' : 'orders'}.`}</p>
           {result.orders.length > 0 && (
             <ul aria-label="Matching orders" className="order__entries">

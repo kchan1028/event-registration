@@ -305,7 +305,7 @@ test('participant search includes a confirmed order from another event in the or
   await expect(teamItems.nth(1).getByText('Demo', { exact: true })).toBeVisible();
   await expect(search.getByRole('list', { name: 'Matching orders' })).not.toContainText(elsewhere.orderNumber);
   await expect(search.getByRole('list', { name: 'Matching orders' })).not.toContainText(rider.email);
-  await expect(search.getByLabel('Search by').locator('option')).toHaveText(['Rider name', 'Team', 'Event name', 'Category name', 'Order reference']);
+  await expect(search.getByLabel('Search by').locator('option')).toHaveText(['Rider name', 'Team', 'Event name', 'Category name', 'Order reference', 'Bib number']);
   await search.getByLabel('Search by').selectOption('orderNumber');
   await expect(search.getByRole('list', { name: 'Matching orders' })).toHaveCount(0);
   const reference = search.getByRole('searchbox', { name: 'Order reference' });
@@ -437,4 +437,59 @@ test('participant search includes a confirmed order from another event in the or
   await expect(items.first().getByRole('link', { name: 'Second fictional event' })).toHaveAttribute('href', `#/events/${same.id}/registrations`);
   await expect(search.getByRole('list', { name: 'Matching orders' })).not.toContainText('Unpublished Category Label');
 
+});
+
+test('cross-event bib search finds only an active assignment in the selected organization', async ({ page }) => {
+  const prepare = async () => {
+    const { eventId } = await publishedDemo(page.request);
+    const url = `/api/events/${eventId}`;
+    const seeded = await page.request.post(`${url}/check-in-demo-riders`);
+    expect(seeded.ok(), await seeded.text()).toBe(true);
+    const settings = await page.request.put(`${url}/bib-settings`, {
+      data: { scope: 'weekend', ranges: [{ scope: 'weekend', first: 7, last: 99 }] },
+    });
+    expect(settings.ok(), await settings.text()).toBe(true);
+    const { dayId, riders } = await (await page.request.get(`${url}/check-in`)).json() as {
+      dayId: string;
+      riders: { orderId: string; result: { ready: boolean } }[];
+    };
+    const orderId = riders.find((rider) => rider.result.ready)!.orderId;
+    const checkInUrl = `${url}/check-in/${orderId}`;
+    const checkedIn = await page.request.post(checkInUrl, { data: { dayId, bib: 7 } });
+    expect(checkedIn.ok(), await checkedIn.text()).toBe(true);
+    return { eventId, url, orderId, dayId, checkInUrl };
+  };
+
+  const event = await prepare();
+  const other = await prepare();
+  const searchUrl = `${event.url}/participant-search`;
+  const searchBib = (bib: number) => page.request.post(searchUrl, { data: { bib } });
+  const initial = await searchBib(7);
+  expect(initial.status(), await initial.text()).toBe(200);
+  const initialResults = await initial.json() as { orders: { orderId: string; orderNumber: string }[] };
+  expect(initialResults.orders.map((order) => order.orderId)).toEqual([event.orderId]);
+  expect(initialResults.orders.map((order) => order.orderId)).not.toContain(other.orderId);
+  expect((await searchBib(0)).status()).toBe(400);
+
+  await page.goto(`/#/events/${event.eventId}/registrations`);
+  await page.getByText('Search participants across events', { exact: true }).click();
+  const search = searchSection(page);
+  await search.getByLabel('Search by').selectOption('bib');
+  const bib = search.getByRole('searchbox', { name: 'Bib number' });
+  const submit = search.getByRole('button', { name: 'Search participants' });
+  await bib.fill('7');
+  await submit.click();
+  await expect(search.getByRole('list', { name: 'Matching orders' })).toContainText(initialResults.orders[0].orderNumber);
+
+  const data = { dayId: event.dayId, bib: 8, reason: 'Replace fictional bib', acknowledgeCheckedIn: true };
+  const preview = await page.request.post(`${event.checkInUrl}/bib/preview`, { data });
+  expect(preview.ok(), await preview.text()).toBe(true);
+  const { fingerprint } = await preview.json();
+  const changed = await page.request.post(`${event.checkInUrl}/bib`, { data: { ...data, fingerprint } });
+  expect(changed.ok(), await changed.text()).toBe(true);
+  await submit.click();
+  await expect(search.getByRole('status')).toHaveText('No confirmed orders matched.');
+  await bib.fill('8');
+  await submit.click();
+  await expect(search.getByRole('list', { name: 'Matching orders' })).toContainText(initialResults.orders[0].orderNumber);
 });
