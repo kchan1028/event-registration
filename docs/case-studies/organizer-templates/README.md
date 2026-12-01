@@ -50,7 +50,7 @@ Links in the table identify local browser coverage. The remaining exercises are 
 | T02 | Copy Tulsa Saturday to Friday | Organizer must remove unavailable categories; no Friday novice/junior entries are invented |
 | T03 | Build Chicago's first and second five-day category programs | Category definitions and start memberships can change by day; no forced ten-day package for every category |
 | T04 | Add Chicago's separate daily versus overall classification mappings | One entry can carry explicitly approved mappings without consuming another place; no automatic nested-age eligibility |
-| T05 | Assemble a Golden State junior option with TT marked unavailable | No nonexistent TT entry or mandatory all-three purchase is generated |
+| [T05](../../../e2e/omnium-timer-export.spec.ts) | Rehearse the Golden State junior scenario with a fictional time trial restricted to adults | The junior rider can purchase the road race and criterium without the time trial or the three-stage package |
 | T06 | Import Golden State's conflicting date labels or CBR's contradictory limits/time | Preserve the source values, show a review issue, and prevent automatic approval; do not guess a correction |
 | T07 | Copy a CBR regular event to the Roger Millikan program | Junior categories, fees, durations, and times can be overridden without changing other series events |
 | T08 | Model Redlands professional stages beside a standalone public criterium | A public purchase never grants entry to the invitational/team program; unsupported workflow stays visibly unresolved |
