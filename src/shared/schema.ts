@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import type { CancellationScopeState } from './cancellations';
 
+export const MAX_EVENT_DAYS = 10;
+
 export const bibNumberSchema = z.number().int().min(1).max(99999);
 
 // The event configuration is one versioned document. Field names follow the
@@ -197,7 +199,7 @@ export const eventConfigSchema = z.object({
   }),
   ruleSet: z.object({ source: z.string().max(200), season: z.number().int().min(2000).max(2100) }),
   registration: registrationSettingsSchema.prefault(DEFAULT_REGISTRATION_SETTINGS),
-  days: z.array(z.object({ id, date, label: z.string().max(60) })).min(1).max(7),
+  days: z.array(z.object({ id, date, label: z.string().max(60) })).min(1).max(MAX_EVENT_DAYS),
   races: z
     .array(z.object({ id, dayId: id, name: z.string().max(120), discipline: z.enum(['road_race', 'criterium', 'time_trial']), course: z.string().max(200) }))
     .max(20),

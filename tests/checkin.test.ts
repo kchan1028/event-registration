@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { as } from './support/auth';
 import { testApp, testDatabaseUrl } from './support/db';
 import { buildDemoEvent } from '../src/shared/demo';
-import { bibRangeForEntries, checkInResult, checkInTiming, mergeReadiness, nextFreeBib } from '../src/shared/checkin';
+import { bibSettingsSchema, bibRangeForEntries, checkInResult, checkInTiming, mergeReadiness, nextFreeBib } from '../src/shared/checkin';
 import type { CheckInRider } from '../src/shared/checkin';
 import type { EventConfig } from '../src/shared/schema';
 import type { ReadinessItem } from '../src/shared/checkout';
@@ -12,6 +12,12 @@ import { publishReviewed } from './support/publish';
 const done = (key: ReadinessItem['key']): ReadinessItem => ({ key, label: key, state: 'done' });
 
 describe('check-in rules', () => {
+  it('allows a bib range for every day of a ten-day program', () => {
+    const ranges = Array.from({ length: 10 }, (_, index) => ({ scope: `day_${index}`, first: 100, last: 199 }));
+    expect(bibSettingsSchema.safeParse({ scope: 'day', ranges }).success).toBe(true);
+    expect(bibSettingsSchema.safeParse({ scope: 'day', ranges: [...ranges, { scope: 'day_10', first: 100, last: 199 }] }).success).toBe(false);
+  });
+
   it('is ready only when paid and every requirement is done', () => {
     expect(checkInResult({ payment: 'confirmed', entriesToday: 1, readiness: [done('license'), done('waiver')] }).ready).toBe(true);
   });

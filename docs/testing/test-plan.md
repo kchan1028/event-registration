@@ -264,6 +264,8 @@ Run the reviewed-draft cases in `tests/auth.test.ts`: an older draft, another li
 
 For first publication of a copy or a saved-template draft, run `tests/copy-event.test.ts`, `tests/org-templates.test.ts`, and `e2e/copy-event.spec.ts`. Verify refusal without acknowledgement, stale revision refusal, preserved source provenance after an ordinary save, and successful first publication after review. In `e2e/org-templates.spec.ts`, verify that fields removed before first publication are absent from the public copy and still offered by the source. Later publications use the normal publishing checks.
 
+`e2e/template-screens.spec.ts` checks that an organizer can save and reload ten days and their separate races and that the API refuses an eleventh day. `tests/checkin.test.ts` checks that bib settings accept ten day ranges.
+
 For a copied program with junior overrides, `e2e/template-screens.spec.ts` checks the published field name, fee, duration, and start time in both editions.
 
 ### Waiver acceptance evidence

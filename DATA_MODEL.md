@@ -636,7 +636,7 @@ The row is written before Stripe is called, so its amount is reserved against th
 | Column | Notes |
 |---|---|
 | `event_id` | Primary key; references `events`. One row per event |
-| `settings_json` | Bib scope (`weekend` or per day) and number ranges per scope |
+| `settings_json` | Bib scope (`weekend` or per day) and up to ten number ranges |
 | `updated_at` | |
 
 ### automatic_bib_jobs
@@ -874,7 +874,7 @@ Resolution items for paid entries affected by a published change (migration 12).
 | `event` | Name, time zone, venue, demo flag and notice |
 | `ruleSet` | Rule source and season |
 | `registration` | Bundles, discounts, fees, and related settings, including `refundRules` (refund and credit steps, how withdrawals are paid back, and what riders get when the organizer cancels; null when none are set) and `refundPolicy` (extra notes). Orders keep the rules of the version they were sold under because they point at that version |
-| `days` | 1 to 7 race days |
+| `days` | 1 to 10 race days |
 | `races` | Up to 20 races, each on a day: road race, criterium, or individual time trial (`time_trial`, November 29, 2026) |
 | `displayGroups` | Up to 40 headers that group categories for display; they never set limits |
 | `startGroups` | Up to 100, each in a race, with start and staging times and an optional field limit. Optional `intervalSeconds` (10 to 300, November 29, 2026): in a time-trial race, the seconds between riders, with the start time as the first rider's |
