@@ -3,7 +3,7 @@ import { href } from '../App';
 import { api, type ApiError } from '../api';
 import { Field } from '../ui';
 
-const searchLabels = { name: 'Rider name', team: 'Team name', orderNumber: 'Order reference' } as const;
+const searchLabels = { name: 'Rider name', team: 'Team name', eventName: 'Event name', orderNumber: 'Order reference' } as const;
 
 export function ParticipantSearch({ eventId }: { eventId: string }) {
   const [value, setValue] = useState('');
@@ -20,7 +20,8 @@ export function ParticipantSearch({ eventId }: { eventId: string }) {
     setResult(null);
     try {
       const term = value.trim();
-      const query = field === 'orderNumber' ? { orderNumber: term } : field === 'team' ? { team: term } : { name: term };
+      const query = field === 'orderNumber' ? { orderNumber: term } : field === 'eventName' ? { eventName: term }
+        : field === 'team' ? { team: term } : { name: term };
       setResult(await api.searchParticipantOrders(eventId, query));
     } catch (failure) {
       setError((failure as ApiError).message);
@@ -42,6 +43,7 @@ export function ParticipantSearch({ eventId }: { eventId: string }) {
           }}>
             <option value="name">Rider name</option>
             <option value="team">Team</option>
+            <option value="eventName">Event name</option>
             <option value="orderNumber">Order reference</option>
           </select>
         )}</Field>
