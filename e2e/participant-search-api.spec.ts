@@ -13,6 +13,7 @@ type Rider = {
   team?: string;
   emergencyName?: string;
   licenseCategory?: string;
+  licenseNumber?: string;
 };
 
 async function publishedDemo(request: APIRequestContext) {
@@ -35,7 +36,7 @@ async function place(request: APIRequestContext, eventId: string, config: EventC
       selfRegistrationConfirmed: true,
       rider: {
         firstName: rider.firstName, lastName: rider.lastName, email: rider.email, team: rider.team ?? '',
-        racingAge: 40, licenseCategory: rider.licenseCategory ?? '3', licenseType: 'annual', competitionClass: 'men',
+        licenseNumber: rider.licenseNumber ?? '', racingAge: 40, licenseCategory: rider.licenseCategory ?? '3', licenseType: 'annual', competitionClass: 'men',
         collegiateDivision: null, guardian: null,
         emergencyContact: { name: rider.emergencyName ?? 'Zelda Contactonly', phone: '555-555-0199' },
       },
@@ -57,11 +58,12 @@ async function place(request: APIRequestContext, eventId: string, config: EventC
 
 test('participant search matches every rider or team word, ignores unpaid and non-name fields, and rejects a bad query', async ({ page }) => {
   const { eventId, eventUrl, config } = await publishedDemo(page.request);
-  const rider = { firstName: 'Nia', lastName: 'Searchbound', email: 'nia.searchbound@example.test', team: 'Veloteamunique' };
+  const rider = { firstName: 'Nia', lastName: 'Searchbound', email: 'nia.searchbound@example.test', team: 'Veloteamunique', licenseNumber: 'FICT-1234' };
   const paid = await place(page.request, eventId, config, 'api-paid', rider, true);
   const held = await place(page.request, eventId, config, 'api-held', { ...rider, email: 'held.searchbound@example.test' }, false);
   const other = await place(page.request, eventId, config, 'api-other', {
     firstName: 'Nia', lastName: 'Othername', email: 'nia.othername@example.test', team: 'Unique Others',
+    licenseNumber: 'FICT-12345',
   }, true);
   const searchUrl = `${eventUrl}/participant-search`;
 
@@ -101,6 +103,9 @@ test('participant search matches every rider or team word, ignores unpaid and no
   expect((await page.request.post(searchUrl, {
     headers: { Authorization: 'Bearer test:participant-outsider@example.test' }, data: { bib: 7 },
   })).status()).toBe(404);
+  expect((await page.request.post(searchUrl, {
+    headers: { Authorization: 'Bearer test:participant-outsider@example.test' }, data: { licenseNumber: 'FICT-1234' },
+  })).status()).toBe(404);
 
   const teamOrder = {
     orderId: paid.id,
@@ -139,6 +144,48 @@ test('participant search matches every rider or team word, ignores unpaid and no
     error: 'Some fields are not valid.',
     details: [{ path: '', message: 'Enter one search term.' }],
   });
+
+  const byLicense = await page.request.post(searchUrl, { data: { licenseNumber: 'fict 1234' } });
+  expect(byLicense.status(), await byLicense.text()).toBe(200);
+  expect(byLicense.headers()['cache-control']).toBe('no-store');
+  const licenseBody = {
+    more: false,
+    orders: [{
+      orderId: paid.id,
+      eventId,
+      eventName: config.event.name,
+      riderName: 'Nia Searchbound',
+      eventDemo: true,
+      orderNumber: paid.orderNumber,
+    }],
+  };
+  expect(await byLicense.json()).toMatchObject({ more: false, orders: [{ orderId: paid.id }] });
+  expect(await byLicense.json()).toEqual(licenseBody);
+  expect(await byLicense.text()).not.toContain('FICT-1234');
+  expect(await byLicense.text()).not.toContain('FICT1234');
+  expect(await byLicense.text()).not.toContain(held.id);
+  expect(await byLicense.text()).not.toContain(other.id);
+  const byPunctuation = await page.request.post(searchUrl, { data: { licenseNumber: 'fict/1234' } });
+  expect(byPunctuation.status(), await byPunctuation.text()).toBe(200);
+  expect(await byPunctuation.json()).toEqual(licenseBody);
+  const partialLicense = await page.request.post(searchUrl, { data: { licenseNumber: '1234' } });
+  expect(await partialLicense.json()).toEqual({ more: false, orders: [] });
+  const byLongerLicense = await page.request.post(searchUrl, { data: { licenseNumber: 'fict-12345' } });
+  expect(byLongerLicense.status(), await byLongerLicense.text()).toBe(200);
+  expect(await byLongerLicense.json()).toEqual({
+    more: false,
+    orders: [{
+      orderId: other.id,
+      eventId,
+      eventName: config.event.name,
+      riderName: 'Nia Othername',
+      eventDemo: true,
+      orderNumber: other.orderNumber,
+    }],
+  });
+  expect(await byLongerLicense.text()).not.toContain('FICT-12345');
+  expect(await byLongerLicense.text()).not.toContain('FICT12345');
+  expect(await byLongerLicense.text()).not.toContain(paid.id);
 
   const byFirstName = await page.request.post(searchUrl, { data: { name: 'Nia' } });
   expect((await byFirstName.json() as { orders: { orderId: string }[] }).orders.map((order) => order.orderId)).toEqual([other.id, paid.id]);
@@ -271,6 +318,12 @@ test('participant search matches every rider or team word, ignores unpaid and no
     { bib: 7, eventName: 'Valley' },
     { bib: 7, categoryName: 'Masters' },
     { bib: 7, orderNumber: paid.orderNumber },
+    { licenseNumber: 'FICT-1234', name: 'Nia' },
+    { licenseNumber: 'FICT-1234', team: 'Veloteamunique' },
+    { licenseNumber: 'FICT-1234', eventName: 'Valley' },
+    { licenseNumber: 'FICT-1234', categoryName: 'Masters' },
+    { licenseNumber: 'FICT-1234', orderNumber: paid.orderNumber },
+    { licenseNumber: 'FICT-1234', bib: 7 },
   ]) {
     const mixed = await page.request.post(searchUrl, { data });
     expect(mixed.status(), JSON.stringify(data)).toBe(400);
@@ -314,12 +367,43 @@ test('participant search matches every rider or team word, ignores unpaid and no
     expect(rejected.status(), JSON.stringify(bib)).toBe(400);
     expect(await rejected.json(), JSON.stringify(bib)).toEqual({ error: 'Some fields are not valid.', details });
   }
+  for (const licenseNumber of ['', '   ', '---', '!!']) {
+    const rejected = await page.request.post(searchUrl, { data: { licenseNumber } });
+    expect(rejected.status(), JSON.stringify(licenseNumber)).toBe(400);
+    expect(await rejected.json(), JSON.stringify(licenseNumber)).toEqual({
+      error: 'Some fields are not valid.',
+      details: [
+        { path: 'licenseNumber', message: 'Enter the full license number.' },
+        { path: '', message: 'Enter one search term.' },
+      ],
+    });
+  }
+  const tooLongLicense = await page.request.post(searchUrl, { data: { licenseNumber: 'a'.repeat(31) } });
+  expect(tooLongLicense.status()).toBe(400);
+  expect(await tooLongLicense.json()).toEqual({
+    error: 'Some fields are not valid.',
+    details: [{ path: 'licenseNumber', message: 'Too big: expected string to have <=30 characters' }],
+  });
+  expect(await (await page.request.post(searchUrl, { data: { licenseNumber: 'a'.repeat(30) } })).json()).toEqual({ more: false, orders: [] });
+  for (const [licenseNumber, message] of [
+    [null, 'Invalid input: expected string, received null'],
+    [1234, 'Invalid input: expected string, received number'],
+    [true, 'Invalid input: expected string, received boolean'],
+  ] as const) {
+    const rejected = await page.request.post(searchUrl, { data: { licenseNumber } });
+    expect(rejected.status(), JSON.stringify(licenseNumber)).toBe(400);
+    expect(await rejected.json(), JSON.stringify(licenseNumber)).toEqual({
+      error: 'Some fields are not valid.',
+      details: [{ path: 'licenseNumber', message }],
+    });
+  }
 });
 
 test('registration managers can search, and finance and check-in cannot', async ({ page, browser, baseURL }) => {
   const { eventId, organizationId, eventUrl, config } = await publishedDemo(page.request);
   const paid = await place(page.request, eventId, config, 'role-paid', {
     firstName: 'Nia', lastName: 'Searchbound', email: 'nia.searchbound@example.test', team: 'Roleclubunique',
+    licenseNumber: 'ROLE-77',
   }, true);
   const searchUrl = `${eventUrl}/participant-search`;
   const openAs = async (email: string, role: string) => {
@@ -398,6 +482,22 @@ test('registration managers can search, and finance and check-in cannot', async 
     expect(allowedBib.status(), await allowedBib.text()).toBe(200);
     expect(allowedBib.headers()['cache-control']).toBe('no-store');
     expect(await allowedBib.json()).toEqual({ more: false, orders: [] });
+    const allowedLicense = await managerContext.request.post(searchUrl, { data: { licenseNumber: ' role-77 ' } });
+    expect(allowedLicense.status(), await allowedLicense.text()).toBe(200);
+    expect(allowedLicense.headers()['cache-control']).toBe('no-store');
+    expect(await allowedLicense.json()).toEqual({
+      more: false,
+      orders: [{
+        orderId: paid.id,
+        eventId,
+        eventName: config.event.name,
+        riderName: 'Nia Searchbound',
+        eventDemo: true,
+        orderNumber: paid.orderNumber,
+      }],
+    });
+    expect(await allowedLicense.text()).not.toContain('ROLE-77');
+    expect(await allowedLicense.text()).not.toContain('ROLE77');
     const financeDenied = await financeContext.request.post(searchUrl, { data: { name: 'Searchbound' } });
     expect(financeDenied.status()).toBe(403);
     expect((await financeContext.request.post(searchUrl, { data: { eventName: config.event.name } })).status()).toBe(403);
@@ -406,8 +506,11 @@ test('registration managers can search, and finance and check-in cannot', async 
     expect((await financeContext.request.post(searchUrl, { data: { categoryName: 'Masters 35' } })).status()).toBe(403);
     const financeBib = await financeContext.request.post(searchUrl, { data: { bib: 7 } });
     expect(financeBib.status()).toBe(403);
+    const financeLicense = await financeContext.request.post(searchUrl, { data: { licenseNumber: 'ROLE-77' } });
+    expect(financeLicense.status()).toBe(403);
     expect(await financeDenied.json()).toEqual({ error: 'Your role in this organization does not allow this.' });
     expect(await financeBib.json()).toEqual({ error: 'Your role in this organization does not allow this.' });
+    expect(await financeLicense.json()).toEqual({ error: 'Your role in this organization does not allow this.' });
 
     const volunteerDenied = await volunteerContext.request.post(searchUrl, { data: { name: 'Searchbound' } });
     expect(volunteerDenied.status()).toBe(403);
@@ -427,6 +530,9 @@ test('registration managers can search, and finance and check-in cannot', async 
     const volunteerBib = await volunteerContext.request.post(searchUrl, { data: { bib: 7 } });
     expect(volunteerBib.status()).toBe(403);
     expect(await volunteerBib.json()).toEqual({ error: 'Your role in this organization does not allow this.' });
+    const volunteerLicense = await volunteerContext.request.post(searchUrl, { data: { licenseNumber: 'ROLE-77' } });
+    expect(volunteerLicense.status()).toBe(403);
+    expect(await volunteerLicense.json()).toEqual({ error: 'Your role in this organization does not allow this.' });
   } finally {
     await managerContext.close();
     await financeContext.close();
@@ -507,7 +613,7 @@ test('participant search includes a confirmed order from another event in the or
   expect((await publishReviewed(page.request, `/api/events/${same.id}`, { acknowledgeWarnings: true })).status()).toBe(200);
   const secondConfig = (await (await page.request.get(`/api/events/${same.id}`)).json() as { config: EventConfig }).config;
 
-  const rider = { firstName: 'Ada', lastName: 'Crossorg', email: 'ada.crossorg@example.test', team: 'Crossclubunique' };
+  const rider = { firstName: 'Ada', lastName: 'Crossorg', email: 'ada.crossorg@example.test', team: 'Crossclubunique', licenseNumber: 'CROSS-55' };
   const here = await place(page.request, eventId, config, 'cross-here', rider, true);
   const there = await place(page.request, same.id, secondConfig, 'cross-there', { ...rider, email: 'ada.crossorg.there@example.test' }, true);
   const outside = await publishedDemo(page.request);
@@ -617,6 +723,13 @@ test('participant search includes a confirmed order from another event in the or
       },
     ],
   });
+  const byLicense = await page.request.post(`${eventUrl}/participant-search`, { data: { licenseNumber: 'cross 55' } });
+  expect(byLicense.status(), await byLicense.text()).toBe(200);
+  expect(byLicense.headers()['cache-control']).toBe('no-store');
+  expect(await byLicense.json()).toEqual(await found.json());
+  expect(JSON.stringify(await byLicense.json())).not.toContain(outsideOrder.id);
+  expect(await byLicense.text()).not.toContain('CROSS-55');
+  expect(await byLicense.text()).not.toContain('CROSS55');
 
   const byTeam = await page.request.post(`${eventUrl}/participant-search`, { data: { team: 'crossclub' } });
   expect(byTeam.status(), await byTeam.text()).toBe(200);

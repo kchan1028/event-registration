@@ -353,3 +353,40 @@ test('a template has to be a published setup, and a hidden character in a name i
     details: [{ path: 'name', message: 'Name the new event.' }],
   });
 });
+
+test('an organizer removes unavailable fields from a copied edition before publication', async ({ page }) => {
+  const { eventUrl } = await publishedDemo(page);
+  const copied = await page.request.post(`${eventUrl}/copy`, { data: { name: 'Fictional Friday program' } });
+  expect(copied.status()).toBe(201);
+  const draft = await copied.json() as { id: string; config: EventConfig; revision: number };
+  const copiedUrl = `/api/events/${draft.id}`;
+  const publicUrl = `/api/public/events/${draft.id}`;
+  expect((await page.request.get(publicUrl)).status()).toBe(409);
+
+  const unavailableCodes = ['CR-J1014', 'CR-45'];
+  const unavailable = draft.config.categories.filter((category) => unavailableCodes.includes(category.timingCode));
+  expect(unavailable).toHaveLength(unavailableCodes.length);
+  const unavailableIds = new Set(unavailable.map((category) => category.id));
+  const config = draft.config;
+  config.categories = config.categories.filter((category) => !unavailableIds.has(category.id));
+  config.startGroups = config.startGroups.filter((group) => config.categories.some((category) => category.startGroupId === group.id));
+  const saved = await page.request.put(`${copiedUrl}/config`, { data: { config, revision: draft.revision } });
+  expect(saved.status(), await saved.text()).toBe(200);
+  const published = await publishReviewed(page.request, copiedUrl, { acknowledgeWarnings: true, acknowledgeCopiedReview: true });
+  expect(published.status(), await published.text()).toBe(200);
+
+  const storefront = await page.request.get(publicUrl);
+  expect(storefront.ok()).toBe(true);
+  const friday = await storefront.json() as { config: EventConfig; remaining: Record<string, number | null> };
+  const fridayCodes = friday.config.categories.map((category) => category.timingCode);
+  expect(fridayCodes).toContain('CR-P12');
+  for (const category of unavailable) {
+    expect(fridayCodes).not.toContain(category.timingCode);
+    expect(friday.remaining[category.id]).toBeUndefined();
+  }
+
+  const source = await page.request.get(eventUrl.replace('/api/events/', '/api/public/events/'));
+  expect(source.ok()).toBe(true);
+  const saturday = await source.json() as { config: EventConfig };
+  expect(saturday.config.categories.map((category) => category.timingCode)).toEqual(expect.arrayContaining(unavailableCodes));
+});

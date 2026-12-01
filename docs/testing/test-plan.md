@@ -262,7 +262,9 @@ Run the waiver cases in `tests/auth.test.ts` (publisher; required, ignored, malf
 
 Run the reviewed-draft cases in `tests/auth.test.ts`: an older draft, another live version, a missing or malformed review, refusal before any acknowledgement, replay, and two simultaneous publishes. Run `e2e/organizer.spec.ts` for a first and a later publish after a draft was saved elsewhere, with a warning acknowledgement cleared on reload; a reply carrying another client's newer draft; an edit put back before autosave; a failed autosave and Save again; and keyboard focus after each recovery. Publishing is shared test setup, so a change to its request also runs every API file and browser spec that publishes, and the [local restore rehearsal](../runbooks/local-backup-restore.md), whose script publishes.
 
-For first publication of a copy or a saved-template draft, run `tests/copy-event.test.ts`, `tests/org-templates.test.ts`, and `e2e/copy-event.spec.ts`. Verify refusal without acknowledgement, stale revision refusal, preserved source provenance after an ordinary save, and successful first publication after review. Later publications use the normal publishing checks.
+For first publication of a copy or a saved-template draft, run `tests/copy-event.test.ts`, `tests/org-templates.test.ts`, and `e2e/copy-event.spec.ts`. Verify refusal without acknowledgement, stale revision refusal, preserved source provenance after an ordinary save, and successful first publication after review. In `e2e/org-templates.spec.ts`, verify that fields removed before first publication are absent from the public copy and still offered by the source. Later publications use the normal publishing checks.
+
+For a copied program with junior overrides, `e2e/template-screens.spec.ts` checks the published field name, fee, duration, and start time in both editions.
 
 ### Waiver acceptance evidence
 
@@ -280,11 +282,13 @@ Run `tests/email.test.ts` for a mocked Resend refusal, timeout, network failure,
 
 `e2e/case-studies.spec.ts` follows a fictional two-day purchase through organizer license review, weekend bib reuse, repeat check-in and locked per-race CSV downloads. After a second-day withdrawal and simulated partial refund, verify the exact remaining entry with its original bib and checked-in status in the current export, the removal in the lock revision, one refund ledger row and identical saved CSV contents. Compare the local reconciliation CSV with the order and withdrawn entry. Require distinct declined and successful simulated attempts and one successful entry-linked refund. Provider reconciliation and the automated race-day rehearsal are separate gates.
 
+The three-stage scenario in `e2e/omnium-timer-export.spec.ts` also checks that a junior rider can purchase two standalone entries and receives no time-trial entry when that stage is restricted to adults.
+
 The Berkeley case in the same spec creates its own fictional organization and event and checks the $130 package and separate Saturday and Sunday purchases. With a two-place limit for the shared criterium start, a full field must reject the whole next package and leave no hold. Transfer the first package's road entry without changing its paid amount. After both days, compare confirmed entries by day and check the simulated payment, partial refund and weekend total against the finance export. Hand the same event to a successor in a separate session. Check that they can read the same finance results and publish a new edition without inheriting orders or changing the original venue.
 
 ### Participant search
 
-Run `e2e/participant-search-api.spec.ts` for rider, team, and published event and category name matching, exact order references, organization isolation, confirmed orders, role restrictions, validation, and the 25-result limit. Run `e2e/participant-search-screen.spec.ts` for the organizer search, event links, result limits, retry after failure, and active and released bibs.
+Run `e2e/participant-search-api.spec.ts` for rider, team, and published event and category name matching, exact order references and full license numbers, organization isolation, confirmed orders, role restrictions, validation, and the 25-result limit. Run `e2e/participant-search-screen.spec.ts` for the organizer search, event links, result limits, retry after failure, and active and released bibs.
 
 ### Prior-year registration pace
 

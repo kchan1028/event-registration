@@ -47,12 +47,12 @@ Links in the table identify local browser coverage. The remaining exercises are 
 | ID | Exercise | Expected result |
 |---|---|---|
 | [T01](../../../e2e/preset-picker.spec.ts) | Reuse masters presets in Berkeley with separate road starts and a combined crit start | Distinct entries/classifications and an explicit combined capacity; no new full-event template needed |
-| T02 | Copy Tulsa Saturday to Friday | Organizer must remove unavailable categories; no Friday novice/junior entries are invented |
+| [T02](../../../e2e/org-templates.spec.ts) | Copy a fictional program and remove its junior and beginner fields to rehearse the Tulsa scenario | The published copy omits both fields and the source program still offers them |
 | T03 | Build Chicago's first and second five-day category programs | Category definitions and start memberships can change by day; no forced ten-day package for every category |
 | T04 | Add Chicago's separate daily versus overall classification mappings | One entry can carry explicitly approved mappings without consuming another place; no automatic nested-age eligibility |
-| T05 | Assemble a Golden State junior option with TT marked unavailable | No nonexistent TT entry or mandatory all-three purchase is generated |
+| [T05](../../../e2e/omnium-timer-export.spec.ts) | Rehearse the Golden State junior scenario with a fictional time trial restricted to adults | The junior rider can purchase the road race and criterium without the time trial or the three-stage package |
 | T06 | Import Golden State's conflicting date labels or CBR's contradictory limits/time | Preserve the source values, show a review issue, and prevent automatic approval; do not guess a correction |
-| T07 | Copy a CBR regular event to the Roger Millikan program | Junior categories, fees, durations, and times can be overridden without changing other series events |
+| [T07](../../../e2e/template-screens.spec.ts) | Copy a fictional series event and adjust its junior field to rehearse the Roger Millikan scenario | The copy publishes the revised junior category name, fee, duration, and start time while the source retains its original values |
 | T08 | Model Redlands professional stages beside a standalone public criterium | A public purchase never grants entry to the invitational/team program; unsupported workflow stays visibly unresolved |
 | T09 | Associate a series award or pass with only approved component races | Buying more/fewer races cannot silently change award eligibility; missing cross-day mappings require review |
 | [T10](../../../e2e/org-templates.spec.ts) | Create a next-edition draft from a saved weekend template | Fresh IDs, remapped references, no copied orders, and [checklist acknowledgement before first publication](../../../e2e/template-screens.spec.ts) |
