@@ -68,7 +68,7 @@ Financial-preflight reads require current event finance authority and an event-s
 
 ## Participant search
 
-Searching across events requires `entries.manage` and stays within the selected event’s organization. Results contain the rider name, event name and order reference for confirmed orders. Order references require the full displayed value and use the same organization scope. Team searches also return the matching team name. Search terms are sent in the request body. Responses disable HTTP caching.
+Searching across events requires `entries.manage` and stays within the selected event’s organization. Results contain the rider name, event name and order reference for confirmed orders. Event search uses the published event name. Order references require the full displayed value and use the same organization scope. Team searches also return the matching team name. Search terms are sent in the request body. Responses disable HTTP caching.
 
 ## Registration pace
 

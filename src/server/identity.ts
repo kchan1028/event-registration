@@ -92,14 +92,16 @@ export function createIdentity(db: Db, orders: Orders, clock: () => Date) {
       );
     },
 
-    async searchParticipantOrders(eventId: string, query: { name?: string; team?: string; orderNumber?: string }) {
+    async searchParticipantOrders(eventId: string, query: { name?: string; team?: string; orderNumber?: string; eventName?: string }) {
+      const words = (query.eventName ?? query.team ?? query.name)?.split(/\s+/u) ?? [];
+      const field = query.eventName !== undefined ? 'event' : query.team !== undefined ? 'team' : 'name';
       // The order reference uses the same saved-version prefix and ID slice as formatOrderNumber.
       const rows = await db.all<{
         orderId: string; eventId: string; eventName: string; riderName: string; team: string | null; eventDemo: boolean; orderDemo: boolean;
       }>(
         `SELECT o.id AS "orderId", e.id AS "eventId", v.config_json #>> '{event,name}' AS "eventName",
                 concat_ws(' ', o.rider_json ->> 'firstName', o.rider_json ->> 'lastName') AS "riderName",
-                CASE WHEN $3::boolean THEN o.rider_json ->> 'team' END AS team,
+                CASE WHEN $3::text = 'team' THEN o.rider_json ->> 'team' END AS team,
                 (v.config_json #>> '{event,isDemo}') = 'true' AS "eventDemo",
                 (ov.config_json #>> '{event,isDemo}') = 'true' AS "orderDemo"
          FROM orders o
@@ -114,12 +116,14 @@ export function createIdentity(db: Db, orders: Orders, clock: () => Date) {
            ))
            AND NOT EXISTS (
              SELECT 1 FROM unnest($2::text[]) AS term(word)
-             WHERE strpos(lower(CASE WHEN $3::boolean THEN coalesce(o.rider_json ->> 'team', '')
+             WHERE strpos(lower(CASE $3::text
+               WHEN 'team' THEN coalesce(o.rider_json ->> 'team', '')
+               WHEN 'event' THEN v.config_json #>> '{event,name}'
                ELSE concat_ws(' ', o.rider_json ->> 'firstName', o.rider_json ->> 'lastName') END), lower(term.word)) = 0
            )
          ORDER BY o.created_at DESC, o.seq DESC, o.id
          LIMIT 26`,
-        [eventId, (query.team ?? query.name)?.split(/\s+/u) ?? [], query.team !== undefined, query.orderNumber ?? null],
+        [eventId, words, field, query.orderNumber ?? null],
       );
       return {
         more: rows.length > 25,

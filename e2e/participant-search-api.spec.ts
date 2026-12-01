@@ -261,6 +261,7 @@ test('registration managers can search, and finance and check-in cannot', async 
     });
     const financeDenied = await financeContext.request.post(searchUrl, { data: { name: 'Searchbound' } });
     expect(financeDenied.status()).toBe(403);
+    expect((await financeContext.request.post(searchUrl, { data: { eventName: config.event.name } })).status()).toBe(403);
     expect((await financeContext.request.post(searchUrl, { data: { orderNumber: paid.orderNumber } })).status()).toBe(403);
     expect((await financeContext.request.post(searchUrl, { data: { team: 'Veloteamunique' } })).status()).toBe(403);
     expect(await financeDenied.json()).toEqual({ error: 'Your role in this organization does not allow this.' });
@@ -378,6 +379,13 @@ test('participant search includes a confirmed order from another event in the or
   });
   expect(foreignReference.status()).toBe(200);
   expect(await foreignReference.json()).toEqual({ more: false, orders: [] });
+  const byEvent = await page.request.post(`${eventUrl}/participant-search`, { data: { eventName: 'FICTIONAL Second' } });
+  expect(byEvent.status(), await byEvent.text()).toBe(200);
+  expect(await byEvent.json()).toMatchObject({ more: false, orders: [{ orderId: there.id, eventName: 'Second fictional event' }] });
+  const byDemoEvent = await page.request.post(`${eventUrl}/participant-search`, { data: { eventName: outside.config.event.name } });
+  expect(byDemoEvent.status(), await byDemoEvent.text()).toBe(200);
+  expect(await byDemoEvent.json()).toMatchObject({ more: false, orders: [{ orderId: here.id }] });
+
   const partialReference = await page.request.post(`${eventUrl}/participant-search`, {
     data: { orderNumber: there.orderNumber.slice(0, -1) },
   });

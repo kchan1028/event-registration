@@ -294,7 +294,7 @@ test('participant search includes a confirmed order from another event in the or
   await expect(teamItems.nth(1).getByText('Demo', { exact: true })).toBeVisible();
   await expect(search.getByRole('list', { name: 'Matching orders' })).not.toContainText(elsewhere.orderNumber);
   await expect(search.getByRole('list', { name: 'Matching orders' })).not.toContainText(rider.email);
-  await expect(search.getByLabel('Search by').locator('option')).toHaveText(['Rider name', 'Team', 'Order reference']);
+  await expect(search.getByLabel('Search by').locator('option')).toHaveText(['Rider name', 'Team', 'Event name', 'Order reference']);
   await search.getByLabel('Search by').selectOption('orderNumber');
   await expect(search.getByRole('list', { name: 'Matching orders' })).toHaveCount(0);
   const reference = search.getByRole('searchbox', { name: 'Order reference' });
@@ -339,4 +339,10 @@ test('participant search includes a confirmed order from another event in the or
   await expect(items.first().getByText('Demo', { exact: true })).toBeVisible();
   await expect(search.getByRole('list', { name: 'Matching orders' })).not.toContainText(there.orderNumber);
   await expect(search.getByRole('list', { name: 'Matching orders' })).not.toContainText(rider.email);
+  await search.getByLabel('Search by').selectOption('eventName');
+  await search.getByRole('searchbox', { name: 'Event name' }).fill('Second fictional');
+  await search.getByRole('button', { name: 'Search participants' }).click();
+  await expect(items).toHaveCount(1);
+  await expect(items.first()).toContainText(there.orderNumber);
+
 });
