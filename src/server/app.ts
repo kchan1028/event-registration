@@ -1078,7 +1078,13 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
     const { id } = await onEvent(req, 'entries.manage');
     const term = z.string().trim().min(3).max(100).refine((s) => !s.includes('\0'));
     const orderNumber = z.string().trim().toUpperCase().regex(/^(?:CR|DEMO)-[A-F0-9]{8}$/, 'Enter the full order reference.');
-    const query = z.object({ name: term.optional(), team: term.optional(), eventName: term.optional(), categoryName: term.optional(), orderNumber: orderNumber.optional(), bib: bibNumberSchema.optional() })
+    const licenseNumber = z.string().trim().max(30)
+      .transform((value) => value.replace(/[^a-z0-9]/gi, '').toUpperCase())
+      .pipe(z.string().min(1, 'Enter the full license number.'));
+    const query = z.object({
+      name: term.optional(), team: term.optional(), eventName: term.optional(), categoryName: term.optional(),
+      orderNumber: orderNumber.optional(), bib: bibNumberSchema.optional(), licenseNumber: licenseNumber.optional(),
+    })
       .refine((value) => Object.values(value).filter(Boolean).length === 1, 'Enter one search term.')
       .parse(req.body);
     reply.header('Cache-Control', 'no-store');

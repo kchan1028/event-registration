@@ -284,7 +284,7 @@ The Berkeley case in the same spec creates its own fictional organization and ev
 
 ### Participant search
 
-Run `e2e/participant-search-api.spec.ts` for rider, team, and published event and category name matching, exact order references, organization isolation, confirmed orders, role restrictions, validation, and the 25-result limit. Run `e2e/participant-search-screen.spec.ts` for the organizer search, event links, result limits, retry after failure, and active and released bibs.
+Run `e2e/participant-search-api.spec.ts` for rider, team, and published event and category name matching, exact order references and full license numbers, organization isolation, confirmed orders, role restrictions, validation, and the 25-result limit. Run `e2e/participant-search-screen.spec.ts` for the organizer search, event links, result limits, retry after failure, and active and released bibs.
 
 ### Prior-year registration pace
 

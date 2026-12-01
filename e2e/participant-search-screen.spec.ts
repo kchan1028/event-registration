@@ -16,6 +16,7 @@ type Rider = {
   team?: string;
   emergencyName?: string;
   licenseCategory?: string;
+  licenseNumber?: string;
 };
 
 async function publishedDemo(request: APIRequestContext) {
@@ -38,7 +39,7 @@ async function place(request: APIRequestContext, eventId: string, config: EventC
       selfRegistrationConfirmed: true,
       rider: {
         firstName: rider.firstName, lastName: rider.lastName, email: rider.email, team: rider.team ?? '',
-        racingAge: 40, licenseCategory: rider.licenseCategory ?? '3', licenseType: 'annual', competitionClass: 'men',
+        licenseNumber: rider.licenseNumber ?? '', racingAge: 40, licenseCategory: rider.licenseCategory ?? '3', licenseType: 'annual', competitionClass: 'men',
         collegiateDivision: null, guardian: null,
         emergencyContact: { name: rider.emergencyName ?? 'Zelda Contactonly', phone: '555-555-0199' },
       },
@@ -64,7 +65,7 @@ function searchSection(page: Page) {
 
 test('an organizer finds a confirmed rider by name or team and skips an unpaid order', { tag: '@smoke' }, async ({ page }) => {
   const { eventId, organizationId, config } = await publishedDemo(page.request);
-  const rider = { firstName: 'Nia', lastName: 'Searchbound', email: 'nia.searchbound@example.test', team: 'Veloteamunique' };
+  const rider = { firstName: 'Nia', lastName: 'Searchbound', email: 'nia.searchbound@example.test', team: 'Veloteamunique', licenseNumber: 'FICT-1234' };
   const paid = await place(page.request, eventId, config, 'smoke-paid', rider, true);
   const held = await place(page.request, eventId, config, 'smoke-held', { ...rider, email: 'held.searchbound@example.test' }, false);
 
@@ -155,6 +156,41 @@ test('an organizer finds a confirmed rider by name or team and skips an unpaid o
   await page.goto(`/#/events/${id}/registrations`);
   await expect(page.getByText('Riders can register once the event is published.')).toBeVisible();
   await expect(page.getByText('Search participants across events', { exact: true })).toHaveCount(0);
+  await page.goto(`/#/events/${eventId}/registrations`);
+  await page.getByText('Search participants across events', { exact: true }).click();
+  await search.getByLabel('Search by').selectOption('licenseNumber');
+  const license = search.getByRole('searchbox', { name: 'License number' });
+  await expect(license).toHaveValue('');
+  await expect(license).toHaveAccessibleDescription('Enter the full license number.');
+  await expect(license).toHaveAttribute('maxLength', '30');
+  await expect(submit).toBeDisabled();
+  for (const value of ['---', '   ', '/']) {
+    await license.fill(value);
+    await expect(submit, value).toBeDisabled();
+  }
+  await license.fill('f');
+  await expect(submit).toBeEnabled();
+  await license.fill(`${'A'.repeat(31)}`);
+  await expect(license).toHaveValue('A'.repeat(30));
+  await search.getByRole('searchbox', { name: 'License number' }).fill('fict1234');
+  await submit.click();
+  await expect(matches).toContainText(paid.orderNumber);
+  await expect(matches).not.toContainText('FICT-1234');
+  await expect(matches.getByRole('listitem')).toHaveCount(1);
+  await expect(matches).not.toContainText(held.orderNumber);
+  await expect(matches).not.toContainText('FICT1234');
+  await license.fill('  fict-1234  ');
+  const postedLicense = page.waitForRequest((request) => request.method() === 'POST' && request.url().includes('/participant-search'));
+  await submit.click();
+  expect((await postedLicense).postDataJSON()).toEqual({ licenseNumber: 'fict-1234' });
+  await expect(search.getByRole('status')).toHaveText('Found 1 confirmed order.');
+  await expect(matches).toContainText(paid.orderNumber);
+  await expect(matches).not.toContainText('FICT-1234');
+  await license.fill('FICT-9999');
+  await submit.click();
+  await expect(search.getByRole('status')).toHaveText('No confirmed orders matched.');
+  await expect(matches).toHaveCount(0);
+
 });
 
 test('participant search shows the newest 25 confirmed orders', async ({ page }) => {
@@ -305,7 +341,7 @@ test('participant search includes a confirmed order from another event in the or
   await expect(teamItems.nth(1).getByText('Demo', { exact: true })).toBeVisible();
   await expect(search.getByRole('list', { name: 'Matching orders' })).not.toContainText(elsewhere.orderNumber);
   await expect(search.getByRole('list', { name: 'Matching orders' })).not.toContainText(rider.email);
-  await expect(search.getByLabel('Search by').locator('option')).toHaveText(['Rider name', 'Team', 'Event name', 'Category name', 'Order reference', 'Bib number']);
+  await expect(search.getByLabel('Search by').locator('option')).toHaveText(['Rider name', 'Team', 'Event name', 'Category name', 'Order reference', 'Bib number', 'License number']);
   await search.getByLabel('Search by').selectOption('orderNumber');
   await expect(search.getByRole('list', { name: 'Matching orders' })).toHaveCount(0);
   const reference = search.getByRole('searchbox', { name: 'Order reference' });
@@ -541,4 +577,37 @@ test('bib search says when more than 25 orders share that number', async ({ page
   await expect(search.getByRole('list', { name: 'Matching orders' }).getByRole('listitem')).toHaveCount(25);
   await expect(search.getByRole('listitem').first()).toContainText('Rider 0 · DEMO-BIB00000');
   await expect(search.getByRole('listitem').nth(24)).toContainText('Rider 24 · DEMO-BIB00024');
+});
+
+test('license search says when more than 25 orders share that number', async ({ page }) => {
+  const { eventId } = await publishedDemo(page.request);
+  const orders = Array.from({ length: 25 }, (_, index) => ({
+    orderId: `license-cap-${index}`,
+    eventId,
+    eventName: 'Fictional event',
+    riderName: `Rider ${index}`,
+    eventDemo: true,
+    orderNumber: `DEMO-LIC${String(index).padStart(5, '0')}`,
+  }));
+  await page.route('**/participant-search', async (route) => {
+    expect(route.request().postDataJSON()).toEqual({ licenseNumber: 'FICT-2525' });
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ more: true, orders }),
+    });
+  });
+  await page.goto(`/#/events/${eventId}/registrations`);
+  await page.getByText('Search participants across events', { exact: true }).click();
+  const search = searchSection(page);
+  await search.getByLabel('Search by').selectOption('licenseNumber');
+  await search.getByRole('searchbox', { name: 'License number' }).fill('FICT-2525');
+  await search.getByRole('button', { name: 'Search participants' }).click();
+  await expect(search.getByRole('status')).toHaveText('Showing the newest 25 orders with this license number.');
+  const matches = search.getByRole('list', { name: 'Matching orders' });
+  await expect(matches.getByRole('listitem')).toHaveCount(25);
+  await expect(matches.getByRole('listitem').first()).toContainText('Rider 0 · DEMO-LIC00000');
+  await expect(matches.getByRole('listitem').nth(24)).toContainText('Rider 24 · DEMO-LIC00024');
+  await expect(matches).not.toContainText('FICT-2525');
+  await expect(matches).not.toContainText('FICT2525');
 });
