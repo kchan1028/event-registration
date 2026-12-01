@@ -125,6 +125,7 @@ export const registrationSettingsSchema = z.object({
         id,
         name: z.string().max(80),
         raceIds: z.array(id).max(7),
+        categoryCombinations: z.array(z.array(id).min(2).max(7)).min(1).max(100).optional(),
         discountCents: cents,
         /** When set, the bundle's entries cost this fixed price instead of taking a discount. */
         priceCents: cents.nullable().default(null),

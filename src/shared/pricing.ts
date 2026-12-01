@@ -136,12 +136,19 @@ export function quote(config: EventConfig, categoryIds: readonly string[], onDat
 
   // 1. The selected package, or the package that saves the most when none was chosen.
   const selectedRaces = new Set(lines.map((l) => l.raceId));
+  const lineByCategory = new Map(lines.map((line) => [line.categoryId, line]));
   const inBundle = new Set<QuoteLine>();
   let appliedBundle: Quote['bundle'] = null;
   const options = settings.bundles
     .filter((b) => (bundleIntent === null || b.id === bundleIntent) && new Set(b.raceIds).size >= 2 && b.raceIds.every((r) => selectedRaces.has(r)))
-    .map((b) => {
-      const picked = [...new Set(b.raceIds)].map((raceId) => lines.filter((l) => l.raceId === raceId).sort((x, y) => y.priceCents - x.priceCents)[0]);
+    .flatMap((b) => {
+      const raceIds = [...new Set(b.raceIds)];
+      const combinations = b.categoryCombinations
+        ? b.categoryCombinations.map((ids) => ids.map((id) => lineByCategory.get(id)).filter((line) => line !== undefined))
+        : [raceIds.map((raceId) => lines.filter((l) => l.raceId === raceId).sort((x, y) => y.priceCents - x.priceCents)[0])];
+      return combinations.filter((picked) => picked.length === raceIds.length).map((picked) => ({ b, picked }));
+    })
+    .map(({ b, picked }) => {
       const sum = picked.reduce((s, l) => s + l.priceCents, 0);
       const riderBundlePrices = rates.filter((r) => picked.every((l) => scopedRates(l.categoryId).includes(r) && r.racePrices.some((p) => p.raceId === l.raceId))).map((r) => r.bundlePriceCents);
       const price = b.priceCents === null ? null : Math.min(b.priceCents, ...riderBundlePrices);

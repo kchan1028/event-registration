@@ -279,10 +279,21 @@ test('a fictional three-day $160 package reserves all stages and exports the rev
       pricing: { ...category.pricing, baseCents: stage.price },
     });
   }
+  const stageCategoryIds = config.categories.map((category) => category.id);
+  const road = config.categories[1];
+  const alternateRoad = {
+    ...newCategory(config, road.raceId),
+    name: 'Alternate road field', timingCode: 'STAGE-RR-ALT', startGroupId: road.startGroupId,
+    classifications: [{ code: 'STAGE-RR-ALT', label: 'Alternate road field' }],
+    length: road.length,
+    pricing: road.pricing,
+  };
+  config.categories.push(alternateRoad);
   const overallCode = 'FICTIONAL-STAGE';
   const bundleId = newId('bundle');
   config.registration.bundles.push({
     id: bundleId, name: 'Three-stage package', raceIds: config.races.map((race) => race.id),
+    categoryCombinations: [stageCategoryIds],
     discountCents: 0, priceCents: 16000, omnium: { code: overallCode, label: 'Overall participation' },
   });
   const save = await page.request.put(`${eventUrl}/config`, { data: { config, revision } });
@@ -291,7 +302,7 @@ test('a fictional three-day $160 package reserves all stages and exports the rev
   expect(published.status(), await published.text()).toBe(200);
 
   const event = { eventId, bundleId, waiverVersion: config.registration.waiverVersion, nominationsUrl: `${eventUrl}/omnium-nominations` };
-  const categoryIds = config.categories.map((category) => category.id);
+  const categoryIds = stageCategoryIds;
   const [tt] = config.races;
   const [ttCategoryId, roadCategoryId, criteriumCategoryId] = categoryIds;
   const guardian = { name: 'Pat Fictional', relationship: 'Parent', email: 'pat.stage@example.test', phone: '' };
@@ -305,6 +316,10 @@ test('a fictional three-day $160 package reserves all stages and exports the rev
     } });
   const juniorPackage = await juniorCheckout('junior-all-stages', categoryIds, bundleId);
   expect(juniorPackage.status(), await juniorPackage.text()).toBe(422);
+
+  const unmatched = await reserve(page, event, 'stage-unmapped', [ttCategoryId, alternateRoad.id, criteriumCategoryId], rider('Morgan', 'morgan.stage@example.test'));
+  expect(unmatched.status(), await unmatched.text()).toBe(422);
+  expect(await unmatched.text()).toContain('Nothing was held');
 
   const single = await place(page, event, 'stage-single', [ttCategoryId], rider('Robin', 'robin.stage@example.test'), false);
   expect(single.totalCents).toBe(5000);
@@ -342,6 +357,8 @@ test('a fictional three-day $160 package reserves all stages and exports the rev
       [entryId(paid, categoryId)]: overallCode,
     });
   }
+
+  await place(page, event, 'stage-unmapped-standalone', [alternateRoad.id], rider('Morgan', 'morgan.stage@example.test'), false);
 
   const juniorDays = [roadCategoryId, criteriumCategoryId];
   const juniorHold = await juniorCheckout('junior-without-tt', juniorDays);

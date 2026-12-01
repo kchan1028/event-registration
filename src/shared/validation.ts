@@ -195,6 +195,12 @@ export function validateConfig(config: EventConfig, entries: readonly CapacityEn
     if (!b.name.trim()) add('error', `bundle.${b.id}.name`, 'A bundle needs a name.', t);
     if (new Set(b.raceIds).size < 2) add('error', `bundle.${b.id}.races`, `${label} must include at least two different races.`, t);
     if (b.raceIds.some((id) => !raceById.has(id))) add('error', `bundle.${b.id}.race-missing`, `${label} includes a race that no longer exists.`, t);
+    for (const [index, combination] of (b.categoryCombinations ?? []).entries()) {
+      const races = new Set(combination.map((id) => active.find((category) => category.id === id)?.raceId));
+      if (combination.length !== b.raceIds.length || races.size !== combination.length || b.raceIds.some((id) => !races.has(id))) {
+        add('error', `bundle.${b.id}.combination.${index}`, `${label} category combination ${index + 1} must contain one category from every included race.`, t);
+      }
+    }
     if (b.priceCents === null && b.discountCents === 0) add('warning', `bundle.${b.id}.zero`, `${label} has no discount, so riders gain nothing from it.`, t);
   }
   if (!config.registration.waiverText.trim()) add('warning', 'event.waiver', 'No waiver text is set, so riders will see an empty waiver step.', { kind: 'event' });

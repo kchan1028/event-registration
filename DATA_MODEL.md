@@ -883,6 +883,8 @@ Resolution items for paid entries affected by a published change (migration 12).
 
 The Berkeley demo seeds $80 road race and $60 criterium base prices and a fixed $130 bundle (`priceCents: 13000`, `discountCents: 0`); the fixed price takes precedence over a discount amount. Existing drafts and published orders are not migrated.
 
+A bundle can carry optional `categoryCombinations` in the event configuration. Each combination refers to one category in each included race. Checkout tests the current published combinations before applying the package, and copying a setup remaps the category IDs. Existing bundles without combinations keep race-level matching.
+
 Bundles may carry optional `omnium` metadata (`code`, `label`). When such a bundle applies, `orders.quote_json.bundle.omnium` snapshots those values, the two bundled category IDs, and `status: needs_review`. This records a podium nomination, not an awarded classification, additional entry, or clearance. It is provisional until the order is confirmed; cancelled, expired, or released orders do not represent entered packages. No nomination approval or results storage exists. Older bundles and quotes omit this optional metadata. Existing databases need no SQL migration.
 
 The configuration is validated on every save. A save is also refused if it would make existing entries invalid, for example a cap lowered below the places already taken.

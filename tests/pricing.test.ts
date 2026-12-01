@@ -239,6 +239,20 @@ describe('Berkeley Omnium package', () => {
     });
   });
 
+  it('applies a mapped package to explicit combinations and keeps standalone entries available', () => {
+    const config = buildBerkeleyOmniumEvent().config;
+    const bundle = config.registration.bundles[0];
+    const masters = [id(config, 'RR-M35-34'), id(config, 'CR-M35-34')];
+    const older = [id(config, 'RR-M50-34'), id(config, 'CR-M50-34')];
+    bundle.categoryCombinations = [masters, older];
+    expect(validateConfig(config).filter((issue) => issue.key.includes('.combination.'))).toEqual([]);
+    expect(quote(config, older, '2027-03-15', null, null, bundle.id).bundle?.omnium?.categoryIds).toEqual(older);
+    expect(quote(config, [masters[0], older[1]], '2027-03-15', null, null, bundle.id).bundle).toBeNull();
+    expect(quote(config, [masters[0], older[1]], '2027-03-15').totalCents).toBe(14000);
+    bundle.categoryCombinations.push([masters[0], older[0]], [masters[0], 'cat_missing']);
+    expect(validateConfig(config).filter((issue) => issue.key.includes('.combination.')).map((issue) => issue.level)).toEqual(['error', 'error']);
+  });
+
   it('discounts both races and nominates exactly the bundled entries for podium review', () => {
     const c = buildBerkeleyOmniumEvent().config;
     const ids = [id(c, 'RR-M35-34'), id(c, 'CR-M35-34')];

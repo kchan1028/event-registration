@@ -35,6 +35,8 @@ describe('copying an event as its next edition', () => {
     }
     // Ordinary text equal to an id is left alone: only id fields and references are rewritten.
     config.categories[0].description = config.categories[1].id;
+    const sourceBundle = config.registration.bundles[0];
+    sourceBundle.categoryCombinations = [sourceBundle.raceIds.map((raceId) => config.categories.find((c) => c.raceId === raceId)!.id)];
     const copy = copyEventConfig(config, { eventId, version: 3, eventName: config.event.name }, 'Next season', '2027-01-05T12:00:00.000Z');
     expect(copy.categories[0].description).toBe(config.categories[1].id);
     copy.categories[0].description = '';
@@ -59,6 +61,8 @@ describe('copying an event as its next edition', () => {
       expect(p.memberStartGroupIds.every((id) => has(copy.startGroups, id))).toBe(true);
     }
     for (const b of copy.registration.bundles) expect(b.raceIds.every((id) => has(copy.races, id))).toBe(true);
+    const copiedCombination = copy.registration.bundles[0].categoryCombinations![0];
+    expect(copiedCombination).toEqual(sourceBundle.categoryCombinations[0].map((id) => copy.categories[config.categories.findIndex((c) => c.id === id)].id));
 
     expect(copy.event.name).toBe('Next season');
     expect(copyEventConfig({ ...config, event: { ...config.event, researchOnly: true } }, { eventId, version: 1, eventName: 'x' }, 'x', 'x').event.researchOnly).toBeUndefined();
