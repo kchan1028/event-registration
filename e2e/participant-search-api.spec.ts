@@ -95,6 +95,9 @@ test('participant search matches every rider or team word, ignores unpaid and no
   expect((await page.request.post(searchUrl, {
     headers: { Authorization: 'Bearer test:participant-outsider@example.test' }, data: { eventName: 'Valley' },
   })).status()).toBe(404);
+  expect((await page.request.post(searchUrl, {
+    headers: { Authorization: 'Bearer test:participant-outsider@example.test' }, data: { categoryName: 'Masters' },
+  })).status()).toBe(404);
 
   const teamOrder = {
     orderId: paid.id,
@@ -169,6 +172,14 @@ test('participant search matches every rider or team word, ignores unpaid and no
       details: expect.arrayContaining([expect.objectContaining({ path: 'eventName' })]),
     });
   }
+  for (const categoryName of ['ab', '   ', 'a'.repeat(101), 'Mas\u0000ters']) {
+    const rejected = await page.request.post(searchUrl, { data: { categoryName } });
+    expect(rejected.status(), categoryName).toBe(400);
+    expect(await rejected.json(), categoryName).toMatchObject({
+      error: 'Some fields are not valid.',
+      details: expect.arrayContaining([expect.objectContaining({ path: 'categoryName' })]),
+    });
+  }
   expect(await (await page.request.post(searchUrl, { data: { eventName: '  valley  ' } })).json()).toEqual({
     more: false,
     orders: [
@@ -193,6 +204,35 @@ test('participant search matches every rider or team word, ignores unpaid and no
   for (const eventName of ['Searchbound', 'Veloteamunique', 'nia.searchbound@example.test', 'Valley Nomatch', 'Contactonly']) {
     const empty = await page.request.post(searchUrl, { data: { eventName } });
     expect(await empty.json(), eventName).toEqual({ more: false, orders: [] });
+  }
+  const byCategory = await page.request.post(searchUrl, { data: { categoryName: '  35+   cat  ' } });
+  expect(byCategory.status(), await byCategory.text()).toBe(200);
+  expect(byCategory.headers()['cache-control']).toBe('no-store');
+  expect(await byCategory.json()).toEqual({
+    more: false,
+    orders: [
+      {
+        orderId: other.id,
+        eventId,
+        eventName: config.event.name,
+        riderName: 'Nia Othername',
+        eventDemo: true,
+        orderNumber: other.orderNumber,
+      },
+      {
+        orderId: paid.id,
+        eventId,
+        eventName: config.event.name,
+        riderName: 'Nia Searchbound',
+        eventDemo: true,
+        orderNumber: paid.orderNumber,
+      },
+    ],
+  });
+  expect(JSON.stringify(await (await page.request.post(searchUrl, { data: { categoryName: 'Masters 35' } })).json())).not.toContain(held.id);
+  for (const categoryName of ['Searchbound', 'Veloteamunique', 'nia.searchbound@example.test', 'Masters 50', 'Contactonly']) {
+    const empty = await page.request.post(searchUrl, { data: { categoryName } });
+    expect(await empty.json(), categoryName).toEqual({ more: false, orders: [] });
   }
 
   const byReference = await page.request.post(searchUrl, { data: { orderNumber: `  ${paid.orderNumber.toLowerCase()}  ` } });
@@ -219,6 +259,10 @@ test('participant search matches every rider or team word, ignores unpaid and no
     { eventName: 'Valley', name: 'Nia' },
     { eventName: 'Valley', team: 'Veloteamunique' },
     { eventName: 'Valley', orderNumber: paid.orderNumber },
+    { categoryName: 'Masters', name: 'Nia' },
+    { categoryName: 'Masters', team: 'Veloteamunique' },
+    { categoryName: 'Masters', eventName: 'Valley' },
+    { categoryName: 'Masters', orderNumber: paid.orderNumber },
   ]) {
     const mixed = await page.request.post(searchUrl, { data });
     expect(mixed.status(), JSON.stringify(data)).toBe(400);
@@ -312,11 +356,26 @@ test('registration managers can search, and finance and check-in cannot', async 
         orderNumber: paid.orderNumber,
       }],
     });
+    const allowedCategory = await managerContext.request.post(searchUrl, { data: { categoryName: '  masters   35+  ' } });
+    expect(allowedCategory.status(), await allowedCategory.text()).toBe(200);
+    expect(allowedCategory.headers()['cache-control']).toBe('no-store');
+    expect(await allowedCategory.json()).toEqual({
+      more: false,
+      orders: [{
+        orderId: paid.id,
+        eventId,
+        eventName: config.event.name,
+        riderName: 'Nia Searchbound',
+        eventDemo: true,
+        orderNumber: paid.orderNumber,
+      }],
+    });
     const financeDenied = await financeContext.request.post(searchUrl, { data: { name: 'Searchbound' } });
     expect(financeDenied.status()).toBe(403);
     expect((await financeContext.request.post(searchUrl, { data: { eventName: config.event.name } })).status()).toBe(403);
     expect((await financeContext.request.post(searchUrl, { data: { orderNumber: paid.orderNumber } })).status()).toBe(403);
     expect((await financeContext.request.post(searchUrl, { data: { team: 'Veloteamunique' } })).status()).toBe(403);
+    expect((await financeContext.request.post(searchUrl, { data: { categoryName: 'Masters 35' } })).status()).toBe(403);
     expect(await financeDenied.json()).toEqual({ error: 'Your role in this organization does not allow this.' });
 
     const volunteerDenied = await volunteerContext.request.post(searchUrl, { data: { name: 'Searchbound' } });
@@ -331,6 +390,9 @@ test('registration managers can search, and finance and check-in cannot', async 
     const volunteerEvent = await volunteerContext.request.post(searchUrl, { data: { eventName: config.event.name } });
     expect(volunteerEvent.status()).toBe(403);
     expect(await volunteerEvent.json()).toEqual({ error: 'Your role in this organization does not allow this.' });
+    const volunteerCategory = await volunteerContext.request.post(searchUrl, { data: { categoryName: 'Masters 35' } });
+    expect(volunteerCategory.status()).toBe(403);
+    expect(await volunteerCategory.json()).toEqual({ error: 'Your role in this organization does not allow this.' });
   } finally {
     await managerContext.close();
     await financeContext.close();
@@ -369,6 +431,15 @@ test('participant search shows the newest 25 confirmed orders', async ({ page })
   expect(teamBody.orders.map((order) => order.orderId)).not.toContain(oldest.id);
   expect(teamBody.orders.every((order) => order.team === 'Quotasquadunique')).toBe(true);
 
+  const cappedCategory = await page.request.post(searchUrl, { data: { categoryName: 'cat 4/5' } });
+  expect(cappedCategory.status(), await cappedCategory.text()).toBe(200);
+  const categoryBody = await cappedCategory.json() as { more: boolean; orders: { orderId: string; team?: string }[] };
+  expect(categoryBody.more).toBe(true);
+  expect(categoryBody.orders).toHaveLength(25);
+  expect(categoryBody.orders[0].orderId).toBe(newest.id);
+  expect(categoryBody.orders.map((order) => order.orderId)).not.toContain(oldest.id);
+  expect(categoryBody.orders.every((order) => order.team === undefined)).toBe(true);
+
   const narrowed = await page.request.post(searchUrl, { data: { name: 'Quota00' } });
   expect(await narrowed.json()).toEqual({
     more: false,
@@ -392,6 +463,7 @@ test('participant search includes a confirmed order from another event in the or
         event: { ...source.config.event, name: 'Second fictional event', isDemo: false },
         categories: source.config.categories.map((category) => ({
           ...category,
+          name: category.timingCode === 'RR-M35-34' ? 'Fictional Category Masters' : category.name,
           registration: { ...category.registration, opensAt: null, closesAt: null },
         })),
       },
@@ -435,6 +507,21 @@ test('participant search includes a confirmed order from another event in the or
   });
   expect(foreignReference.status()).toBe(200);
   expect(await foreignReference.json()).toEqual({ more: false, orders: [] });
+  const byCategory = await page.request.post(`${eventUrl}/participant-search`, { data: { categoryName: 'masters Category' } });
+  expect(byCategory.status(), await byCategory.text()).toBe(200);
+  expect(await byCategory.json()).toMatchObject({ more: false, orders: [{ orderId: there.id }] });
+  expect(await byCategory.json()).toEqual({
+    more: false,
+    orders: [{
+      orderId: there.id,
+      eventId: same.id,
+      eventName: 'Second fictional event',
+      riderName: 'Ada Crossorg',
+      eventDemo: false,
+      orderNumber: there.orderNumber,
+    }],
+  });
+
   const byEvent = await page.request.post(`${eventUrl}/participant-search`, { data: { eventName: 'FICTIONAL Second' } });
   expect(byEvent.status(), await byEvent.text()).toBe(200);
   expect(await byEvent.json()).toMatchObject({ more: false, orders: [{ orderId: there.id, eventName: 'Second fictional event' }] });
@@ -524,6 +611,7 @@ test('participant search includes a confirmed order from another event in the or
   });
 
   const unpaid = await place(page.request, same.id, secondConfig, 'cross-unpaid', { ...rider, email: 'ada.crossorg.unpaid@example.test' }, false);
+  expect(JSON.stringify(await (await page.request.post(`${eventUrl}/participant-search`, { data: { categoryName: 'masters Category' } })).json())).not.toContain(unpaid.id);
   const current = await (await page.request.get(`/api/events/${same.id}`)).json() as { revision: number; config: EventConfig };
   // A draft rename stays unpublished, so search still uses the published event name.
   const renamed = await page.request.put(`/api/events/${same.id}/config`, {
@@ -551,4 +639,97 @@ test('participant search includes a confirmed order from another event in the or
     const empty = await page.request.post(`${eventUrl}/participant-search`, { data: { eventName } });
     expect(await empty.json(), eventName).toEqual({ more: false, orders: [] });
   }
+});
+
+test('category search uses the published category name and a confirmed entry in this organization', async ({ page }) => {
+  const { eventId, eventUrl, config } = await publishedDemo(page.request);
+  const rider = { firstName: 'Nia', lastName: 'Searchbound', email: 'nia.category@example.test', team: 'Categoryclubunique' };
+  const paid = await place(page.request, eventId, config, 'category-paid', rider, true);
+  const held = await place(page.request, eventId, config, 'category-held', { ...rider, email: 'held.category@example.test' }, false);
+  const searchUrl = `${eventUrl}/participant-search`;
+  const order = {
+    orderId: paid.id,
+    eventId,
+    eventName: config.event.name,
+    riderName: 'Nia Searchbound',
+    eventDemo: true,
+    orderNumber: paid.orderNumber,
+  };
+  const search = async (categoryName: string) => {
+    const response = await page.request.post(searchUrl, { data: { categoryName } });
+    expect(response.status(), `${categoryName}: ${await response.text()}`).toBe(200);
+    expect(response.headers()['cache-control']).toBe('no-store');
+    return response.json();
+  };
+
+  expect(await search('  masters   35+  ')).toEqual({ more: false, orders: [order] });
+  expect(JSON.stringify(await search('Masters 35'))).not.toContain(held.id);
+  expect(await search('Masters 50')).toEqual({ more: false, orders: [] });
+  expect(await search('Categoryclubunique')).toEqual({ more: false, orders: [] });
+
+  const outside = await publishedDemo(page.request);
+  const outsideCurrent = await (await page.request.get(outside.eventUrl)).json() as { revision: number; config: EventConfig };
+  const outsideRenamed = await page.request.put(`${outside.eventUrl}/config`, {
+    data: {
+      revision: outsideCurrent.revision,
+      config: {
+        ...outsideCurrent.config,
+        categories: outsideCurrent.config.categories.map((category) => (
+          category.timingCode === 'RR-M35-34' ? { ...category, name: 'Foreignonly Category Name' } : category
+        )),
+      },
+    },
+  });
+  expect(outsideRenamed.status(), await outsideRenamed.text()).toBe(200);
+  expect((await publishReviewed(page.request, outside.eventUrl, { acknowledgeWarnings: true })).status()).toBe(200);
+  const outsideConfig = (await (await page.request.get(outside.eventUrl)).json() as { config: EventConfig }).config;
+  const foreign = await place(page.request, outside.eventId, outsideConfig, 'category-foreign', {
+    ...rider, email: 'foreign.category@example.test',
+  }, true);
+  const foreignFound = await page.request.post(`${outside.eventUrl}/participant-search`, { data: { categoryName: 'Foreignonly Category' } });
+  expect(foreignFound.status(), await foreignFound.text()).toBe(200);
+  expect(await foreignFound.json()).toEqual({
+    more: false,
+    orders: [{
+      orderId: foreign.id,
+      eventId: outside.eventId,
+      eventName: outside.config.event.name,
+      riderName: 'Nia Searchbound',
+      eventDemo: true,
+      orderNumber: foreign.orderNumber,
+    }],
+  });
+  expect(await search('Foreignonly Category')).toEqual({ more: false, orders: [] });
+
+  const current = await (await page.request.get(eventUrl)).json() as { revision: number; config: EventConfig };
+  const drafted = await page.request.put(`${eventUrl}/config`, {
+    data: {
+      revision: current.revision,
+      config: {
+        ...current.config,
+        categories: current.config.categories.map((category) => (
+          category.timingCode === 'RR-M35-34' ? { ...category, name: 'Draftonly Category Name' } : category
+        )),
+      },
+    },
+  });
+  expect(drafted.status(), await drafted.text()).toBe(200);
+  expect(await search('Draftonly Category')).toEqual({ more: false, orders: [] });
+  expect(await search('Masters 35')).toEqual({ more: false, orders: [order] });
+
+  expect((await publishReviewed(page.request, eventUrl, { acknowledgeWarnings: true })).status()).toBe(200);
+  expect(await search('  draftonly   category  ')).toEqual({ more: false, orders: [order] });
+  expect(await search('Masters 35')).toEqual({ more: false, orders: [] });
+  expect(await search('Draftonly missingword')).toEqual({ more: false, orders: [] });
+
+  const withdrawn = await page.request.get(`/api/orders/${paid.id}`);
+  expect(withdrawn.status()).toBe(200);
+  const entryId = (await withdrawn.json() as { entries: { id: string; status: string }[] }).entries.find((entry) => entry.status === 'confirmed')?.id;
+  expect(entryId).toBeTruthy();
+  const removed = await page.request.post(`/api/order-entries/${entryId}/withdraw`, { data: { reason: 'Fictional withdrawal for category search' } });
+  expect(removed.status(), await removed.text()).toBe(200);
+  const after = await removed.json() as { status: string; entries: { status: string }[] };
+  expect(after.status).toBe('confirmed');
+  expect(after.entries.every((entry) => entry.status === 'withdrawn')).toBe(true);
+  expect(await search('Draftonly Category')).toEqual({ more: false, orders: [] });
 });
