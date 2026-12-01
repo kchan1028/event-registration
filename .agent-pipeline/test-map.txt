@@ -106,6 +106,7 @@ src/web/api.ts=e2e/copy-event.spec.ts
 src/web/api.ts=e2e/decline-notice-delivery.spec.ts
 src/web/api.ts=e2e/handoff.spec.ts
 src/web/api.ts=e2e/participant-search-screen.spec.ts
+src/web/api.ts=e2e/registration-filters.spec.ts
 src/web/api.ts=e2e/registration-pace-screen.spec.ts
 src/web/api.ts=e2e/rider-withdrawal.spec.ts
 src/web/api.ts=e2e/template-screens.spec.ts
