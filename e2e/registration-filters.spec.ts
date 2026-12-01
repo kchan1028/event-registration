@@ -162,7 +162,7 @@ test('a race filter can be saved and exported without including entries in other
   await expect(filters.getByRole('button', { name: 'Clear entry filters' })).toHaveCount(0);
 });
 
-test('a saved license review view exports only confirmed entries still awaiting review', async ({ page }) => {
+test('a saved license review view exports only confirmed entries still awaiting review', { tag: '@smoke' }, async ({ page }) => {
   const { eventId } = await (await page.request.post('/api/demo')).json();
   const eventUrl = `/api/events/${eventId}`;
   expect((await publishReviewed(page.request, eventUrl, { acknowledgeWarnings: true })).status()).toBe(200);
@@ -173,10 +173,30 @@ test('a saved license review view exports only confirmed entries still awaiting 
     .filter((order) => order.entries.length > 0);
   expect(expected.length).toBeGreaterThan(0);
   expect(expected.length).toBeLessThan(orders.length);
+  // A reviewed paid rider, an unpaid rider, and two orders that each still have two races to review.
+  const reviewedRider = orders.find((order) => order.rider.firstName === 'Alex' && order.rider.lastName === 'Demo');
+  const unpaid = orders.find((order) => order.rider.firstName === 'Frankie' && order.rider.lastName === 'Demo');
+  const mixed = orders.filter((order) => order.status === 'confirmed' && order.entries.filter((entry) => entry.status === 'confirmed' && !entry.licenseReviewed).length >= 2);
+  expect(reviewedRider && unpaid).toBeTruthy();
+  expect(mixed.length).toBeGreaterThan(1);
+  expect(reviewedRider!.status).toBe('confirmed');
+  expect(reviewedRider!.entries.every((entry) => entry.licenseReviewed)).toBe(true);
+  expect(unpaid!.status).not.toBe('confirmed');
+  expect(expected.some((order) => order.id === reviewedRider!.id || order.id === unpaid!.id)).toBe(false);
+  const [toReview, toWithdraw] = mixed;
+  expect(expected.some((order) => order.id === toReview.id)).toBe(true);
+  expect(expected.some((order) => order.id === toWithdraw.id)).toBe(true);
   await page.goto(`/#/events/${eventId}/registrations`);
   const filters = page.getByRole('group', { name: 'Narrow by entry' });
+  const rows = page.getByRole('list', { name: 'Registrations', exact: true }).locator('> li');
+  const allCount = page.getByRole('group', { name: 'Show registrations' }).getByRole('button', { name: /^All/ }).locator('.num');
   const review = filters.getByRole('checkbox', { name: 'Entries awaiting license review' });
   await review.check();
+  await expect(allCount).toHaveText(String(expected.length));
+  await expect(rows.filter({ hasText: `${toReview.rider.firstName} ${toReview.rider.lastName}` })).toHaveCount(1);
+  await expect(rows.filter({ hasText: 'Alex Demo' })).toHaveCount(0);
+  await expect(rows.filter({ hasText: 'Frankie Demo' })).toHaveCount(0);
+  await expect(filters.getByRole('link', { name: 'Download this view (CSV)' })).toHaveAttribute('href', /[?&]needsLicenseReview=1$/);
   await filters.getByLabel('View name').fill('Licenses to review');
   await filters.getByRole('button', { name: 'Save view' }).click();
   const view = filters.getByLabel('Saved view');
@@ -184,8 +204,73 @@ test('a saved license review view exports only confirmed entries still awaiting 
   await page.reload();
   await view.selectOption({ label: 'Licenses to review' });
   await expect(review).toBeChecked();
+  await expect(allCount).toHaveText(String(expected.length));
   const file = await downloadView(page, filters.getByRole('link', { name: 'Download this view (CSV)' }));
+  expect(file.filename).toContain('filtered');
   expect(csvEntryRows(file)).toEqual(viewEntryRows(expected, 'newest'));
+  const href = (await filters.getByRole('link', { name: 'Download this view (CSV)' }).getAttribute('href'))!;
+  const exported = await page.request.get(href);
+  expect(exported.ok()).toBe(true);
+  expect(exported.headers()['x-cyclereg-export-filters']).toBe('needsLicenseReview=1');
+  // Turning the filter off leaves the saved view. Choosing it again puts the filter back.
+  await review.uncheck();
+  await expect(view).toHaveValue('');
+  await expect(rows.filter({ hasText: 'Alex Demo' })).toHaveCount(1);
+  await expect(filters.getByRole('link', { name: 'Download this view (CSV)' })).toHaveCount(0);
+  await view.selectOption({ label: 'Licenses to review' });
+  await expect(review).toBeChecked();
+  await expect(rows.filter({ hasText: 'Alex Demo' })).toHaveCount(0);
+  // One race is reviewed and one race on another order is withdrawn. The file keeps only entries that still need a review.
+  const marked = toReview.entries.find((entry) => entry.status === 'confirmed' && !entry.licenseReviewed)!;
+  const kept = toReview.entries.find((entry) => entry.id !== marked.id && entry.status === 'confirmed' && !entry.licenseReviewed)!;
+  const pulled = toWithdraw.entries.find((entry) => entry.status === 'confirmed' && !entry.licenseReviewed)!;
+  const keptWithdraw = toWithdraw.entries.find((entry) => entry.id !== pulled.id && entry.status === 'confirmed' && !entry.licenseReviewed)!;
+  expect(toReview.entries.filter((entry) => entry.status === 'confirmed' && !entry.licenseReviewed).length).toBe(2);
+  expect(toWithdraw.entries.filter((entry) => entry.status === 'confirmed' && !entry.licenseReviewed).length).toBe(2);
+  expect(kept.dayId).not.toBe(marked.dayId);
+  expect((await page.request.post(`/api/order-entries/${marked.id}/license-review`, { data: { note: 'Fictional license reviewed for the saved view' } })).ok()).toBe(true);
+  expect((await page.request.post(`/api/order-entries/${pulled.id}/withdraw`, { data: { reason: 'Fictional withdrawal for the license filter' } })).ok()).toBe(true);
+  const live = await (await page.request.get(`${eventUrl}/orders`)).json() as Order[];
+  const still = live.filter((order) => order.status === 'confirmed')
+    .map((order) => ({ ...order, entries: order.entries.filter((entry) => entry.status === 'confirmed' && !entry.licenseReviewed) }))
+    .filter((order) => order.entries.length > 0);
+  expect(live.find((order) => order.id === toReview.id)!.entries.find((entry) => entry.id === marked.id)!.licenseReviewed).toBe(true);
+  expect(live.find((order) => order.id === toWithdraw.id)!.entries.find((entry) => entry.id === pulled.id)!.status).toBe('withdrawn');
+  expect(still.find((order) => order.id === toReview.id)!.entries.map((entry) => entry.id)).toEqual([kept.id]);
+  expect(still.find((order) => order.id === toWithdraw.id)!.entries.map((entry) => entry.id)).toContain(keptWithdraw.id);
+  expect(still.find((order) => order.id === toWithdraw.id)!.entries.map((entry) => entry.id)).not.toContain(pulled.id);
+  await page.reload();
+  await view.selectOption({ label: 'Licenses to review' });
+  await expect(review).toBeChecked();
+  await expect(allCount).toHaveText(String(still.length));
+  await expect(rows.filter({ hasText: `order ${toReview.orderNumber}` })).toHaveCount(1);
+  await expect(rows.filter({ hasText: `order ${toWithdraw.orderNumber}` })).toHaveCount(1);
+  await expect(rows.filter({ hasText: 'Alex Demo' })).toHaveCount(0);
+  await expect(rows.filter({ hasText: 'Frankie Demo' })).toHaveCount(0);
+  const narrowed = await downloadView(page, filters.getByRole('link', { name: 'Download this view (CSV)' }));
+  expect(csvEntryRows(narrowed)).toEqual(viewEntryRows(still, 'newest'));
+  const racesFor = (orderNumber: string) => csvEntryRows(narrowed).filter((row) => row[0] === orderNumber).map((row) => row[3]);
+  expect(racesFor(toReview.orderNumber)).toEqual([kept.raceName]);
+  expect(racesFor(toWithdraw.orderNumber)).toContain(keptWithdraw.raceName);
+  expect(racesFor(toWithdraw.orderNumber)).not.toContain(pulled.raceName);
+  // The day and the license review apply to the same entry. The reviewed race's day no longer matches this order.
+  await filters.getByLabel('Race day').selectOption(marked.dayId);
+  await expect(view).toHaveValue('');
+  await expect(rows.filter({ hasText: `order ${toReview.orderNumber}` })).toHaveCount(0);
+  await expect(allCount).toHaveText(String(still.filter((order) => order.entries.some((entry) => entry.dayId === marked.dayId)).length));
+  await expect(filters.getByRole('link', { name: 'Download this view (CSV)' })).toHaveAttribute('href', new RegExp(`dayId=${marked.dayId}&needsLicenseReview=1$`));
+  await filters.getByLabel('Race day').selectOption(kept.dayId);
+  await expect(rows.filter({ hasText: `order ${toReview.orderNumber}` })).toHaveCount(1);
+  await expect(allCount).toHaveText(String(still.filter((order) => order.entries.some((entry) => entry.dayId === kept.dayId)).length));
+  await filters.getByRole('button', { name: 'Clear entry filters' }).click();
+  await expect(review).not.toBeChecked();
+  await expect(filters.getByLabel('Race day')).toHaveValue('');
+  await expect(view).toHaveValue('');
+  await expect(allCount).toHaveText(String(live.length));
+  await expect(rows.filter({ hasText: 'Alex Demo' })).toHaveCount(1);
+  await expect(rows.filter({ hasText: 'Frankie Demo' })).toHaveCount(1);
+  await expect(filters.getByRole('link', { name: 'Download this view (CSV)' })).toHaveCount(0);
+  await expect(filters.getByRole('button', { name: 'Clear entry filters' })).toHaveCount(0);
 });
 
 test('organizers narrow registrations by race day, category, entry status and missing waiver', { tag: '@smoke' }, async ({ page }) => {
