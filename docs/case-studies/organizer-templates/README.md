@@ -47,7 +47,7 @@ Links in the table identify local browser coverage. The remaining exercises are 
 | ID | Exercise | Expected result |
 |---|---|---|
 | [T01](../../../e2e/preset-picker.spec.ts) | Reuse masters presets in Berkeley with separate road starts and a combined crit start | Distinct entries/classifications and an explicit combined capacity; no new full-event template needed |
-| T02 | Copy Tulsa Saturday to Friday | Organizer must remove unavailable categories; no Friday novice/junior entries are invented |
+| [T02](../../../e2e/org-templates.spec.ts) | Copy a fictional program and remove its junior and beginner fields to rehearse the Tulsa scenario | The published copy omits both fields and the source program still offers them |
 | T03 | Build Chicago's first and second five-day category programs | Category definitions and start memberships can change by day; no forced ten-day package for every category |
 | T04 | Add Chicago's separate daily versus overall classification mappings | One entry can carry explicitly approved mappings without consuming another place; no automatic nested-age eligibility |
 | T05 | Assemble a Golden State junior option with TT marked unavailable | No nonexistent TT entry or mandatory all-three purchase is generated |
