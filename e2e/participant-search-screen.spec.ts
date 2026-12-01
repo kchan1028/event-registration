@@ -340,9 +340,45 @@ test('participant search includes a confirmed order from another event in the or
   await expect(search.getByRole('list', { name: 'Matching orders' })).not.toContainText(there.orderNumber);
   await expect(search.getByRole('list', { name: 'Matching orders' })).not.toContainText(rider.email);
   await search.getByLabel('Search by').selectOption('eventName');
-  await search.getByRole('searchbox', { name: 'Event name' }).fill('Second fictional');
-  await search.getByRole('button', { name: 'Search participants' }).click();
+  await expect(search.getByRole('list', { name: 'Matching orders' })).toHaveCount(0);
+  const eventName = search.getByRole('searchbox', { name: 'Event name' });
+  await expect(eventName).toHaveValue('');
+  await expect(eventName).toHaveAccessibleDescription('Enter at least three characters. Searches confirmed orders in this organization.');
+  await expect(submit).toBeDisabled();
+  await eventName.fill('ab');
+  await expect(submit).toBeDisabled();
+  await eventName.fill('Second fictional');
+  await submit.click();
+  await expect(search.getByRole('status')).toHaveText('Found 1 confirmed order.');
   await expect(items).toHaveCount(1);
   await expect(items.first()).toContainText(there.orderNumber);
+  await expect(items.first()).toContainText(`Ada Crossorg · ${there.orderNumber}`);
+  await expect(items.first().getByRole('link', { name: 'Second fictional event' })).toHaveAttribute('href', `#/events/${same.id}/registrations`);
+  await expect(items.first().getByText('Demo', { exact: true })).toHaveCount(0);
+  await expect(search.getByRole('list', { name: 'Matching orders' })).not.toContainText('Crossclubunique');
+  await expect(search.getByRole('list', { name: 'Matching orders' })).not.toContainText(here.orderNumber);
+  await expect(search.getByRole('list', { name: 'Matching orders' })).not.toContainText(elsewhere.orderNumber);
+  await expect(search.getByRole('list', { name: 'Matching orders' })).not.toContainText(rider.email);
+
+  const current = await (await page.request.get(`/api/events/${same.id}`)).json() as { revision: number; config: EventConfig };
+  // A draft rename stays unpublished, so the screen still finds and shows the published event name.
+  const renamed = await page.request.put(`/api/events/${same.id}/config`, {
+    data: {
+      revision: current.revision,
+      config: { ...current.config, event: { ...current.config.event, name: 'Harbor criterium unpublished' } },
+    },
+  });
+  expect(renamed.status(), await renamed.text()).toBe(200);
+  await eventName.fill('Harbor criterium');
+  await submit.click();
+  await expect(search.getByRole('status')).toHaveText('No confirmed orders matched.');
+  await expect(search.getByRole('list', { name: 'Matching orders' })).toHaveCount(0);
+  await eventName.fill('Second fictional');
+  await submit.click();
+  await expect(search.getByRole('status')).toHaveText('Found 1 confirmed order.');
+  await expect(items).toHaveCount(1);
+  await expect(items.first()).toContainText(there.orderNumber);
+  await expect(items.first().getByRole('link', { name: 'Second fictional event' })).toHaveAttribute('href', `#/events/${same.id}/registrations`);
+  await expect(search.getByRole('list', { name: 'Matching orders' })).not.toContainText('Harbor criterium unpublished');
 
 });
