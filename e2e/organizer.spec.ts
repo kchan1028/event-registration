@@ -464,3 +464,28 @@ test('the refund warning opens refund rules and clears once notes are saved', as
   await expect(page.locator('.topbar')).toContainText('Draft, not published');
   await expect(page.getByRole('heading', { name: 'Refund Warning Weekend', level: 1 })).toBeVisible();
 });
+
+test('an organizer starts a three-stage draft from the event format picker', async ({ page }) => {
+  const organization = await page.request.post('/api/organizations', { data: { name: 'Fictional Stage Club' } });
+  expect(organization.status()).toBe(201);
+  await page.goto('/');
+  await page.getByRole('article').filter({ hasText: 'Fictional Stage Club' }).getByRole('button', { name: 'New draft event' }).click();
+  await page.getByRole('radio', { name: /Three-day stage race/ }).check();
+  await page.getByLabel('Event name').fill('Fictional Three-Day Stage Race');
+  await page.getByLabel('First race day').fill('2027-04-30');
+  await page.getByRole('button', { name: 'Create draft' }).click();
+  await expect(page.getByRole('heading', { name: 'Individual time trial', level: 2 })).toBeVisible();
+  const eventId = /#\/events\/([^/]+)/.exec(page.url())![1];
+  const response = await page.request.get(`/api/events/${eventId}`);
+  expect(response.ok()).toBe(true);
+  expect(await response.json()).toMatchObject({
+    publishedVersion: null,
+    config: {
+      days: [{ date: '2027-04-30' }, { date: '2027-05-01' }, { date: '2027-05-02' }],
+      races: [{ discipline: 'time_trial' }, { discipline: 'road_race' }, { discipline: 'criterium' }],
+      categories: [],
+      startGroups: [],
+      registration: { bundles: [] },
+    },
+  });
+});
