@@ -269,6 +269,10 @@ test('a fictional three-day $160 package reserves all stages and exports the rev
     config.categories.push({
       ...category, name: 'Open field', timingCode: stage.code, startGroupId,
       classifications: [{ code: stage.code, label: 'Open field' }],
+      eligibility: stage.discipline === 'time_trial' ? {
+        ...category.eligibility,
+        paths: category.eligibility.paths.map((path) => ({ ...path, minAge: 19 })),
+      } : category.eligibility,
       length: stage.miles === null ? category.length : {
         kind: 'distance', distance: stage.miles, unit: 'mi', laps: null, partialFinalLap: false,
       },
@@ -290,6 +294,18 @@ test('a fictional three-day $160 package reserves all stages and exports the rev
   const categoryIds = config.categories.map((category) => category.id);
   const [tt] = config.races;
   const [ttCategoryId, roadCategoryId, criteriumCategoryId] = categoryIds;
+  const guardian = { name: 'Pat Fictional', relationship: 'Parent', email: 'pat.stage@example.test', phone: '' };
+  const juniorRider = { ...rider('Sam', ''), racingAge: 16, guardian };
+  const juniorWaiver = {
+    version: event.waiverVersion, read: true, agreed: true, signatureName: guardian.name, signerRole: 'guardian',
+  };
+  const juniorCheckout = (key: string, selection: string[], bundleIntent?: string) =>
+    page.request.post(`/api/rider/events/${eventId}/orders`, { data: {
+      clientRequestId: key, categoryIds: selection, bundleIntent, rider: juniorRider, waiver: juniorWaiver,
+    } });
+  const juniorPackage = await juniorCheckout('junior-all-stages', categoryIds, bundleId);
+  expect(juniorPackage.status(), await juniorPackage.text()).toBe(422);
+
   const single = await place(page, event, 'stage-single', [ttCategoryId], rider('Robin', 'robin.stage@example.test'), false);
   expect(single.totalCents).toBe(5000);
   const paid = await place(page, event, 'stage-package', categoryIds, rider('Avery', 'avery.stage@example.test'));
@@ -326,4 +342,20 @@ test('a fictional three-day $160 package reserves all stages and exports the rev
       [entryId(paid, categoryId)]: overallCode,
     });
   }
+
+  const juniorDays = [roadCategoryId, criteriumCategoryId];
+  const juniorHold = await juniorCheckout('junior-without-tt', juniorDays);
+  expect(juniorHold.status(), await juniorHold.text()).toBe(201);
+  const juniorOrder = await juniorHold.json() as HeldOrder;
+  expect(juniorOrder.totalCents).toBe(14000);
+  const juniorPaid = await page.request.post(`/api/orders/${juniorOrder.id}/payment`, {
+    data: { attemptId: 'junior-simulated-payment', outcome: 'success' },
+  });
+  expect(juniorPaid.status(), await juniorPaid.text()).toBe(200);
+  const juniorEntries = (await juniorPaid.json() as HeldOrder).entries;
+  expect(juniorEntries.map((entry) => entry.categoryId).sort()).toEqual([...juniorDays].sort());
+  expectRows(await fetchExport(page, eventId, tt.id), {
+    [entryId(single, ttCategoryId)]: '',
+    [entryId(paid, ttCategoryId)]: overallCode,
+  });
 });
