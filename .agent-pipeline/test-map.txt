@@ -55,6 +55,7 @@ src/shared/pricing.ts=e2e/overall-checkout.spec.ts
 src/shared/pricing.ts=e2e/overall-settings.spec.ts
 src/shared/registrationFilters.ts=e2e/registration-filters.spec.ts
 src/shared/schema.ts=e2e/org-templates.spec.ts
+src/shared/schema.ts=e2e/overall-settings.spec.ts
 src/shared/schema.ts=e2e/time-trial.spec.ts
 src/shared/startlist.ts=e2e/omnium-timer-export.spec.ts
 src/shared/startlist.ts=e2e/time-trial-start-list.spec.ts
