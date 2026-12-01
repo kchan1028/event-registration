@@ -2,7 +2,7 @@
 
 An architecture decision record (ADR) is a short document that captures one significant decision: the context, the options considered, what was chosen, and the consequences. ADRs let a successor understand why the system looks the way it does without asking the person who built it.
 
-**Current state:** five ADRs are accepted (0001 to 0004 and 0007), one is Proposed (0005, merchant and settlement model), and 0006 is superseded by 0007. See the index below. The backlog below lists accepted and open decisions, with known options and tradeoffs. Options listed in the backlog are not recommendations.
+**Current state:** five ADRs are accepted (0001 to 0004 and 0007), two are Proposed (0005, merchant and settlement model, and 0008, local credit allocation), and 0006 is superseded by 0007. See the index below. The backlog below lists accepted and open decisions, with known options and tradeoffs. Options listed in the backlog are not recommendations.
 
 Research reports and source notes live under the [research index](../research/README.md). ADRs retain the options and rationale needed to understand a decision, with an explicit Proposed or Accepted status. Research alone does not accept a decision.
 
@@ -79,6 +79,7 @@ Roadmap impact (roadmap.md):
 | [0005](0005-merchant-and-settlement-model.md) | Merchant and settlement model for Stripe payments | Proposed | 2026-11-14 |
 | [0006](0006-transactional-email-amazon-ses.md) | Amazon SES for transactional email | Superseded by 0007 | 2026-11-15 |
 | [0007](0007-transactional-email-resend.md) | Resend for transactional email | Accepted | 2026-11-19 |
+| [0008](0008-local-credit-allocation.md) | Local credit allocation | Proposed | 2026-12-01 |
 
 ## Decision backlog
 
