@@ -159,10 +159,37 @@ test('an organizer finds a confirmed rider by name or team and skips an unpaid o
   await page.goto(`/#/events/${eventId}/registrations`);
   await page.getByText('Search participants across events', { exact: true }).click();
   await search.getByLabel('Search by').selectOption('licenseNumber');
+  const license = search.getByRole('searchbox', { name: 'License number' });
+  await expect(license).toHaveValue('');
+  await expect(license).toHaveAccessibleDescription('Enter the full license number.');
+  await expect(license).toHaveAttribute('maxLength', '30');
+  await expect(submit).toBeDisabled();
+  for (const value of ['---', '   ', '/']) {
+    await license.fill(value);
+    await expect(submit, value).toBeDisabled();
+  }
+  await license.fill('f');
+  await expect(submit).toBeEnabled();
+  await license.fill(`${'A'.repeat(31)}`);
+  await expect(license).toHaveValue('A'.repeat(30));
   await search.getByRole('searchbox', { name: 'License number' }).fill('fict1234');
   await submit.click();
   await expect(matches).toContainText(paid.orderNumber);
   await expect(matches).not.toContainText('FICT-1234');
+  await expect(matches.getByRole('listitem')).toHaveCount(1);
+  await expect(matches).not.toContainText(held.orderNumber);
+  await expect(matches).not.toContainText('FICT1234');
+  await license.fill('  fict-1234  ');
+  const postedLicense = page.waitForRequest((request) => request.method() === 'POST' && request.url().includes('/participant-search'));
+  await submit.click();
+  expect((await postedLicense).postDataJSON()).toEqual({ licenseNumber: 'fict-1234' });
+  await expect(search.getByRole('status')).toHaveText('Found 1 confirmed order.');
+  await expect(matches).toContainText(paid.orderNumber);
+  await expect(matches).not.toContainText('FICT-1234');
+  await license.fill('FICT-9999');
+  await submit.click();
+  await expect(search.getByRole('status')).toHaveText('No confirmed orders matched.');
+  await expect(matches).toHaveCount(0);
 
 });
 
@@ -550,4 +577,37 @@ test('bib search says when more than 25 orders share that number', async ({ page
   await expect(search.getByRole('list', { name: 'Matching orders' }).getByRole('listitem')).toHaveCount(25);
   await expect(search.getByRole('listitem').first()).toContainText('Rider 0 · DEMO-BIB00000');
   await expect(search.getByRole('listitem').nth(24)).toContainText('Rider 24 · DEMO-BIB00024');
+});
+
+test('license search says when more than 25 orders share that number', async ({ page }) => {
+  const { eventId } = await publishedDemo(page.request);
+  const orders = Array.from({ length: 25 }, (_, index) => ({
+    orderId: `license-cap-${index}`,
+    eventId,
+    eventName: 'Fictional event',
+    riderName: `Rider ${index}`,
+    eventDemo: true,
+    orderNumber: `DEMO-LIC${String(index).padStart(5, '0')}`,
+  }));
+  await page.route('**/participant-search', async (route) => {
+    expect(route.request().postDataJSON()).toEqual({ licenseNumber: 'FICT-2525' });
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ more: true, orders }),
+    });
+  });
+  await page.goto(`/#/events/${eventId}/registrations`);
+  await page.getByText('Search participants across events', { exact: true }).click();
+  const search = searchSection(page);
+  await search.getByLabel('Search by').selectOption('licenseNumber');
+  await search.getByRole('searchbox', { name: 'License number' }).fill('FICT-2525');
+  await search.getByRole('button', { name: 'Search participants' }).click();
+  await expect(search.getByRole('status')).toHaveText('Showing the newest 25 orders with this license number.');
+  const matches = search.getByRole('list', { name: 'Matching orders' });
+  await expect(matches.getByRole('listitem')).toHaveCount(25);
+  await expect(matches.getByRole('listitem').first()).toContainText('Rider 0 · DEMO-LIC00000');
+  await expect(matches.getByRole('listitem').nth(24)).toContainText('Rider 24 · DEMO-LIC00024');
+  await expect(matches).not.toContainText('FICT-2525');
+  await expect(matches).not.toContainText('FICT2525');
 });
