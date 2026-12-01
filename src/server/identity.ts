@@ -92,8 +92,8 @@ export function createIdentity(db: Db, orders: Orders, clock: () => Date) {
       );
     },
 
-    async searchParticipantOrders(eventId: string, query: { name: string } | { team: string }) {
-      const byTeam = 'team' in query;
+    async searchParticipantOrders(eventId: string, query: { name?: string; team?: string; orderNumber?: string }) {
+      // The order reference uses the same saved-version prefix and ID slice as formatOrderNumber.
       const rows = await db.all<{
         orderId: string; eventId: string; eventName: string; riderName: string; team: string | null; eventDemo: boolean; orderDemo: boolean;
       }>(
@@ -108,6 +108,10 @@ export function createIdentity(db: Db, orders: Orders, clock: () => Date) {
          JOIN event_versions ov ON ov.event_id = e.id AND ov.version = o.published_version
          WHERE e.organization_id = (SELECT organization_id FROM events WHERE id = $1)
            AND o.status = 'confirmed'
+           AND ($4::text IS NULL OR $4 = (
+             CASE WHEN ov.config_json #>> '{event,isDemo}' = 'true' THEN 'DEMO-' ELSE 'CR-' END
+             || upper(substr(o.id, 5, 8))
+           ))
            AND NOT EXISTS (
              SELECT 1 FROM unnest($2::text[]) AS term(word)
              WHERE strpos(lower(CASE WHEN $3::boolean THEN coalesce(o.rider_json ->> 'team', '')
@@ -115,7 +119,7 @@ export function createIdentity(db: Db, orders: Orders, clock: () => Date) {
            )
          ORDER BY o.created_at DESC, o.seq DESC, o.id
          LIMIT 26`,
-        [eventId, (byTeam ? query.team : query.name).split(/\s+/u), byTeam],
+        [eventId, (query.team ?? query.name)?.split(/\s+/u) ?? [], query.team !== undefined, query.orderNumber ?? null],
       );
       return {
         more: rows.length > 25,

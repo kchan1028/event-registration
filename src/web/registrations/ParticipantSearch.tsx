@@ -3,9 +3,11 @@ import { href } from '../App';
 import { api, type ApiError } from '../api';
 import { Field } from '../ui';
 
+const searchLabels = { name: 'Rider name', team: 'Team name', orderNumber: 'Order reference' } as const;
+
 export function ParticipantSearch({ eventId }: { eventId: string }) {
   const [value, setValue] = useState('');
-  const [byTeam, setByTeam] = useState(false);
+  const [field, setField] = useState<keyof typeof searchLabels>('name');
   const [result, setResult] = useState<Awaited<ReturnType<typeof api.searchParticipantOrders>> | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -17,7 +19,9 @@ export function ParticipantSearch({ eventId }: { eventId: string }) {
     setError('');
     setResult(null);
     try {
-      setResult(await api.searchParticipantOrders(eventId, byTeam ? { team: value.trim() } : { name: value.trim() }));
+      const term = value.trim();
+      const query = field === 'orderNumber' ? { orderNumber: term } : field === 'team' ? { team: term } : { name: term };
+      setResult(await api.searchParticipantOrders(eventId, query));
     } catch (failure) {
       setError((failure as ApiError).message);
     } finally {
@@ -30,17 +34,20 @@ export function ParticipantSearch({ eventId }: { eventId: string }) {
       <summary className="lookup-toggle">Search participants across events</summary>
       <form className="form-row" onSubmit={search}>
         <Field label="Search by">{(id) => (
-          <select id={id} className="input" value={byTeam ? 'team' : 'name'} disabled={busy} onChange={(event) => {
-            setByTeam(event.target.value === 'team');
+          <select id={id} className="input" value={field} disabled={busy} onChange={(event) => {
+            setField(event.target.value as keyof typeof searchLabels);
             setValue('');
             setResult(null);
             setError('');
           }}>
             <option value="name">Rider name</option>
             <option value="team">Team</option>
+            <option value="orderNumber">Order reference</option>
           </select>
         )}</Field>
-        <Field label={byTeam ? 'Team name' : 'Rider name'} hint="Enter at least three characters. Searches confirmed orders in this organization.">
+        <Field label={searchLabels[field]} hint={field === 'orderNumber'
+          ? 'Enter the full reference, including CR- or DEMO-.'
+          : 'Enter at least three characters. Searches confirmed orders in this organization.'}>
           {(id, description) => (
             <input id={id} aria-describedby={description} className="input" type="search"
               value={value} onChange={(event) => setValue(event.target.value)} disabled={busy} maxLength={100} />
@@ -52,7 +59,7 @@ export function ParticipantSearch({ eventId }: { eventId: string }) {
       {busy && <p role="status">Searching participants…</p>}
       {result && (
         <>
-          <p role="status">{result.more ? `Showing the newest 25 orders. Use more of the ${byTeam ? 'team name' : 'rider name'} to narrow your search.`
+          <p role="status">{result.more ? `Showing the newest 25 orders. Use more of the ${searchLabels[field].toLowerCase()} to narrow your search.`
             : result.orders.length === 0 ? 'No confirmed orders matched.' : `Found ${result.orders.length} confirmed ${result.orders.length === 1 ? 'order' : 'orders'}.`}</p>
           {result.orders.length > 0 && (
             <ul aria-label="Matching orders" className="order__entries">

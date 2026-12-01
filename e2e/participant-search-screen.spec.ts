@@ -294,4 +294,10 @@ test('participant search includes a confirmed order from another event in the or
   await expect(teamItems.nth(1).getByText('Demo', { exact: true })).toBeVisible();
   await expect(search.getByRole('list', { name: 'Matching orders' })).not.toContainText(elsewhere.orderNumber);
   await expect(search.getByRole('list', { name: 'Matching orders' })).not.toContainText(rider.email);
+  await search.getByLabel('Search by').selectOption('orderNumber');
+  await search.getByRole('searchbox', { name: 'Order reference' }).fill(there.orderNumber);
+  await search.getByRole('button', { name: 'Search participants' }).click();
+  await expect(items).toHaveCount(1);
+  await expect(items.first()).toContainText(there.orderNumber);
+
 });

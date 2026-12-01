@@ -119,13 +119,13 @@ test('participant search matches every rider or team word, ignores unpaid and no
   expect(both.status()).toBe(400);
   expect(await both.json()).toEqual({
     error: 'Some fields are not valid.',
-    details: [{ path: '', message: 'Enter a rider name or a team name.' }],
+    details: [{ path: '', message: 'Enter one search term.' }],
   });
   const neither = await page.request.post(searchUrl, { data: {} });
   expect(neither.status()).toBe(400);
   expect(await neither.json()).toEqual({
     error: 'Some fields are not valid.',
-    details: [{ path: '', message: 'Enter a rider name or a team name.' }],
+    details: [{ path: '', message: 'Enter one search term.' }],
   });
 
   const byFirstName = await page.request.post(searchUrl, { data: { name: 'Nia' } });
@@ -195,6 +195,7 @@ test('registration managers can search, and finance and check-in cannot', async 
     });
     const financeDenied = await financeContext.request.post(searchUrl, { data: { name: 'Searchbound' } });
     expect(financeDenied.status()).toBe(403);
+    expect((await financeContext.request.post(searchUrl, { data: { orderNumber: paid.orderNumber } })).status()).toBe(403);
     expect((await financeContext.request.post(searchUrl, { data: { team: 'Veloteamunique' } })).status()).toBe(403);
     expect(await financeDenied.json()).toEqual({ error: 'Your role in this organization does not allow this.' });
 
@@ -278,7 +279,24 @@ test('participant search includes a confirmed order from another event in the or
   const here = await place(page.request, eventId, config, 'cross-here', rider, true);
   const there = await place(page.request, same.id, secondConfig, 'cross-there', { ...rider, email: 'ada.crossorg.there@example.test' }, true);
   const outside = await publishedDemo(page.request);
-  await place(page.request, outside.eventId, outside.config, 'cross-outside', { ...rider, email: 'ada.crossorg.outside@example.test' }, true);
+  const outsideOrder = await place(page.request, outside.eventId, outside.config, 'cross-outside', { ...rider, email: 'ada.crossorg.outside@example.test' }, true);
+
+  for (const order of [here, there]) {
+    const byReference = await page.request.post(`${eventUrl}/participant-search`, {
+      data: { orderNumber: order.orderNumber.toLowerCase() },
+    });
+    expect(byReference.status(), await byReference.text()).toBe(200);
+    expect(await byReference.json()).toMatchObject({ more: false, orders: [{ orderId: order.id }] });
+  }
+  const foreignReference = await page.request.post(`${eventUrl}/participant-search`, {
+    data: { orderNumber: outsideOrder.orderNumber },
+  });
+  expect(foreignReference.status()).toBe(200);
+  expect(await foreignReference.json()).toEqual({ more: false, orders: [] });
+  const partialReference = await page.request.post(`${eventUrl}/participant-search`, {
+    data: { orderNumber: there.orderNumber.slice(0, -1) },
+  });
+  expect(partialReference.status()).toBe(400);
 
   const found = await page.request.post(`${eventUrl}/participant-search`, { data: { name: 'crossorg ada' } });
   expect(found.status(), await found.text()).toBe(200);
