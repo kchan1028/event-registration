@@ -170,6 +170,7 @@ function placed(source: ExportOrder) {
     ...source,
     entries: source.entries.map((e, i) => ({
       ...e,
+      purchaseCategoryId: e.categoryId,
       dayId: i === 0 ? 'day_sat' : 'day_sun',
       dayName: i === 0 ? 'Saturday' : 'Sunday',
       dayIndex: i,
@@ -237,8 +238,10 @@ describe('event summary', () => {
     expect(purchases.map(({ scope, scope_id, metric, value }) => [scope, scope_id, metric, value])).toEqual([
       ['purchase_day', 'day_1', 'confirmed_entry_charges', String(acceptedCharges)],
       ['purchase_day', 'day_1', 'confirmed_entry_discounts', String(acceptedDiscounts)],
+      ['purchase_day', 'day_1', 'linked_entry_refunds', '2000'],
       ['purchase_race', 'race_1', 'confirmed_entry_charges', String(acceptedCharges)],
       ['purchase_race', 'race_1', 'confirmed_entry_discounts', String(acceptedDiscounts)],
+      ['purchase_race', 'race_1', 'linked_entry_refunds', '2000'],
     ]);
     expect(report).toEqual(expect.arrayContaining([
       expect.objectContaining({ scope: 'event', metric: 'net', value: String(m.netCents), unit: 'usd_cents' }),
