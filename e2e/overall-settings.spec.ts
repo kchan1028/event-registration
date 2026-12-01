@@ -112,3 +112,31 @@ test('the draft accepts a ten-race package and refuses an eleventh race', async 
   const current = await (await page.request.get(url)).json() as { config: EventConfig };
   expect(current.config.registration.bundles[0].raceIds).toEqual(ten);
 });
+
+test('an organizer can save an explicit package category combination and restore unrestricted categories', async ({ page }) => {
+  const created = await page.request.post('/api/demo/berkeley-omnium');
+  expect(created.status()).toBe(201);
+  const { eventId } = await created.json() as { eventId: string };
+  const eventUrl = `/api/events/${eventId}`;
+  const { config } = await (await page.request.get(eventUrl)).json() as { config: import('../src/shared/schema').EventConfig };
+  const selected = ['RR-M35-34', 'CR-M35-34'].map((code) => config.categories.find((category) => category.timingCode === code)!);
+  await page.goto(`/#/events/${eventId}/setup`);
+  const form = page.getByRole('group', { name: 'Package category combinations' });
+  const add = form.getByRole('button', { name: 'Add combination' });
+  await expect(add).toBeDisabled();
+  for (const category of selected) {
+    const race = config.races.find((candidate) => candidate.id === category.raceId)!;
+    const day = config.days.find((candidate) => candidate.id === race.dayId)!;
+    await form.getByRole('combobox', { name: `${race.name} (${day.label})` }).selectOption(category.id);
+  }
+  await expect(add).toBeEnabled();
+  await add.click();
+  await expect.poll(async () => (await (await page.request.get(eventUrl)).json()).config.registration.bundles[0].categoryCombinations)
+    .toEqual([selected.map((category) => category.id)]);
+  await page.reload();
+  const allowAll = form.getByRole('button', { name: 'Allow any category combination' });
+  await expect(allowAll).toBeVisible();
+  await allowAll.click();
+  await expect.poll(async () => (await (await page.request.get(eventUrl)).json()).config.registration.bundles[0].categoryCombinations)
+    .toBeUndefined();
+});

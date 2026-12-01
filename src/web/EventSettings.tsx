@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { copyDay } from '../shared/bulk';
 import { addDays, newId } from '../shared/factory';
 import { refundPolicyLines, REFUND_TEMPLATES, type RefundTemplate } from '../shared/refundPolicy';
-import { MAX_EVENT_DAYS, MAX_PACKAGE_RACES, type EventConfig, type Race, type RefundRules } from '../shared/schema';
+import { MAX_EVENT_DAYS, MAX_PACKAGE_RACES, type Bundle, type EventConfig, type Race, type RefundRules } from '../shared/schema';
 import { ApiError } from './api';
 import type { Draft } from './Builder';
 import { CopiedFromChecklist, CopyAsNextEdition } from './CopyEdition';
@@ -163,6 +163,7 @@ export function EventSettings({ draft }: { draft: Draft }) {
                   </label>
                 ))}
               </div>
+              <PackageCombinations config={config} bundle={b} onChange={(categoryCombinations) => patch({ categoryCombinations })} />
               <label className="check">
                 <input type="checkbox" checked={!!overall} onChange={(e) => patch({
                   omnium: e.target.checked ? { label: 'Overall participation', code: 'OVERALL' } : undefined,
@@ -481,6 +482,64 @@ function RefundRulesEditor({ config, update }: { config: EventConfig; update: Dr
               <li key={l}>{l}</li>
             ))}
           </ul>
+        </>
+      )}
+    </fieldset>
+  );
+}
+
+function PackageCombinations({ config, bundle, onChange }: {
+  config: EventConfig;
+  bundle: Bundle;
+  onChange: (combinations: Bundle['categoryCombinations']) => void;
+}) {
+  const [selected, setSelected] = useState<Record<string, string>>({});
+  const combinations = bundle.categoryCombinations ?? [];
+  const races = config.races.filter((race) => bundle.raceIds.includes(race.id));
+  const choices = config.categories.filter((category) => category.status !== 'archived');
+  const next = races.map((race) => choices.find((category) => category.raceId === race.id && category.id === selected[race.id])?.id);
+  const alreadySaved = combinations.some((combination) => combination.length === next.length && combination.every((id) => next.includes(id)));
+  const canAdd = races.length >= 2 && combinations.length < 100 && !alreadySaved && next.every((id) => id !== undefined);
+
+  return (
+    <fieldset className="day-block">
+      <legend>Package category combinations</legend>
+      <p className="small muted">{combinations.length ? 'The package applies to these combinations.' : 'Any eligible category in each included race can use this package.'}</p>
+      {combinations.length > 0 && (
+        <ul>
+          {combinations.map((combination, index) => (
+            <li key={index}>
+              {combination.map((id) => config.categories.find((category) => category.id === id)?.name ?? 'Missing category').join(' · ')}{' '}
+              <button type="button" className="btn btn--ghost btn--small" onClick={() => {
+                const remaining = combinations.filter((_, i) => i !== index);
+                onChange(remaining.length ? remaining : undefined);
+              }}>
+                {combinations.length === 1 ? 'Allow any category combination' : `Remove combination ${index + 1}`}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {races.length >= 2 && combinations.length < 100 && (
+        <>
+          <div className="form-row">
+            {races.map((race) => (
+              <Field key={race.id} label={`${race.name} (${config.days.find((day) => day.id === race.dayId)?.label ?? 'Race day'})`}>
+                {(id) => (
+                  <select id={id} className="input" value={selected[race.id] ?? ''} onChange={(event) => setSelected({ ...selected, [race.id]: event.target.value })}>
+                    <option value="">Choose a category</option>
+                    {choices.filter((category) => category.raceId === race.id).map((category) => (
+                      <option key={category.id} value={category.id}>{category.timingCode} {category.name}</option>
+                    ))}
+                  </select>
+                )}
+              </Field>
+            ))}
+          </div>
+          <button type="button" className="btn btn--ghost btn--small" disabled={!canAdd} onClick={() => {
+            onChange([...combinations, next.filter((id) => id !== undefined)]);
+            setSelected({});
+          }}>Add combination</button>
         </>
       )}
     </fieldset>
