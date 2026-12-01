@@ -47,9 +47,11 @@ export async function reserveDemoCredit(db: Db, eventId: string, orderId: string
     }
 
     const reserved = await db.get<{ cents: string }>(`
-      SELECT COALESCE(SUM(reserved_cents), 0)::text AS cents
-      FROM rider_credit_reservations
-      WHERE credit_id = $1 AND released_at IS NULL AND (redeemed_at IS NOT NULL OR expires_at > $2)
+      SELECT (
+        COALESCE((SELECT SUM(reserved_cents) FROM rider_credit_reservations
+          WHERE credit_id = $1 AND released_at IS NULL AND (redeemed_at IS NOT NULL OR expires_at > $2)), 0)
+        - COALESCE((SELECT SUM(restored_cents) FROM rider_credit_restorations WHERE credit_id = $1), 0)
+      )::text AS cents
     `, [creditId, timestamp]);
     const entries = await db.all<{ id: string; category_id: string }>(`
       SELECT id, category_id FROM order_entries WHERE order_id = $1 AND status = 'held'

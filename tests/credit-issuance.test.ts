@@ -4,10 +4,11 @@ import { as } from './support/auth';
 import { testApp, testDatabaseUrl } from './support/db';
 import { openDb } from '../src/server/db';
 import { reserveDemoCredit } from '../src/server/creditReservations';
+import { restoreDemoCredit } from '../src/server/creditRestoration';
 import { publishReviewed } from './support/publish';
 
 it('issues one fictional credit to a confirmed self-registering rider and refuses other callers', async () => {
-  const now = new Date('2027-03-01T18:00:00Z');
+  let now = new Date('2027-03-01T18:00:00Z');
   const databaseUrl = await testDatabaseUrl();
   const { app } = await testApp({ databaseUrl, now: () => now });
   const demo = await app.inject({ method: 'POST', url: '/api/demo' });
@@ -32,7 +33,7 @@ it('issues one fictional credit to a confirmed self-registering rider and refuse
   const order = await hold('fictional-credit-order');
   expect(order.statusCode, order.body).toBe(201);
   const orderId = order.json().id;
-  const payload = { requestId: 'issue-demo-a', recipientOrderId: orderId, cents: 5000, expiresAt: '2027-10-01T00:00:00Z', reason: 'Fictional club credit' };
+  const payload = { requestId: 'issue-demo-a', recipientOrderId: orderId, cents: 5000, expiresAt: '2027-03-01T19:00:00Z', reason: 'Fictional club credit' };
   const issue = (body = payload, caller?: Record<string, string>) => app.inject({ method: 'POST', url: `${event}/demo-credits`, headers: caller, payload: body });
   expect((await issue()).statusCode).toBe(404);
   const paid = await app.inject({ method: 'POST', url: `/api/orders/${orderId}/payment`, headers, payload: { attemptId: 'pay-fictional-credit', outcome: 'success' } });
@@ -46,7 +47,7 @@ it('issues one fictional credit to a confirmed self-registering rider and refuse
   const concurrent = await Promise.all([issue(payload, finance), issue(payload, finance)]);
   expect(concurrent.map((response) => response.statusCode).sort()).toEqual([200, 201]);
   expect(concurrent[0].json().id).toBe(concurrent[1].json().id);
-  expect(concurrent[0].json()).toMatchObject({ issuedCents: 5000, expiresAt: '2027-10-01T00:00:00.000Z' });
+  expect(concurrent[0].json()).toMatchObject({ issuedCents: 5000, expiresAt: '2027-03-01T19:00:00.000Z' });
   expect(concurrent[0].json()).not.toHaveProperty('riderAccountId');
   expect((await issue({ ...payload, cents: 6000 }, finance)).statusCode).toBe(409);
   const visible = await app.inject({ url: '/api/rider/demo-credits', headers });
@@ -71,10 +72,25 @@ it('issues one fictional credit to a confirmed self-registering rider and refuse
     expect(outcomes.map((result) => result.status).sort()).toEqual(['fulfilled', 'rejected']);
     const winner = outcomes.findIndex((result) => result.status === 'fulfilled');
     expect(await reserveDemoCredit(db, eventIds[winner], orderIds[winner], creditId, now)).toMatchObject({ creditCents: 5000 });
-    const rows = await db.all<{ reserved_cents: number }>(
-      'SELECT reserved_cents FROM rider_credit_reservations WHERE credit_id = $1', [creditId],
+    const rows = await db.all<{ reserved_cents: number; entry_id: string }>(
+      'SELECT reserved_cents, entry_id FROM rider_credit_reservations WHERE credit_id = $1', [creditId],
     );
-    expect(rows).toEqual([{ reserved_cents: 5000 }]);
+    expect(rows).toEqual([expect.objectContaining({ reserved_cents: 5000 })]);
+    const entryId = rows[0].entry_id;
+    await db.run('UPDATE rider_credit_reservations SET redeemed_at = $1 WHERE credit_id = $2', [now.toISOString(), creditId]);
+
+    now = new Date('2027-03-01T20:00:00Z');
+    const restoration = { creditId, entryId, requestId: 'restore-one', cents: 3000 };
+    const restored = await Promise.all([restoreDemoCredit(db, restoration, now), restoreDemoCredit(db, restoration, now)]);
+    expect(restored.map((row) => row.reused).sort()).toEqual([false, true]);
+    await expect(restoreDemoCredit(db, { ...restoration, requestId: 'restore-too-much' }, now))
+      .rejects.toMatchObject({ status: 422 });
+    expect(await db.get('SELECT expires_at FROM rider_credits WHERE id = $1', [creditId]))
+      .toEqual({ expires_at: '2027-03-01T19:00:00.000Z' });
+    const afterExpiry = await hold('after-original-credit-expiry');
+    expect(afterExpiry.statusCode, afterExpiry.body).toBe(201);
+    await expect(reserveDemoCredit(db, eventId, afterExpiry.json().id, creditId, now))
+      .rejects.toThrow('This credit has expired.');
   } finally {
     await db.close();
   }

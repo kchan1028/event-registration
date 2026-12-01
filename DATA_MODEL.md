@@ -86,6 +86,7 @@ This describes the database the local build uses today. It covers tables, relati
 | 71 | `rider_credit_reservations`: allocated entry amounts on a held demo order |
 | 72 | `direct_deferral_requests` can link an approved request to a unique destination entry |
 | 73 | `direct_deferral_requests` records the cash settlement terms and time once, including a zero-dollar settlement |
+| 74 | `rider_credit_restorations`: repeat-safe returns against previously redeemed entry credit |
 | 66 | `omnium_nomination_reviews`: an organizer's accept or decline, with a reason, of an order's omnium nomination; append-only |
 | 65 | `organization_templates`: an organization's saved event setups, frozen snapshots of a published version, versioned by name |
 
@@ -117,6 +118,7 @@ erDiagram
     orders |o--o{ rider_credits : "source purchase"
     rider_credits ||--o{ rider_credit_reservations : funds
     order_entries ||--o{ rider_credit_reservations : reserves
+    rider_credit_reservations ||--o{ rider_credit_restorations : restores
     order_entries |o--o{ rider_credits : "source entry"
     orders ||--|{ order_entries : contains
     orders ||--o{ payment_attempts : "payment results"
@@ -442,7 +444,7 @@ Local credit issuance records (migration 68). Each row records an issued amount.
 
 ### rider_credit_reservations
 
-A row records the portion of one credit reserved for one entry. A reservation expires at the earlier of the order hold deadline and the original credit expiry. An active reservation uses the credit balance. A released or expired unredeemed reservation frees it. A redeemed reservation consumes the value until a separate restoration is recorded. Redemption and restoration are still planned.
+A row records the portion of one credit reserved for one entry. A reservation expires at the earlier of the order hold deadline and the original credit expiry. An active reservation uses the credit balance. A released or expired unredeemed reservation frees it. A redeemed reservation consumes the value until a separate restoration is recorded. Checkout redemption is still planned.
 
 | Column | Notes |
 | --- | --- |
@@ -450,6 +452,16 @@ A row records the portion of one credit reserved for one entry. A reservation ex
 | `reserved_cents` | Positive amount applied to that entry after discounts |
 | `reserved_at`, `expires_at` | Reservation time and deadline |
 | `redeemed_at`, `released_at` | Optional terminal states. A reservation cannot be both redeemed and released |
+
+### rider_credit_restorations
+
+Returns an amount previously redeemed for one entry. The sum of returns is capped at the redeemed amount. Restoring credit keeps the parent credit’s original expiry. An expired credit remains unavailable.
+
+| Column | Notes |
+| --- | --- |
+| `credit_id`, `entry_id` | Reference the reservation that originally funded the entry |
+| `request_id` | Unique per credit. Identical retries return the existing restoration |
+| `restored_cents`, `restored_at` | Positive returned amount and time |
 
 ### orders
 
