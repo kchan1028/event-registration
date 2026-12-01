@@ -29,7 +29,7 @@ async function chooseMastersPair(page: Page) {
   await expect(page.locator('.tray .quote__saved')).toContainText('You save $10');
 }
 
-async function payFor(page: Page, firstName: string, email: string) {
+async function payFor(page: Page, firstName: string, email: string, creditId?: string) {
   await page.getByRole('button', { name: 'Continue to racer details' }).click();
   await page.getByLabel('First name (required)').fill(firstName);
   await page.getByLabel('Last name (required)').fill('Fictional');
@@ -44,8 +44,12 @@ async function payFor(page: Page, firstName: string, email: string) {
   await expect(waiverRead).toBeChecked();
   await page.getByLabel(/Type your full name to sign/).fill(`${firstName} Fictional`);
   await page.getByLabel(/agree to this waiver/).check();
+  if (creditId) {
+    await page.getByRole('checkbox', { name: 'I’m registering myself' }).check();
+    await page.getByLabel('Demo credit').selectOption(creditId);
+  }
   await page.getByRole('button', { name: 'Sign and review the order' }).click();
-  await page.getByRole('button', { name: /Complete simulated payment \(\$130\)/ }).click();
+  await page.getByRole('button', { name: `Complete simulated payment ($${creditId ? 100 : 130})`, exact: true }).click();
   await expect(page.getByRole('heading', { name: 'You’re entered' })).toBeVisible();
 }
 
@@ -187,4 +191,39 @@ test('a package without category combinations shows no combination list', async 
   await page.goto(`/#/register/${eventId}`);
   await expect(page.getByRole('checkbox', { name: /I want the.*omnium/i })).toBeVisible();
   await expect(page.getByText('Allowed category combinations', { exact: true })).toHaveCount(0);
+});
+
+test('a fictional rider selects credit, pays the simulated remainder and sees the split on the receipt', async ({ page }) => {
+  const created = await page.request.post('/api/demo/berkeley-omnium');
+  expect(created.status(), await created.text()).toBe(201);
+  const { eventId } = await created.json() as { eventId: string };
+  const eventUrl = `/api/events/${eventId}`;
+  expect((await publishReviewed(page.request, eventUrl, { acknowledgeWarnings: true })).status()).toBe(200);
+  const { config } = await (await page.request.get(eventUrl)).json() as { config: import('../src/shared/schema').EventConfig };
+  const seed = await page.request.post(`/api/rider/events/${eventId}/orders`, { data: {
+    clientRequestId: 'fictional-credit-receiving-order', selfRegistrationConfirmed: true,
+    categoryIds: [config.categories.find((category) => category.timingCode === 'RR-M35-34')!.id],
+    rider: {
+      firstName: 'Jamie', lastName: 'Fictional', email: 'organizer@example.test', team: '', racingAge: 40,
+      licenseCategory: '3', licenseType: 'annual', competitionClass: 'men', collegiateDivision: null,
+      guardian: null, emergencyContact: { name: 'Pat Fictional', phone: '555-555-0199' },
+    },
+    waiver: { version: config.registration.waiverVersion, read: true, agreed: true, signatureName: 'Jamie Fictional', signerRole: 'rider' },
+  } });
+  expect(seed.status(), await seed.text()).toBe(201);
+  const { id: recipientOrderId } = await seed.json() as { id: string };
+  expect((await page.request.post(`/api/orders/${recipientOrderId}/payment`, {
+    data: { attemptId: 'fictional-credit-receiving-pay', outcome: 'success' },
+  })).status()).toBe(200);
+  const credit = await page.request.post(`${eventUrl}/demo-credits`, { data: {
+    requestId: 'demo-ui-credit', recipientOrderId, cents: 3000, expiresAt: '2099-01-01T00:00:00Z', reason: 'Fictional test credit',
+  } });
+  expect(credit.status(), await credit.text()).toBe(201);
+  const { id: creditId } = await credit.json() as { id: string };
+  await page.goto(`/#/register/${eventId}`);
+  await chooseMastersPair(page);
+  await payFor(page, 'Parker', 'organizer@example.test', creditId);
+  const breakdown = page.getByRole('list', { name: 'Payment breakdown' });
+  await expect(breakdown).toContainText('Credit used$30');
+  await expect(breakdown).toContainText('Simulated cash portion$100');
 });

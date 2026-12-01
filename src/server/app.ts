@@ -756,6 +756,16 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
     return listDemoCredits(db, me(req).id, clock());
   });
 
+  app.get('/api/rider/events/:id/demo-credits', async (req, reply) => {
+    const { id } = idParam.parse(req.params);
+    if (process.env.NODE_ENV === 'production' || payments.mode !== 'simulated') throw new HttpError(404, 'Credit is unavailable.');
+    const { config } = await repo.getPublished(id);
+    if (!config.event.isDemo) throw new HttpError(404, 'Credit is unavailable.');
+    const event = await repo.getEvent(id);
+    reply.header('Cache-Control', 'no-store');
+    return listDemoCredits(db, me(req).id, clock(), event.organizationId);
+  });
+
   // Refunds: money back to the rider from one payment, optionally for one entry. Owner or finance role.
   app.get('/api/orders/:id/refund-policy-preview', async (req) => {
     const { id } = idParam.parse(req.params);

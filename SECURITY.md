@@ -80,7 +80,7 @@ Both registration-pace routes require `orders.view`. A comparison uses published
 
 ## Local credit storage
 
-Local credit storage records the issuing organization and account IDs for the recipient and issuer. The demo issuance endpoint requires event refund permission, a published demo, a non-production build with simulated payments, and a confirmed self-registration linked to a fictional account. It issues a standalone grant with no refund source. The rider API lists only credits for the caller’s fictional account and omits staff reasons. It returns the spendable amount at the time of the request. Simulated checkout can use credit on the receiving fictional adult’s own order. Orders with local credit records cannot be sent to provider checkout. Cash refund and simulated cancellation are refused for redeemed credit until mixed-funding reconciliation is available.
+Local credit storage records the issuing organization and account IDs for the recipient and issuer. The demo issuance endpoint requires event refund permission, a published demo, a non-production build with simulated payments, and a confirmed self-registration linked to a fictional account. It issues a standalone grant with no refund source. The rider API lists only credits for the caller’s fictional account and omits staff reasons. It returns the spendable amount at the time of the request. The checkout credit picker is scoped to the selected demo event’s organization. Simulated checkout can use credit on the receiving fictional adult’s own order. Orders with local credit records cannot be sent to provider checkout. Cash refund and simulated cancellation are refused for redeemed credit until mixed-funding reconciliation is available.
 
 ## Protected CSV audit
 

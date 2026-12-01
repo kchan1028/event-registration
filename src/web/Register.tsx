@@ -1374,6 +1374,15 @@ function Waiver({ ev, draft, update, goTo, setEvent, selfRegistrationIdentity }:
   const confirmedForDifferentAccount = pending?.request.selfRegistrationConfirmed === true && pending.selfRegistrationIdentity !== selfRegistrationIdentity;
   const [confirmedRequestId, setConfirmedRequestId] = useState<string | null>(null);
   const selfRegistrationConfirmed = canConfirmSelf && confirmedRequestId === draft.clientRequestId;
+  const creditScope = selfRegistrationConfirmed && config.event.isDemo && ev.paymentMode === 'simulated'
+    ? `${ev.eventId}:${selfRegistrationIdentity}` : null;
+  const [creditChoice, setCreditChoice] = useState<{ scope: string; id: string } | null>(null);
+  const { data: creditResult } = useLoad(async () => ({
+    scope: creditScope,
+    credits: creditScope ? (await api.demoCreditsForEvent(ev.eventId)).filter((credit) => credit.availableCents > 0) : [],
+  }), [creditScope]);
+  const credits = creditScope && creditResult?.scope === creditScope ? creditResult.credits : [];
+  const creditId = creditChoice?.scope === creditScope && credits.some((credit) => credit.id === creditChoice.id) ? creditChoice.id : '';
 
   const signer = needsGuardian ? (draft.details.guardian?.name ?? '') : `${draft.details.firstName} ${draft.details.lastName}`.trim();
   const [busy, setBusy] = useState(false);
@@ -1429,6 +1438,7 @@ function Waiver({ ev, draft, update, goTo, setEvent, selfRegistrationIdentity }:
       request: {
         clientRequestId: draft.clientRequestId,
         ...(selfRegistrationConfirmed && { selfRegistrationConfirmed: true as const }),
+        ...(creditId && { creditId }),
         categoryIds: draft.selected,
         bundleIntent: draft.bundleIntent,
         rider: riderFrom(draft, needsGuardian) as RiderDetails,
@@ -1556,6 +1566,19 @@ function Waiver({ ev, draft, update, goTo, setEvent, selfRegistrationIdentity }:
             This records your signed-in account as the rider on this order. Leave unchecked when registering another rider.
           </p>
         </div>
+      )}
+      {credits.length > 0 && creditScope && (
+        <Field label="Demo credit" hint="Credit can pay discounted entry charges. Fees stay in the simulated cash portion.">
+          {(id, describedBy) => (
+            <select id={id} aria-describedby={describedBy} className="input" value={creditId} disabled={busy}
+              onChange={(event) => setCreditChoice({ scope: creditScope, id: event.target.value })}>
+              <option value="">Do not use credit</option>
+              {credits.map((credit) => (
+                <option key={credit.id} value={credit.id}>{formatCents(credit.availableCents)} until {formatDate(credit.expiresAt.slice(0, 10))} UTC</option>
+              ))}
+            </select>
+          )}
+        </Field>
       )}
       {pending?.request.selfRegistrationConfirmed && (
         <p className="note">
