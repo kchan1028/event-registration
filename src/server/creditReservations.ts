@@ -79,3 +79,46 @@ export async function hasOrderCredit(db: Db, orderId: string, redeemedOnly = fal
     LIMIT 1
   `, [orderId, redeemedOnly]));
 }
+
+/** Call inside the transaction that confirms or releases the order. */
+export async function settleDemoCredit(db: Db, eventId: string, orderId: string, action: 'redeem' | 'release', now: Date) {
+  const timestamp = now.toISOString();
+  return db.transaction(async () => {
+    await db.lock(eventLock(eventId));
+    const order = await db.get<{ status: string }>('SELECT status FROM orders WHERE id = $1 AND event_id = $2', [orderId, eventId]);
+    if (!order) throw new HttpError(404, 'Order not found.');
+    if (action === 'redeem' ? order.status !== 'confirmed' : !['payment_failed', 'cancelled', 'expired'].includes(order.status)) {
+      throw new HttpError(409, 'This order cannot settle a credit reservation in its current state.');
+    }
+    const credits = await db.all<{ credit_id: string }>(`
+      SELECT DISTINCT r.credit_id
+      FROM rider_credit_reservations r
+      JOIN order_entries e ON e.id = r.entry_id
+      WHERE e.order_id = $1
+      ORDER BY r.credit_id
+    `, [orderId]);
+    for (const { credit_id: creditId } of credits) await db.lock(`credit:${creditId}`);
+    const rows = await db.all<{ reserved_cents: number; expires_at: string; redeemed_at: string | null; released_at: string | null }>(`
+      SELECT r.reserved_cents, r.expires_at, r.redeemed_at, r.released_at
+      FROM rider_credit_reservations r
+      JOIN order_entries e ON e.id = r.entry_id
+      WHERE e.order_id = $1
+    `, [orderId]);
+    if (action === 'redeem') {
+      if (rows.some((row) => row.released_at !== null || (row.redeemed_at === null && row.expires_at <= timestamp))) {
+        throw new HttpError(409, 'The credit reservation is no longer active.');
+      }
+      await db.run(`
+        UPDATE rider_credit_reservations r SET redeemed_at = $2
+        FROM order_entries e WHERE e.id = r.entry_id AND e.order_id = $1 AND r.redeemed_at IS NULL
+      `, [orderId, timestamp]);
+    } else {
+      if (rows.some((row) => row.redeemed_at !== null)) throw new HttpError(409, 'Redeemed credit requires restoration.');
+      await db.run(`
+        UPDATE rider_credit_reservations r SET released_at = $2
+        FROM order_entries e WHERE e.id = r.entry_id AND e.order_id = $1 AND r.released_at IS NULL
+      `, [orderId, timestamp]);
+    }
+    return rows.reduce((sum, row) => sum + row.reserved_cents, 0);
+  });
+}

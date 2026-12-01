@@ -84,7 +84,7 @@ Run `tests/lookup.test.ts` and the license and bib case in `e2e/checkout.spec.ts
 
 ### Local credit issuance storage
 
-Run `tests/migrations.test.ts` for the issuance record. Verify that the database enforces positive amounts and future expiry and accepts the same request ID only once per organization. Run `tests/credit-issuance.test.ts` for permission and identity checks, expired input, concurrent identical requests, and account isolation in the rider list. Verify concurrent credit holds across two events use one balance once. In `tests/credit-allocation.test.ts`, verify purchase discounts remain in the quote and fees remain payable with cash. Verify that concurrent restoration retries record one return and that restoring after expiry leaves the amount unavailable to reserve.
+Run `tests/migrations.test.ts` for the issuance record. Verify that the database enforces positive amounts and future expiry and accepts the same request ID only once per organization. Run `tests/credit-issuance.test.ts` for permission and identity checks, expired input, concurrent identical requests, and account isolation in the rider list. Verify concurrent credit holds across two events use one balance once. In `tests/credit-allocation.test.ts`, verify purchase discounts remain in the quote and fees remain payable with cash. Verify that redemption requires a confirmed order, that a failed payment’s released balance can fund a later hold, and that both transitions can be retried. Verify that concurrent restoration retries record one return and that restoring after expiry leaves the amount unavailable to reserve.
 
 ### Deferral preview and request
 

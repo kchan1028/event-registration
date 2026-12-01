@@ -3,7 +3,7 @@ import type { EventConfig } from '../src/shared/schema';
 import { as } from './support/auth';
 import { testApp, testDatabaseUrl } from './support/db';
 import { openDb } from '../src/server/db';
-import { reserveDemoCredit } from '../src/server/creditReservations';
+import { reserveDemoCredit, settleDemoCredit } from '../src/server/creditReservations';
 import { restoreDemoCredit } from '../src/server/creditRestoration';
 import { publishReviewed } from './support/publish';
 
@@ -77,7 +77,32 @@ it('issues one fictional credit to a confirmed self-registering rider and refuse
     );
     expect(rows).toEqual([expect.objectContaining({ reserved_cents: 5000 })]);
     const entryId = rows[0].entry_id;
-    await db.run('UPDATE rider_credit_reservations SET redeemed_at = $1 WHERE credit_id = $2', [now.toISOString(), creditId]);
+    await expect(settleDemoCredit(db, eventIds[winner], orderIds[winner], 'redeem', now))
+      .rejects.toMatchObject({ status: 409 });
+    const simulated = await app.inject({
+      method: 'POST', url: `/api/orders/${orderIds[winner]}/payment`, headers,
+      payload: { attemptId: 'settle-demo-credit-test', outcome: 'success' },
+    });
+    expect(simulated.statusCode, simulated.body).toBe(200);
+    expect(await settleDemoCredit(db, eventIds[winner], orderIds[winner], 'redeem', now)).toBe(5000);
+    expect(await settleDemoCredit(db, eventIds[winner], orderIds[winner], 'redeem', now)).toBe(5000);
+
+    const failure = 1 - winner;
+    const secondIssue = await issue({ ...payload, requestId: 'second-demo-credit', cents: 2000 }, finance);
+    expect(secondIssue.statusCode).toBe(201);
+    const secondCreditId = secondIssue.json().id as string;
+    expect(await reserveDemoCredit(db, eventIds[failure], orderIds[failure], secondCreditId, now))
+      .toMatchObject({ creditCents: 2000 });
+    const declined = await app.inject({
+      method: 'POST', url: `/api/orders/${orderIds[failure]}/payment`, headers,
+      payload: { attemptId: 'decline-demo-credit-test', outcome: 'failure' },
+    });
+    expect(declined.json()).toMatchObject({ status: 'payment_failed' });
+    expect(await settleDemoCredit(db, eventIds[failure], orderIds[failure], 'release', now)).toBe(2000);
+    expect(await settleDemoCredit(db, eventIds[failure], orderIds[failure], 'release', now)).toBe(2000);
+    const retry = await hold('credit-after-release');
+    expect(retry.statusCode, retry.body).toBe(201);
+    expect(await reserveDemoCredit(db, eventId, retry.json().id, secondCreditId, now)).toMatchObject({ creditCents: 2000 });
 
     now = new Date('2027-03-01T20:00:00Z');
     const restoration = { creditId, entryId, requestId: 'restore-one', cents: 3000 };
