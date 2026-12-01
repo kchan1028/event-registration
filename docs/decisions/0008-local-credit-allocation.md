@@ -1,0 +1,25 @@
+# 0008. Local credit allocation
+
+Proposed on December 1, 2026. The project owner and treasurer are the deciders.
+
+See [Reusable credits and deferrals](../../product.md#reusable-credits-and-deferrals), [Phase 5](../../roadmap.md#phase-5--prove-a-two-day-weekend-and-handoff)
+
+CycleReg needs a way to test credit issuance, reservation and redemption with fictional data. The proposal uses a credit ledger in the existing database, with each balance restricted to its issuing organization. The owner still needs to decide which charges credit can pay and how to handle returned credit after expiry.
+
+## Options considered
+
+- **Event-specific discount code.** This fits the current promo workflow. It cannot represent unused credit, an outstanding liability, or the cash and credit portions of a purchase.
+- **Internal organization credit ledger.** This can track a remaining balance across events and keep it linked to source and destination entries. Checkout and refunds need to reconcile two sources of value.
+- **Keep credits and deferrals unavailable.** Continue the current cash-refund workflows. This avoids new liability and payment states. It leaves the Phase 5 credit acceptance cases open.
+
+## Proposed decision
+
+Record issuance, expiring holds, redemption, releases and restoration in the local database. Change the credit reservation and corresponding order state in the same transaction. Scope each credit to an issuing organization, a verified rider identity and the eligible events and categories in its terms. Confirm a fully covered amount internally when no cash remains due.
+
+The starting policy for owner review applies credit to eligible entry charges after discounts. It leaves processing and platform fees payable with cash unless the organizer waives those fees under an existing rule. A return follows the original cash and credit allocations. Restored credit keeps its expiry date, and restoration after expiry appears in the ledger as expired. The owner should approve or change both rules before implementation.
+
+## Consequences
+
+The local test suite can check partial spending, concurrent holds, failure recovery and the link between receipts and credit liabilities. A successful local run gives no authority to issue live credit or activate mixed payment.
+
+Direct deferrals still need their own decision on fees, price differences, destination checks and organizer approval. The roadmap keeps both capabilities open until their technical acceptance cases pass.
