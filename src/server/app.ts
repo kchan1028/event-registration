@@ -1077,11 +1077,12 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
   app.post('/api/events/:id/participant-search', async (req, reply) => {
     const { id } = await onEvent(req, 'entries.manage');
     const term = z.string().trim().min(3).max(100).refine((s) => !s.includes('\0'));
-    const { name, team } = z.object({ name: term.optional(), team: term.optional() })
-      .refine((query) => Boolean(query.name) !== Boolean(query.team), 'Enter a rider name or a team name.')
+    const orderNumber = z.string().trim().toUpperCase().regex(/^(?:CR|DEMO)-[A-F0-9]{8}$/, 'Enter the full order reference.');
+    const query = z.object({ name: term.optional(), team: term.optional(), orderNumber: orderNumber.optional() })
+      .refine((value) => Object.values(value).filter(Boolean).length === 1, 'Enter one search term.')
       .parse(req.body);
     reply.header('Cache-Control', 'no-store');
-    return identity.searchParticipantOrders(id, team ? { team } : { name: name! });
+    return identity.searchParticipantOrders(id, query);
   });
 
   app.get('/api/events/:id/orders/:orderId/participant-history', async (req, reply) => {

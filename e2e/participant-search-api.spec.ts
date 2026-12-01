@@ -89,6 +89,9 @@ test('participant search matches every rider or team word, ignores unpaid and no
   expect((await page.request.post(searchUrl, {
     headers: { Authorization: 'Bearer test:participant-outsider@example.test' }, data: { team: 'Veloteamunique' },
   })).status()).toBe(404);
+  expect((await page.request.post(searchUrl, {
+    headers: { Authorization: 'Bearer test:participant-outsider@example.test' }, data: { orderNumber: paid.orderNumber },
+  })).status()).toBe(404);
 
   const teamOrder = {
     orderId: paid.id,
@@ -119,13 +122,13 @@ test('participant search matches every rider or team word, ignores unpaid and no
   expect(both.status()).toBe(400);
   expect(await both.json()).toEqual({
     error: 'Some fields are not valid.',
-    details: [{ path: '', message: 'Enter a rider name or a team name.' }],
+    details: [{ path: '', message: 'Enter one search term.' }],
   });
   const neither = await page.request.post(searchUrl, { data: {} });
   expect(neither.status()).toBe(400);
   expect(await neither.json()).toEqual({
     error: 'Some fields are not valid.',
-    details: [{ path: '', message: 'Enter a rider name or a team name.' }],
+    details: [{ path: '', message: 'Enter one search term.' }],
   });
 
   const byFirstName = await page.request.post(searchUrl, { data: { name: 'Nia' } });
@@ -153,6 +156,55 @@ test('participant search matches every rider or team word, ignores unpaid and no
     expect(await rejected.json(), team).toMatchObject({
       error: 'Some fields are not valid.',
       details: expect.arrayContaining([expect.objectContaining({ path: 'team' })]),
+    });
+  }
+
+  const byReference = await page.request.post(searchUrl, { data: { orderNumber: `  ${paid.orderNumber.toLowerCase()}  ` } });
+  expect(byReference.status(), await byReference.text()).toBe(200);
+  expect(byReference.headers()['cache-control']).toBe('no-store');
+  expect(await byReference.json()).toEqual({
+    more: false,
+    orders: [{
+      orderId: paid.id,
+      eventId,
+      eventName: config.event.name,
+      riderName: 'Nia Searchbound',
+      eventDemo: true,
+      orderNumber: paid.orderNumber,
+    }],
+  });
+  expect(await (await page.request.post(searchUrl, { data: { orderNumber: held.orderNumber } })).json()).toEqual({ more: false, orders: [] });
+  const wrongPrefix = `${paid.orderNumber.startsWith('DEMO-') ? 'CR-' : 'DEMO-'}${paid.orderNumber.slice(paid.orderNumber.indexOf('-') + 1)}`;
+  expect(await (await page.request.post(searchUrl, { data: { orderNumber: wrongPrefix } })).json()).toEqual({ more: false, orders: [] });
+  for (const data of [
+    { name: 'Nia', orderNumber: paid.orderNumber },
+    { team: 'Veloteamunique', orderNumber: paid.orderNumber },
+    { name: 'Nia', team: 'Veloteamunique', orderNumber: paid.orderNumber },
+  ]) {
+    const mixed = await page.request.post(searchUrl, { data });
+    expect(mixed.status(), JSON.stringify(data)).toBe(400);
+    expect(await mixed.json()).toEqual({
+      error: 'Some fields are not valid.',
+      details: [{ path: '', message: 'Enter one search term.' }],
+    });
+  }
+  for (const orderNumber of ['ab', 'CR-1234567', 'DEMO-1234567', 'XX-ABCDEF01', 'CR-GGGGGGGG', 'cr-zzzzzzzz', 'DEMO-ABCDEFGH', '  CR-12  ', 'CR-ABCDEF012']) {
+    const rejected = await page.request.post(searchUrl, { data: { orderNumber } });
+    expect(rejected.status(), orderNumber).toBe(400);
+    expect(await rejected.json(), orderNumber).toEqual({
+      error: 'Some fields are not valid.',
+      details: [{ path: 'orderNumber', message: 'Enter the full order reference.' }],
+    });
+  }
+  for (const orderNumber of ['', '   ']) {
+    const rejected = await page.request.post(searchUrl, { data: { orderNumber } });
+    expect(rejected.status(), JSON.stringify(orderNumber)).toBe(400);
+    expect(await rejected.json(), JSON.stringify(orderNumber)).toEqual({
+      error: 'Some fields are not valid.',
+      details: [
+        { path: 'orderNumber', message: 'Enter the full order reference.' },
+        { path: '', message: 'Enter one search term.' },
+      ],
     });
   }
 });
@@ -193,8 +245,23 @@ test('registration managers can search, and finance and check-in cannot', async 
         orderNumber: paid.orderNumber,
       }],
     });
+    const allowedReference = await managerContext.request.post(searchUrl, { data: { orderNumber: ` ${paid.orderNumber.toLowerCase()} ` } });
+    expect(allowedReference.status(), await allowedReference.text()).toBe(200);
+    expect(allowedReference.headers()['cache-control']).toBe('no-store');
+    expect(await allowedReference.json()).toEqual({
+      more: false,
+      orders: [{
+        orderId: paid.id,
+        eventId,
+        eventName: config.event.name,
+        riderName: 'Nia Searchbound',
+        eventDemo: true,
+        orderNumber: paid.orderNumber,
+      }],
+    });
     const financeDenied = await financeContext.request.post(searchUrl, { data: { name: 'Searchbound' } });
     expect(financeDenied.status()).toBe(403);
+    expect((await financeContext.request.post(searchUrl, { data: { orderNumber: paid.orderNumber } })).status()).toBe(403);
     expect((await financeContext.request.post(searchUrl, { data: { team: 'Veloteamunique' } })).status()).toBe(403);
     expect(await financeDenied.json()).toEqual({ error: 'Your role in this organization does not allow this.' });
 
@@ -204,6 +271,9 @@ test('registration managers can search, and finance and check-in cannot', async 
     const volunteerTeam = await volunteerContext.request.post(searchUrl, { data: { team: 'Roleclubunique' } });
     expect(volunteerTeam.status()).toBe(403);
     expect(await volunteerTeam.json()).toEqual({ error: 'Your role in this organization does not allow this.' });
+    const volunteerReference = await volunteerContext.request.post(searchUrl, { data: { orderNumber: paid.orderNumber } });
+    expect(volunteerReference.status()).toBe(403);
+    expect(await volunteerReference.json()).toEqual({ error: 'Your role in this organization does not allow this.' });
   } finally {
     await managerContext.close();
     await financeContext.close();
@@ -278,7 +348,44 @@ test('participant search includes a confirmed order from another event in the or
   const here = await place(page.request, eventId, config, 'cross-here', rider, true);
   const there = await place(page.request, same.id, secondConfig, 'cross-there', { ...rider, email: 'ada.crossorg.there@example.test' }, true);
   const outside = await publishedDemo(page.request);
-  await place(page.request, outside.eventId, outside.config, 'cross-outside', { ...rider, email: 'ada.crossorg.outside@example.test' }, true);
+  const outsideOrder = await place(page.request, outside.eventId, outside.config, 'cross-outside', { ...rider, email: 'ada.crossorg.outside@example.test' }, true);
+
+  expect(here.orderNumber).toMatch(/^DEMO-[A-F0-9]{8}$/);
+  expect(there.orderNumber).toMatch(/^CR-[A-F0-9]{8}$/);
+  expect(outsideOrder.orderNumber).toMatch(/^DEMO-[A-F0-9]{8}$/);
+  for (const order of [here, there]) {
+    const byReference = await page.request.post(`${eventUrl}/participant-search`, {
+      data: { orderNumber: order.orderNumber.toLowerCase() },
+    });
+    expect(byReference.status(), await byReference.text()).toBe(200);
+    expect(byReference.headers()['cache-control']).toBe('no-store');
+    const referenceBody = await byReference.json();
+    expect(referenceBody).toMatchObject({ more: false, orders: [{ orderId: order.id }] });
+    expect(referenceBody).toEqual({
+      more: false,
+      orders: [{
+        orderId: order.id,
+        eventId: order.id === here.id ? eventId : same.id,
+        eventName: order.id === here.id ? config.event.name : 'Second fictional event',
+        riderName: 'Ada Crossorg',
+        eventDemo: order.id === here.id,
+        orderNumber: order.orderNumber,
+      }],
+    });
+  }
+  const foreignReference = await page.request.post(`${eventUrl}/participant-search`, {
+    data: { orderNumber: outsideOrder.orderNumber },
+  });
+  expect(foreignReference.status()).toBe(200);
+  expect(await foreignReference.json()).toEqual({ more: false, orders: [] });
+  const partialReference = await page.request.post(`${eventUrl}/participant-search`, {
+    data: { orderNumber: there.orderNumber.slice(0, -1) },
+  });
+  expect(partialReference.status()).toBe(400);
+  expect(await partialReference.json()).toEqual({
+    error: 'Some fields are not valid.',
+    details: [{ path: 'orderNumber', message: 'Enter the full order reference.' }],
+  });
 
   const found = await page.request.post(`${eventUrl}/participant-search`, { data: { name: 'crossorg ada' } });
   expect(found.status(), await found.text()).toBe(200);
