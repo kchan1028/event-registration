@@ -1076,9 +1076,12 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
 
   app.post('/api/events/:id/participant-search', async (req, reply) => {
     const { id } = await onEvent(req, 'entries.manage');
-    const { name } = z.object({ name: z.string().trim().min(3).max(100).refine((s) => !s.includes('\0')) }).parse(req.body);
+    const term = z.string().trim().min(3).max(100).refine((s) => !s.includes('\0'));
+    const { name, team } = z.object({ name: term.optional(), team: term.optional() })
+      .refine((query) => Boolean(query.name) !== Boolean(query.team), 'Enter a rider name or a team name.')
+      .parse(req.body);
     reply.header('Cache-Control', 'no-store');
-    return identity.searchParticipantOrders(id, name);
+    return identity.searchParticipantOrders(id, team ? { team } : { name: name! });
   });
 
   app.get('/api/events/:id/orders/:orderId/participant-history', async (req, reply) => {

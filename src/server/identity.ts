@@ -92,12 +92,14 @@ export function createIdentity(db: Db, orders: Orders, clock: () => Date) {
       );
     },
 
-    async searchParticipantOrders(eventId: string, name: string) {
+    async searchParticipantOrders(eventId: string, query: { name: string } | { team: string }) {
+      const byTeam = 'team' in query;
       const rows = await db.all<{
-        orderId: string; eventId: string; eventName: string; riderName: string; eventDemo: boolean; orderDemo: boolean;
+        orderId: string; eventId: string; eventName: string; riderName: string; team: string | null; eventDemo: boolean; orderDemo: boolean;
       }>(
         `SELECT o.id AS "orderId", e.id AS "eventId", v.config_json #>> '{event,name}' AS "eventName",
                 concat_ws(' ', o.rider_json ->> 'firstName', o.rider_json ->> 'lastName') AS "riderName",
+                CASE WHEN $3::boolean THEN o.rider_json ->> 'team' END AS team,
                 (v.config_json #>> '{event,isDemo}') = 'true' AS "eventDemo",
                 (ov.config_json #>> '{event,isDemo}') = 'true' AS "orderDemo"
          FROM orders o
@@ -108,16 +110,17 @@ export function createIdentity(db: Db, orders: Orders, clock: () => Date) {
            AND o.status = 'confirmed'
            AND NOT EXISTS (
              SELECT 1 FROM unnest($2::text[]) AS term(word)
-             WHERE strpos(lower(concat_ws(' ', o.rider_json ->> 'firstName', o.rider_json ->> 'lastName')), lower(term.word)) = 0
+             WHERE strpos(lower(CASE WHEN $3::boolean THEN coalesce(o.rider_json ->> 'team', '')
+               ELSE concat_ws(' ', o.rider_json ->> 'firstName', o.rider_json ->> 'lastName') END), lower(term.word)) = 0
            )
          ORDER BY o.created_at DESC, o.seq DESC, o.id
          LIMIT 26`,
-        [eventId, name.split(/\s+/u)],
+        [eventId, (byTeam ? query.team : query.name).split(/\s+/u), byTeam],
       );
       return {
         more: rows.length > 25,
-        orders: rows.slice(0, 25).map(({ orderDemo, ...row }) => ({
-          ...row, orderNumber: formatOrderNumber(row.orderId, orderDemo),
+        orders: rows.slice(0, 25).map(({ orderDemo, team, ...row }) => ({
+          ...row, ...(team ? { team } : {}), orderNumber: formatOrderNumber(row.orderId, orderDemo),
         })),
       };
     },

@@ -87,6 +87,11 @@ test('participant search matches every name word, ignores unpaid and non-name fi
   });
   expect(outsider.status()).toBe(404);
 
+  const byTeam = await page.request.post(searchUrl, { data: { team: 'veloteam' } });
+  expect(byTeam.status(), await byTeam.text()).toBe(200);
+  expect(await byTeam.json()).toMatchObject({ more: false, orders: [{ orderId: paid.id, team: 'Veloteamunique' }] });
+  expect((await page.request.post(searchUrl, { data: { name: 'Nia', team: 'veloteam' } })).status()).toBe(400);
+
   const byFirstName = await page.request.post(searchUrl, { data: { name: 'Nia' } });
   expect((await byFirstName.json() as { orders: { orderId: string }[] }).orders.map((order) => order.orderId)).toEqual([other.id, paid.id]);
 
@@ -132,6 +137,7 @@ test('registration managers can search, and finance and check-in cannot', async 
     expect(await allowed.json()).toMatchObject({ orders: [{ orderId: paid.id, orderNumber: paid.orderNumber }] });
     const financeDenied = await financeContext.request.post(searchUrl, { data: { name: 'Searchbound' } });
     expect(financeDenied.status()).toBe(403);
+    expect((await financeContext.request.post(searchUrl, { data: { team: 'Veloteamunique' } })).status()).toBe(403);
     expect(await financeDenied.json()).toEqual({ error: 'Your role in this organization does not allow this.' });
 
     const volunteerDenied = await volunteerContext.request.post(searchUrl, { data: { name: 'Searchbound' } });

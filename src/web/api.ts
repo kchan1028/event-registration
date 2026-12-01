@@ -458,10 +458,10 @@ export const api = {
     orderIds: string[];
     otherEvents: { eventId: string; name: string; demo: boolean; orders: { orderId: string; orderNumber: string; createdAt: string }[] }[];
   }>('GET', `/api/events/${eventId}/orders/${orderId}/participant-history`),
-  searchParticipantOrders: (eventId: string, name: string) => request<{
+  searchParticipantOrders: (eventId: string, query: { name: string } | { team: string }) => request<{
     more: boolean;
-    orders: { orderId: string; eventId: string; eventName: string; riderName: string; eventDemo: boolean; orderNumber: string }[];
-  }>('POST', `/api/events/${eventId}/participant-search`, { name }),
+    orders: { orderId: string; eventId: string; eventName: string; riderName: string; team?: string; eventDemo: boolean; orderNumber: string }[];
+  }>('POST', `/api/events/${eventId}/participant-search`, query),
   participantGroups: (eventId: string) => request<{ orderIds: string[] }[]>('GET', `/api/events/${eventId}/participant-groups`),
   riderIdentity: (eventId: string) => request<RiderIdentityOverview>('GET', `/api/events/${eventId}/rider-identity`),
   linkRiders: (eventId: string, a: string, b: string) => request<RiderIdentityOverview>('POST', `/api/events/${eventId}/rider-identity/link`, { orderIds: [a, b] }),

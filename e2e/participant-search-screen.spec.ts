@@ -115,6 +115,13 @@ test('an organizer finds a confirmed rider by name and skips an unpaid order', {
   await expect(search.getByRole('alert')).toHaveCount(0);
   await expect(search.getByRole('status')).toHaveText('Found 1 confirmed order.');
   await expect(search.getByRole('list', { name: 'Matching orders' })).toContainText(paid.orderNumber);
+  await search.getByLabel('Search by').selectOption('team');
+  await expect(matches).toHaveCount(0);
+  await search.getByRole('searchbox', { name: 'Team name' }).fill('Veloteam');
+  await submit.click();
+  await expect(matches.getByRole('listitem')).toHaveCount(1);
+  await expect(matches).toContainText('Veloteamunique');
+
   const created = await page.request.post(`/api/organizations/${organizationId}/events`, {
     data: { name: 'Unpublished search event', template: 'road_race', startDate: '2027-04-04', timeZone: 'America/Los_Angeles' },
   });
