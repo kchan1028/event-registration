@@ -14,8 +14,8 @@ import { sortRegistrations } from '../src/shared/registrationFilters';
 import { expect, test } from './fixtures';
 import { publishReviewed } from './support/publish';
 
-type Entry = { id: string; dayId: string; raceId: string; categoryId: string; status: string; raceName: string };
-type Order = { id: string; orderNumber: string; createdAt: string; rider: { firstName: string; lastName: string }; entries: Entry[]; quote: { bundle: { id: string } | null } };
+type Entry = { id: string; dayId: string; raceId: string; categoryId: string; status: string; licenseReviewed: boolean; raceName: string };
+type Order = { id: string; status: string; orderNumber: string; createdAt: string; rider: { firstName: string; lastName: string }; entries: Entry[]; quote: { bundle: { id: string } | null } };
 
 const byText = (a: string, b: string) => a.localeCompare(b, 'en', { sensitivity: 'base' });
 
@@ -160,6 +160,32 @@ test('a race filter can be saved and exported without including entries in other
   await expect(allCount).toHaveText(String(orders.length));
   await expect(filters.getByRole('link', { name: 'Download this view (CSV)' })).toHaveCount(0);
   await expect(filters.getByRole('button', { name: 'Clear entry filters' })).toHaveCount(0);
+});
+
+test('a saved license review view exports only confirmed entries still awaiting review', async ({ page }) => {
+  const { eventId } = await (await page.request.post('/api/demo')).json();
+  const eventUrl = `/api/events/${eventId}`;
+  expect((await publishReviewed(page.request, eventUrl, { acknowledgeWarnings: true })).status()).toBe(200);
+  expect((await page.request.post(`${eventUrl}/check-in-demo-riders`)).ok()).toBe(true);
+  const orders = await (await page.request.get(`${eventUrl}/orders`)).json() as Order[];
+  const expected = orders.filter((order) => order.status === 'confirmed')
+    .map((order) => ({ ...order, entries: order.entries.filter((entry) => entry.status === 'confirmed' && !entry.licenseReviewed) }))
+    .filter((order) => order.entries.length > 0);
+  expect(expected.length).toBeGreaterThan(0);
+  expect(expected.length).toBeLessThan(orders.length);
+  await page.goto(`/#/events/${eventId}/registrations`);
+  const filters = page.getByRole('group', { name: 'Narrow by entry' });
+  const review = filters.getByRole('checkbox', { name: 'Entries awaiting license review' });
+  await review.check();
+  await filters.getByLabel('View name').fill('Licenses to review');
+  await filters.getByRole('button', { name: 'Save view' }).click();
+  const view = filters.getByLabel('Saved view');
+  await expect(view.locator('option:checked')).toHaveText('Licenses to review');
+  await page.reload();
+  await view.selectOption({ label: 'Licenses to review' });
+  await expect(review).toBeChecked();
+  const file = await downloadView(page, filters.getByRole('link', { name: 'Download this view (CSV)' }));
+  expect(csvEntryRows(file)).toEqual(viewEntryRows(expected, 'newest'));
 });
 
 test('organizers narrow registrations by race day, category, entry status and missing waiver', { tag: '@smoke' }, async ({ page }) => {

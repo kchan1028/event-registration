@@ -84,7 +84,7 @@ Run `tests/lookup.test.ts` and the license and bib case in `e2e/checkout.spec.ts
 
 ### Saved registration views
 
-For a race-filtered registration view, run `tests/registration-filters.test.ts`, `tests/view-export.test.ts` and `e2e/registration-filters.spec.ts`. Check that race and day match the same entry, a saved race filter reloads, and its CSV includes only entries in the selected race.
+For a race-filtered registration view, run `tests/registration-filters.test.ts`, `tests/view-export.test.ts` and `e2e/registration-filters.spec.ts`. Check that race and day match the same entry, a saved race filter reloads, and its CSV includes only entries in the selected race. Verify that a saved license-review filter exports only confirmed entries on confirmed orders that still need a review.
 
 ### Category editor drawer
 
