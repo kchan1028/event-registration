@@ -1,4 +1,4 @@
-import { hasOrderCredit } from './creditReservations';
+import { hasOrderCredit, reserveDemoCredit, settleDemoCredit } from './creditReservations';
 import { recordEntryChangeNotice, recordRegistrationConfirmation, recordRegistrationReceipt } from './email';
 import { orderHasApprovedDeferral } from './deferralSettlement';
 import { isResearchExample, RESEARCH_REGISTRATION_MESSAGE } from '../shared/researchExamples';
@@ -186,12 +186,13 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
       LIMIT 1`, [row.id]));
   }
 
-  async function releaseHeldPlaces(orderId: string, staff?: { accountId: string; reason: string }) {
+  async function releaseHeldPlaces(eventId: string, orderId: string, staff?: { accountId: string; reason: string }) {
     const releasedAt = nowIso();
     await db.run(`UPDATE orders SET status = 'cancelled', updated_at = $1,
       staff_released_at = $3, staff_released_by = $4, staff_release_reason = $5 WHERE id = $2`,
       [releasedAt, orderId, staff ? releasedAt : null, staff?.accountId ?? null, staff?.reason ?? null]);
     await db.run(`UPDATE order_entries SET status = 'released' WHERE order_id = $1`, [orderId]);
+    if (await hasOrderCredit(db, orderId)) await settleDemoCredit(db, eventId, orderId, 'release', clock);
     return releasedAt;
   }
 
@@ -526,7 +527,7 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
      */
     async createOrder(
       eventId: string,
-      input: { clientRequestId: string; categoryIds: string[]; selfRegistrationConfirmed?: boolean; bundleIntent?: string | null; rider?: unknown; waiver?: unknown; extras?: unknown; offerToken?: string | null; couponCode?: string | null },
+      input: { clientRequestId: string; categoryIds: string[]; selfRegistrationConfirmed?: boolean; creditId?: string; bundleIntent?: string | null; rider?: unknown; waiver?: unknown; extras?: unknown; offerToken?: string | null; couponCode?: string | null },
       /** The signed-in rider's account; null only for orders the demo seeders place. */
       accountId: string | null,
     ) {
@@ -651,6 +652,7 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
             [newId('oe'), id, eventId, categoryId, riderRef, simulatedValid, simulatedValid ? 'Simulated license check: valid (demo fixture)' : null, simulatedValid ? t : null],
           );
         }
+        if (input.creditId) await reserveDemoCredit(db, eventId, id, input.creditId, new Date(t));
         if (offer) await db.run(`UPDATE waitlist_entries SET order_id = $1, updated_at = $2 WHERE id = $3`, [id, t, offer.id]);
         return checkoutView(id, selfRegistrationAccountId);
       });
@@ -718,9 +720,17 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
         // A stale simulated payment click can display the staff release without recording an attempt.
         if (status === 'cancelled' && row.staff_released_at && source.provider === 'simulated') return view(orderId);
         const t = nowIso();
+        const usesCredit = await hasOrderCredit(db, orderId);
+        if (usesCredit && (source.provider !== 'simulated' || outcome === 'mismatch')) {
+          throw new HttpError(409, 'Provider payment is unavailable for an order using local credit.');
+        }
+        if (usesCredit && status === 'confirmed') return view(orderId);
+        if (usesCredit && status !== 'held') throw new HttpError(409, 'This credit order is no longer held. Start checkout again.');
+        let redeemedCredit = 0;
         let next: OrderStatus = status;
 
         const closed = await cancellationClosed(db, row.event_id, (await repo.getPublished(row.event_id)).config, (await entryRows(orderId)).map((e) => e.category_id));
+        if (usesCredit && closed && outcome === 'success') throw new HttpError(409, 'A selected race was cancelled. Cancel this order to release your credit.');
         if (outcome !== 'failure' && status !== 'confirmed' && closed) {
           next = 'needs_attention'; // A late payment never reopens an organizer-cancelled scope.
         } else if (status === 'confirmed' || status === 'needs_attention') {
@@ -763,17 +773,19 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
           if (next === 'confirmed') {
             await db.run(`UPDATE orders SET status = 'confirmed', check_in_code = $1, confirmed_at = $2, updated_at = $3 WHERE id = $4`, [checkInCode(), t, t, orderId]);
             await db.run(`UPDATE order_entries SET status = 'confirmed' WHERE order_id = $1`, [orderId]);
+            if (usesCredit) redeemedCredit = await settleDemoCredit(db, row.event_id, orderId, 'redeem', clock);
             await recordRegistrationConfirmation(db, orderId, t, confirmationSender);
             await recordRegistrationReceipt(db, orderId, t, confirmationSender);
             await db.run(`UPDATE waitlist_entries SET status = 'accepted', updated_at = $1 WHERE order_id = $2 AND status = 'offered'`, [t, orderId]);
           } else {
             await db.run(`UPDATE orders SET status = $1, updated_at = $2 WHERE id = $3`, [next, t, orderId]);
+            if (usesCredit && next === 'payment_failed') await settleDemoCredit(db, row.event_id, orderId, 'release', clock);
             if (next === 'needs_attention') await db.run(`UPDATE order_entries SET status = 'released' WHERE order_id = $1`, [orderId]);
           }
         }
         await db.run(
           `INSERT INTO payment_attempts (id, order_id, outcome, result_status, created_at, provider, provider_ref, amount_cents) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-          [attemptId, orderId, outcome, next, t, source.provider, source.ref, source.amountCents],
+          [attemptId, orderId, outcome, next, t, source.provider, source.ref, redeemedCredit ? row.total_cents - redeemedCredit : source.amountCents],
         );
         return view(orderId);
       });
@@ -787,7 +799,7 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
         if (!row) throw new HttpError(404, 'Order not found.');
         const status = effectiveStatus(row);
         if (status === 'held' || status === 'payment_failed' || status === 'expired') {
-          await releaseHeldPlaces(orderId);
+          await releaseHeldPlaces(row.event_id, orderId);
         }
         return view(orderId);
       });
@@ -855,7 +867,7 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
         }
         if (!row.stripe_checkout_tracked) throw new HttpError(409, 'This hold predates payment tracking. Ask the treasurer to review it.');
         if (await hasReservationPaymentEvidence(row)) throw new HttpError(409, 'This reservation has payment activity that needs review. Ask the treasurer to check it.');
-        const releasedAt = await releaseHeldPlaces(row.id, staff);
+        const releasedAt = await releaseHeldPlaces(eventId, row.id, staff);
         return reservationStatus(eventId, { ...row, status: 'cancelled', staff_released_at: releasedAt });
       });
     },

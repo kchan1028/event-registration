@@ -574,6 +574,7 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
       .object({
         clientRequestId: reservationReferenceSchema,
         selfRegistrationConfirmed: z.boolean().optional(),
+        creditId: idStr.optional(),
         categoryIds: z.array(idStr).min(1).max(10),
         bundleIntent: idStr.nullable().optional(),
         rider: z.unknown(),
@@ -583,7 +584,11 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
         couponCode: z.string().trim().min(1).max(32).nullable().optional(),
       })
       .parse(req.body);
-    return reply.status(201).send(await orders.createOrder(id, body, me(req).id));
+    const account = me(req);
+    if (body.creditId && (process.env.NODE_ENV === 'production' || payments.mode !== 'simulated' || !account.email.toLowerCase().endsWith('.test'))) {
+      throw new HttpError(409, 'Credit is available only in simulated checkout for a fictional account.');
+    }
+    return reply.status(201).send(await orders.createOrder(id, body, account.id));
   });
 
   // Coupons (src/server/coupons.ts). Riders check a code; the order re-checks and counts it under the event lock.

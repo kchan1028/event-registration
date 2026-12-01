@@ -1704,7 +1704,7 @@ function Review({ orderId, eventId, goTo, paymentMode, onKioskOrder }: {
         <PaymentNote mode="simulated" />
         <div className="form-actions">
           <button className="btn btn--primary" disabled={busy || cancelled} onClick={() => pay('success')}>
-            {busy ? 'Processing…' : `Complete simulated payment (${formatCents(order.totalCents)})`}
+            {busy ? 'Processing…' : `Complete simulated payment (${formatCents(order.creditAllocation?.cashPortionCents ?? order.totalCents)})`}
           </button>
           <button className="btn btn--secondary" disabled={busy || cancelled} onClick={() => pay('failure')}>
             Simulate a declined payment
