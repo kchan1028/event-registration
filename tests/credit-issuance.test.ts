@@ -72,6 +72,8 @@ it('issues one fictional credit to a confirmed self-registering rider and refuse
     expect(outcomes.map((result) => result.status).sort()).toEqual(['fulfilled', 'rejected']);
     const winner = outcomes.findIndex((result) => result.status === 'fulfilled');
     expect(await reserveDemoCredit(db, eventIds[winner], orderIds[winner], creditId, now)).toMatchObject({ creditCents: 5000 });
+    const heldView = await app.inject({ url: `/api/orders/${orderIds[winner]}`, headers });
+    expect(heldView.json().creditAllocation).toEqual({ reservedCents: 5000, redeemedCents: 0, cashPortionCents: 0 });
     const rows = await db.all<{ reserved_cents: number; entry_id: string }>(
       'SELECT reserved_cents, entry_id FROM rider_credit_reservations WHERE credit_id = $1', [creditId],
     );
@@ -86,6 +88,8 @@ it('issues one fictional credit to a confirmed self-registering rider and refuse
     expect(simulated.statusCode, simulated.body).toBe(200);
     expect(await settleDemoCredit(db, eventIds[winner], orderIds[winner], 'redeem', () => now)).toBe(5000);
     expect(await settleDemoCredit(db, eventIds[winner], orderIds[winner], 'redeem', () => now)).toBe(5000);
+    const paidView = await app.inject({ url: `/api/orders/${orderIds[winner]}`, headers });
+    expect(paidView.json().creditAllocation).toEqual({ reservedCents: 0, redeemedCents: 5000, cashPortionCents: 0 });
 
     const failure = 1 - winner;
     const secondIssue = await issue({ ...payload, requestId: 'second-demo-credit', cents: 2000 }, finance);

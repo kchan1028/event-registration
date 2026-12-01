@@ -1871,6 +1871,12 @@ export function OrderPage({ orderId, kiosk = false }: { orderId: string; kiosk?:
               ))}
             </ul>
           )}
+          {confirmed && order.creditAllocation && order.creditAllocation.redeemedCents > 0 && (
+            <ul className="receipt__lines" aria-label="Payment breakdown">
+              <li><span>Credit used</span><span className="num">{formatCents(order.creditAllocation.redeemedCents)}</span></li>
+              <li><span>Simulated cash portion</span><span className="num">{formatCents(order.creditAllocation.cashPortionCents)}</span></li>
+            </ul>
+          )}
           {refunded > 0 && (
             <ul className="receipt__lines">
               <li>

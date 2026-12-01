@@ -130,6 +130,7 @@ export interface OrganizerRefundView {
 export interface OrderView {
   /** How the order was paid: the simulated button or Stripe test mode. Null until paid. */
   paidWith: PaymentMode | null;
+  creditAllocation?: { reservedCents: number; redeemedCents: number; cashPortionCents: number };
   /** Refunds, oldest first (no reason: riders see this too). */
   /** duplicateCharge: the refund returned a second charge for this order, not the order's own payment. */
   refunds: { id: string; entryId: string | null; amountCents: number; status: RefundStatus; at: string; duplicateCharge: boolean }[];

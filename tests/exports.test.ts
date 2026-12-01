@@ -289,3 +289,12 @@ describe('event summary', () => {
     ]);
   });
 });
+
+it('keeps accepted order value and separates credit from the simulated cash portion', () => {
+  const confirmed = placed(order({ creditAllocation: { redeemedCents: 3000, cashPortionCents: 5500 } }));
+  const ledger = table(ledgerCsv([confirmed]));
+  expect(ledger.filter((row) => ['order_total', 'cash_portion', 'credit_redeemed'].includes(row.kind))
+    .map((row) => [row.kind, row.amount])).toEqual([['order_total', '85'], ['cash_portion', '55'], ['credit_redeemed', '30']]);
+  const summary = eventSummary([confirmed], (id) => id, [], true);
+  expect(summary.money).toMatchObject({ receivedCents: 8500, cashPortionCents: 5500, creditRedeemedCents: 3000 });
+});

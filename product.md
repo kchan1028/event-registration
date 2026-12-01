@@ -306,7 +306,7 @@ Status: Planned. A reusable credit is an auditable amount owed by its issuing or
 - A refund, withdrawal, deferral, or cancellation records whether value is returned as cash or credit, under the accepted policy. Never both refund and issue credit for the same value. Refunds restore the appropriate original payment allocations under the policy; duplicate requests cannot over-refund or over-credit.
 - Start with same-organization credits. Cross-organization redemption, including a season-pass component, requires participating-organizer consent, explicit liability/funding allocation, and the approved multi-organization settlement model. Do not assume one club's credit can pay another club's entry.
 
-Local implementation starts with standalone issuance for a confirmed fictional adult self-registration. The hosted checkout and refund workflows do not yet use credit.
+Local implementation starts with standalone issuance for a confirmed fictional adult self-registration. The order read shows the local credit and cash portions, and a demo receipt and finance export can show those values separately. Checkout and refunds do not yet apply the balance.
 
 Acceptance: a $50 credit can pay $30 of one eligible entry and the remaining $20 toward another; balances, receipts, and finance exports reconcile. Two concurrent attempts cannot spend the final balance twice. An expired or restricted credit is refused with an explanation. Failed mixed credit/Stripe checkout leaves no duplicate redemption or silently lost value.
 
