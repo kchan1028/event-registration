@@ -80,6 +80,7 @@ This describes the database the local build uses today. It covers tables, relati
 | 63 | `withdrawal_requests.kind` and `to_category_id`: a rider's request can also ask to move the entry to another category |
 | 64 | `saved_registration_views`: an organizer's named Registrations views, entry filters only |
 | 67 | `time_trial_start_orders`: an organizer's own rider order for a time-trial start group |
+| 68 | `rider_credits`: the issuing organization, recipient, source, issued amount, expiry and terms for local credits |
 | 66 | `omnium_nomination_reviews`: an organizer's accept or decline, with a reason, of an order's omnium nomination; append-only |
 | 65 | `organization_templates`: an organization's saved event setups, frozen snapshots of a published version, versioned by name |
 
@@ -106,6 +107,10 @@ erDiagram
     accounts ||--o{ event_versions : "published by"
     events ||--o{ test_entries : "simulated entries"
     events ||--o{ orders : "registered through"
+    organizations ||--o{ rider_credits : issues
+    accounts ||--o{ rider_credits : "receives or issues"
+    orders |o--o{ rider_credits : "source purchase"
+    order_entries |o--o{ rider_credits : "source entry"
     orders ||--|{ order_entries : contains
     orders ||--o{ payment_attempts : "payment results"
     orders ||--o{ payment_sessions : "Stripe Checkout Sessions"
@@ -407,6 +412,21 @@ Simulated entries for exercising capacity rules in the organizer workspace. No p
 | `created_at` | |
 
 Unique on (`event_id`, `category_id`, `rider_ref`): a rider can hold a category once.
+
+### rider_credits
+
+Local credit issuance records (migration 68). Each row records an issued amount. Checkout and refund integration remain planned.
+
+| Column | Notes |
+| --- | --- |
+| `id` | Primary key |
+| `organization_id` | Organization that owes the credit |
+| `rider_account_id`, `issued_by_account_id` | Recipient and staff account references |
+| `issue_request_id` | Unique within the issuing organization for retry-safe issuance |
+| `source_order_id`, `source_entry_id` | Optional source purchase or entry references. An entry requires a source order |
+| `issued_cents`, `currency` | Positive integer amount in USD |
+| `issued_at`, `expires_at` | The expiry must follow issuance. The expiry stays with the original record |
+| `reason`, `policy_version`, `restrictions_json` | Audit reason, accepted policy, and event/category restrictions for future redemption |
 
 ### orders
 
