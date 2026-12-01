@@ -98,6 +98,9 @@ test('participant search matches every rider or team word, ignores unpaid and no
   expect((await page.request.post(searchUrl, {
     headers: { Authorization: 'Bearer test:participant-outsider@example.test' }, data: { categoryName: 'Masters' },
   })).status()).toBe(404);
+  expect((await page.request.post(searchUrl, {
+    headers: { Authorization: 'Bearer test:participant-outsider@example.test' }, data: { bib: 7 },
+  })).status()).toBe(404);
 
   const teamOrder = {
     orderId: paid.id,
@@ -263,6 +266,11 @@ test('participant search matches every rider or team word, ignores unpaid and no
     { categoryName: 'Masters', team: 'Veloteamunique' },
     { categoryName: 'Masters', eventName: 'Valley' },
     { categoryName: 'Masters', orderNumber: paid.orderNumber },
+    { bib: 7, name: 'Nia' },
+    { bib: 7, team: 'Veloteamunique' },
+    { bib: 7, eventName: 'Valley' },
+    { bib: 7, categoryName: 'Masters' },
+    { bib: 7, orderNumber: paid.orderNumber },
   ]) {
     const mixed = await page.request.post(searchUrl, { data });
     expect(mixed.status(), JSON.stringify(data)).toBe(400);
@@ -289,6 +297,22 @@ test('participant search matches every rider or team word, ignores unpaid and no
         { path: '', message: 'Enter one search term.' },
       ],
     });
+  }
+  for (const [bib, details] of [
+    [0, [
+      { path: 'bib', message: 'Too small: expected number to be >=1' },
+      { path: '', message: 'Enter one search term.' },
+    ]],
+    [-1, [{ path: 'bib', message: 'Too small: expected number to be >=1' }]],
+    [1.5, [{ path: 'bib', message: 'Invalid input: expected int, received number' }]],
+    [100000, [{ path: 'bib', message: 'Too big: expected number to be <=99999' }]],
+    ['7', [{ path: 'bib', message: 'Invalid input: expected number, received string' }]],
+    [null, [{ path: 'bib', message: 'Invalid input: expected number, received null' }]],
+    [true, [{ path: 'bib', message: 'Invalid input: expected number, received boolean' }]],
+  ] as const) {
+    const rejected = await page.request.post(searchUrl, { data: { bib } });
+    expect(rejected.status(), JSON.stringify(bib)).toBe(400);
+    expect(await rejected.json(), JSON.stringify(bib)).toEqual({ error: 'Some fields are not valid.', details });
   }
 });
 
@@ -370,13 +394,20 @@ test('registration managers can search, and finance and check-in cannot', async 
         orderNumber: paid.orderNumber,
       }],
     });
+    const allowedBib = await managerContext.request.post(searchUrl, { data: { bib: 7 } });
+    expect(allowedBib.status(), await allowedBib.text()).toBe(200);
+    expect(allowedBib.headers()['cache-control']).toBe('no-store');
+    expect(await allowedBib.json()).toEqual({ more: false, orders: [] });
     const financeDenied = await financeContext.request.post(searchUrl, { data: { name: 'Searchbound' } });
     expect(financeDenied.status()).toBe(403);
     expect((await financeContext.request.post(searchUrl, { data: { eventName: config.event.name } })).status()).toBe(403);
     expect((await financeContext.request.post(searchUrl, { data: { orderNumber: paid.orderNumber } })).status()).toBe(403);
     expect((await financeContext.request.post(searchUrl, { data: { team: 'Veloteamunique' } })).status()).toBe(403);
     expect((await financeContext.request.post(searchUrl, { data: { categoryName: 'Masters 35' } })).status()).toBe(403);
+    const financeBib = await financeContext.request.post(searchUrl, { data: { bib: 7 } });
+    expect(financeBib.status()).toBe(403);
     expect(await financeDenied.json()).toEqual({ error: 'Your role in this organization does not allow this.' });
+    expect(await financeBib.json()).toEqual({ error: 'Your role in this organization does not allow this.' });
 
     const volunteerDenied = await volunteerContext.request.post(searchUrl, { data: { name: 'Searchbound' } });
     expect(volunteerDenied.status()).toBe(403);
@@ -393,6 +424,9 @@ test('registration managers can search, and finance and check-in cannot', async 
     const volunteerCategory = await volunteerContext.request.post(searchUrl, { data: { categoryName: 'Masters 35' } });
     expect(volunteerCategory.status()).toBe(403);
     expect(await volunteerCategory.json()).toEqual({ error: 'Your role in this organization does not allow this.' });
+    const volunteerBib = await volunteerContext.request.post(searchUrl, { data: { bib: 7 } });
+    expect(volunteerBib.status()).toBe(403);
+    expect(await volunteerBib.json()).toEqual({ error: 'Your role in this organization does not allow this.' });
   } finally {
     await managerContext.close();
     await financeContext.close();
@@ -732,4 +766,123 @@ test('category search uses the published category name and a confirmed entry in 
   expect(after.status).toBe('confirmed');
   expect(after.entries.every((entry) => entry.status === 'withdrawn')).toBe(true);
   expect(await search('Draftonly Category')).toEqual({ more: false, orders: [] });
+});
+
+async function assignActiveBib(request: APIRequestContext, eventUrl: string, orderId: string, bib: number) {
+  const order = await (await request.get(`/api/orders/${orderId}`)).json() as { entries: { id: string; status: string }[] };
+  const entry = order.entries.find((row) => row.status === 'confirmed');
+  expect(entry, orderId).toBeTruthy();
+  expect((await request.post(`/api/order-entries/${entry!.id}/license-review`, {
+    data: { note: 'Fictional license reviewed for bib search' },
+  })).status()).toBe(200);
+  const desk = await (await request.get(`${eventUrl}/check-in`)).json() as {
+    dayId: string;
+    riders: { orderId: string; result: { ready: boolean }; entries: { id: string }[] }[];
+  };
+  const rider = desk.riders.find((row) => row.orderId === orderId);
+  expect(rider?.result.ready, orderId).toBe(true);
+  expect((await request.post(`${eventUrl}/check-in/${orderId}/walk-up`, {
+    data: { dayId: desk.dayId, entryId: rider!.entries[0].id },
+  })).status()).toBe(200);
+  const checkedIn = await request.post(`${eventUrl}/check-in/${orderId}`, { data: { dayId: desk.dayId, bib } });
+  expect(checkedIn.ok(), await checkedIn.text()).toBe(true);
+  return { dayId: desk.dayId, checkInUrl: `${eventUrl}/check-in/${orderId}` };
+}
+
+test('bib search returns the exact active number for confirmed orders in the organization', { tag: '@smoke' }, async ({ page }) => {
+  const { eventId, organizationId, eventUrl, config } = await publishedDemo(page.request);
+  const source = await (await page.request.get(eventUrl)).json() as { config: EventConfig };
+  const created = await page.request.post(`/api/organizations/${organizationId}/events`, {
+    data: { name: 'Second fictional event', template: 'road_race', startDate: '2027-04-04', timeZone: 'America/Los_Angeles' },
+  });
+  expect(created.status(), await created.text()).toBe(201);
+  const same = await created.json() as { id: string; revision: number };
+  const copied = await page.request.put(`/api/events/${same.id}/config`, {
+    data: {
+      revision: same.revision,
+      config: {
+        ...source.config,
+        event: { ...source.config.event, name: 'Second fictional event', isDemo: false },
+        categories: source.config.categories.map((category) => ({
+          ...category,
+          registration: { ...category.registration, opensAt: null, closesAt: null },
+        })),
+      },
+    },
+  });
+  expect(copied.status(), await copied.text()).toBe(200);
+  const sameUrl = `/api/events/${same.id}`;
+  expect((await publishReviewed(page.request, sameUrl, { acknowledgeWarnings: true })).status()).toBe(200);
+  const secondConfig = (await (await page.request.get(sameUrl)).json() as { config: EventConfig }).config;
+  const outside = await publishedDemo(page.request);
+
+  for (const url of [eventUrl, sameUrl, outside.eventUrl]) {
+    expect((await page.request.put(`${url}/bib-settings`, {
+      data: { scope: 'weekend', ranges: [{ scope: 'weekend', first: 1, last: 99 }] },
+    })).ok()).toBe(true);
+  }
+
+  const rider = { firstName: 'Ada', lastName: 'Bibfound', email: 'ada.bibfound@example.test', team: 'Bibclubunique' };
+  const here = await place(page.request, eventId, config, 'bib-here', rider, true);
+  const there = await place(page.request, same.id, secondConfig, 'bib-there', { ...rider, email: 'ada.bibfound.there@example.test' }, true);
+  const seventeen = await place(page.request, eventId, config, 'bib-seventeen', {
+    firstName: 'Nia', lastName: 'Bibother', email: 'nia.bibother@example.test', team: 'Bibclubunique',
+  }, true);
+  const unpaid = await place(page.request, eventId, config, 'bib-unpaid', { ...rider, email: 'ada.bibfound.unpaid@example.test' }, false);
+  const foreign = await place(page.request, outside.eventId, outside.config, 'bib-foreign', { ...rider, email: 'ada.bibfound.foreign@example.test' }, true);
+  const hereBib = await assignActiveBib(page.request, eventUrl, here.id, 7);
+  await assignActiveBib(page.request, sameUrl, there.id, 7);
+  await assignActiveBib(page.request, eventUrl, seventeen.id, 17);
+  await assignActiveBib(page.request, outside.eventUrl, foreign.id, 7);
+  const refused = await page.request.post(`${eventUrl}/check-in/${unpaid.id}`, { data: { dayId: hereBib.dayId, bib: 19 } });
+  expect(refused.status()).toBe(409);
+
+  const searchUrl = `${eventUrl}/participant-search`;
+  const byBib = async (bib: number) => {
+    const response = await page.request.post(searchUrl, { data: { bib } });
+    expect(response.status(), await response.text()).toBe(200);
+    expect(response.headers()['cache-control']).toBe('no-store');
+    return response.json();
+  };
+  const hereOrder = {
+    orderId: here.id, eventId, eventName: config.event.name, riderName: 'Ada Bibfound', eventDemo: true, orderNumber: here.orderNumber,
+  };
+  const thereOrder = {
+    orderId: there.id, eventId: same.id, eventName: 'Second fictional event', riderName: 'Ada Bibfound', eventDemo: false, orderNumber: there.orderNumber,
+  };
+  expect(await byBib(7)).toEqual({ more: false, orders: [thereOrder, hereOrder] });
+  expect(JSON.stringify(await byBib(7))).not.toContain(seventeen.id);
+  expect(JSON.stringify(await byBib(7))).not.toContain(unpaid.id);
+  expect(JSON.stringify(await byBib(7))).not.toContain(foreign.id);
+  expect(JSON.stringify(await byBib(7))).not.toContain('Bibclubunique');
+  expect(await byBib(17)).toEqual({
+    more: false,
+    orders: [{
+      orderId: seventeen.id, eventId, eventName: config.event.name, riderName: 'Nia Bibother', eventDemo: true, orderNumber: seventeen.orderNumber,
+    }],
+  });
+  expect(await byBib(70)).toEqual({ more: false, orders: [] });
+  expect(await byBib(1)).toEqual({ more: false, orders: [] });
+  const foreignFound = await page.request.post(`${outside.eventUrl}/participant-search`, { data: { bib: 7 } });
+  expect(foreignFound.status(), await foreignFound.text()).toBe(200);
+  expect(await foreignFound.json()).toEqual({
+    more: false,
+    orders: [{
+      orderId: foreign.id,
+      eventId: outside.eventId,
+      eventName: outside.config.event.name,
+      riderName: 'Ada Bibfound',
+      eventDemo: true,
+      orderNumber: foreign.orderNumber,
+    }],
+  });
+
+  const data = { dayId: hereBib.dayId, bib: 8, reason: 'Replace fictional bib', acknowledgeCheckedIn: true };
+  const preview = await page.request.post(`${hereBib.checkInUrl}/bib/preview`, { data });
+  expect(preview.ok(), await preview.text()).toBe(true);
+  const { fingerprint } = await preview.json();
+  const changed = await page.request.post(`${hereBib.checkInUrl}/bib`, { data: { ...data, fingerprint } });
+  expect(changed.ok(), await changed.text()).toBe(true);
+  expect(await byBib(7)).toEqual({ more: false, orders: [thereOrder] });
+  expect(await byBib(8)).toEqual({ more: false, orders: [hereOrder] });
 });

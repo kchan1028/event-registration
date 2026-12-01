@@ -92,7 +92,7 @@ export function createIdentity(db: Db, orders: Orders, clock: () => Date) {
       );
     },
 
-    async searchParticipantOrders(eventId: string, query: { name?: string; team?: string; orderNumber?: string; eventName?: string; categoryName?: string }) {
+    async searchParticipantOrders(eventId: string, query: { name?: string; team?: string; orderNumber?: string; eventName?: string; categoryName?: string; bib?: number }) {
       const words = (query.categoryName ?? query.eventName ?? query.team ?? query.name)?.split(/\s+/u) ?? [];
       const field = query.categoryName !== undefined ? 'category' : query.eventName !== undefined ? 'event' : query.team !== undefined ? 'team' : 'name';
       // The order reference uses the same saved-version prefix and ID slice as formatOrderNumber.
@@ -114,6 +114,11 @@ export function createIdentity(db: Db, orders: Orders, clock: () => Date) {
              CASE WHEN ov.config_json #>> '{event,isDemo}' = 'true' THEN 'DEMO-' ELSE 'CR-' END
              || upper(substr(o.id, 5, 8))
            ))
+           AND ($5::integer IS NULL OR EXISTS (
+             SELECT 1 FROM bib_assignments assignment
+             WHERE assignment.event_id = o.event_id AND assignment.order_id = o.id
+               AND assignment.bib = $5 AND assignment.released_at IS NULL
+           ))
            AND CASE WHEN $3::text = 'category' THEN EXISTS (
              SELECT 1
              FROM order_entries entry
@@ -134,7 +139,7 @@ export function createIdentity(db: Db, orders: Orders, clock: () => Date) {
            ) END
          ORDER BY o.created_at DESC, o.seq DESC, o.id
          LIMIT 26`,
-        [eventId, words, field, query.orderNumber ?? null],
+        [eventId, words, field, query.orderNumber ?? null, query.bib ?? null],
       );
       return {
         more: rows.length > 25,

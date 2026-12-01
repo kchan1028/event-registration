@@ -458,7 +458,7 @@ export const api = {
     orderIds: string[];
     otherEvents: { eventId: string; name: string; demo: boolean; orders: { orderId: string; orderNumber: string; createdAt: string }[] }[];
   }>('GET', `/api/events/${eventId}/orders/${orderId}/participant-history`),
-  searchParticipantOrders: (eventId: string, query: { name: string } | { team: string } | { orderNumber: string } | { eventName: string } | { categoryName: string }) => request<{
+  searchParticipantOrders: (eventId: string, query: { name: string } | { team: string } | { orderNumber: string } | { eventName: string } | { categoryName: string } | { bib: number }) => request<{
     more: boolean;
     orders: { orderId: string; eventId: string; eventName: string; riderName: string; team?: string; eventDemo: boolean; orderNumber: string }[];
   }>('POST', `/api/events/${eventId}/participant-search`, query),
