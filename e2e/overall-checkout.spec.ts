@@ -112,3 +112,34 @@ test('a rider is nominated for overall participation only by choosing the packag
     ['Riley', bundleId],
   ]);
 });
+
+test('a rider can see allowed package combinations and keep unmatched entries as standalone purchases', async ({ page }) => {
+  const created = await page.request.post('/api/demo/berkeley-omnium');
+  expect(created.status()).toBe(201);
+  const { eventId } = await created.json() as { eventId: string };
+  const eventUrl = `/api/events/${eventId}`;
+  const { config, revision } = await (await page.request.get(eventUrl)).json() as {
+    config: import('../src/shared/schema').EventConfig;
+    revision: number;
+  };
+  const allowed = ['RR-M35-34', 'CR-M35-34'].map((code) => config.categories.find((category) => category.timingCode === code)!);
+  config.registration.bundles[0].categoryCombinations = [allowed.map((category) => category.id)];
+  const save = await page.request.put(`${eventUrl}/config`, { data: { config, revision } });
+  expect(save.status(), await save.text()).toBe(200);
+  expect((await publishReviewed(page.request, eventUrl, { acknowledgeWarnings: true })).status()).toBe(200);
+  await page.goto(`/#/register/${eventId}`);
+  await page.getByLabel('Racing age').fill('52');
+  await page.getByLabel('License category').selectOption('3');
+  await page.getByRole('checkbox', { name: /RR-M50-34/ }).click();
+  await page.getByRole('checkbox', { name: /CR-M35-34/ }).click();
+  const packageChoice = page.getByRole('checkbox', { name: /I want the.*omnium/i });
+  await packageChoice.check();
+  await page.getByText('Allowed category combinations', { exact: true }).click();
+  await expect(page.locator('details[open]')).toContainText(allowed.map((category) => category.name).join(' · '));
+  const next = page.getByRole('button', { name: 'Continue to racer details' });
+  await next.click();
+  await expect(page.getByText(/These categories are not an allowed combination/)).toBeVisible();
+  await packageChoice.uncheck();
+  await next.click();
+  await expect(page.getByLabel('First name (required)')).toBeVisible();
+});

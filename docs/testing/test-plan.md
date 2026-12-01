@@ -302,7 +302,7 @@ Run `tests/email.test.ts` for a mocked Resend refusal, timeout, network failure,
 
 `e2e/omnium-nominations.spec.ts` verifies that publishing requires explicit dual-scoring approval and that the daily classification and reviewed overall code use one start-list row and one place.
 
-In the package mapping checks in `tests/pricing.test.ts`, `tests/copy-event.test.ts`, and `e2e/omnium-timer-export.spec.ts`, verify rejection of missing or same-race references, fresh IDs in copies, exact category matches at checkout, and standalone purchases outside a mapping. In `e2e/overall-settings.spec.ts`, verify the organizer can save a complete combination, reload it, and explicitly restore race-level matching.
+In the package mapping checks in `tests/pricing.test.ts`, `tests/copy-event.test.ts`, and `e2e/omnium-timer-export.spec.ts`, verify rejection of missing or same-race references, fresh IDs in copies, exact category matches at checkout, and standalone purchases outside a mapping. In `e2e/overall-settings.spec.ts`, verify the organizer can save a complete combination, reload it, and explicitly restore race-level matching. In `e2e/overall-checkout.spec.ts`, verify that riders can see the listed combinations, learn why their selection does not qualify, and continue as standalone entries.
 
 The three-stage scenario in `e2e/omnium-timer-export.spec.ts` also checks that a junior rider can purchase two standalone entries and receives no time-trial entry when that stage is restricted to adults.
 
