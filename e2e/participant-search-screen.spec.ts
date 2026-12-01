@@ -16,6 +16,7 @@ type Rider = {
   team?: string;
   emergencyName?: string;
   licenseCategory?: string;
+  licenseNumber?: string;
 };
 
 async function publishedDemo(request: APIRequestContext) {
@@ -38,7 +39,7 @@ async function place(request: APIRequestContext, eventId: string, config: EventC
       selfRegistrationConfirmed: true,
       rider: {
         firstName: rider.firstName, lastName: rider.lastName, email: rider.email, team: rider.team ?? '',
-        racingAge: 40, licenseCategory: rider.licenseCategory ?? '3', licenseType: 'annual', competitionClass: 'men',
+        licenseNumber: rider.licenseNumber ?? '', racingAge: 40, licenseCategory: rider.licenseCategory ?? '3', licenseType: 'annual', competitionClass: 'men',
         collegiateDivision: null, guardian: null,
         emergencyContact: { name: rider.emergencyName ?? 'Zelda Contactonly', phone: '555-555-0199' },
       },
@@ -64,7 +65,7 @@ function searchSection(page: Page) {
 
 test('an organizer finds a confirmed rider by name or team and skips an unpaid order', { tag: '@smoke' }, async ({ page }) => {
   const { eventId, organizationId, config } = await publishedDemo(page.request);
-  const rider = { firstName: 'Nia', lastName: 'Searchbound', email: 'nia.searchbound@example.test', team: 'Veloteamunique' };
+  const rider = { firstName: 'Nia', lastName: 'Searchbound', email: 'nia.searchbound@example.test', team: 'Veloteamunique', licenseNumber: 'FICT-1234' };
   const paid = await place(page.request, eventId, config, 'smoke-paid', rider, true);
   const held = await place(page.request, eventId, config, 'smoke-held', { ...rider, email: 'held.searchbound@example.test' }, false);
 
@@ -155,6 +156,14 @@ test('an organizer finds a confirmed rider by name or team and skips an unpaid o
   await page.goto(`/#/events/${id}/registrations`);
   await expect(page.getByText('Riders can register once the event is published.')).toBeVisible();
   await expect(page.getByText('Search participants across events', { exact: true })).toHaveCount(0);
+  await page.goto(`/#/events/${eventId}/registrations`);
+  await page.getByText('Search participants across events', { exact: true }).click();
+  await search.getByLabel('Search by').selectOption('licenseNumber');
+  await search.getByRole('searchbox', { name: 'License number' }).fill('fict1234');
+  await submit.click();
+  await expect(matches).toContainText(paid.orderNumber);
+  await expect(matches).not.toContainText('FICT-1234');
+
 });
 
 test('participant search shows the newest 25 confirmed orders', async ({ page }) => {
@@ -305,7 +314,7 @@ test('participant search includes a confirmed order from another event in the or
   await expect(teamItems.nth(1).getByText('Demo', { exact: true })).toBeVisible();
   await expect(search.getByRole('list', { name: 'Matching orders' })).not.toContainText(elsewhere.orderNumber);
   await expect(search.getByRole('list', { name: 'Matching orders' })).not.toContainText(rider.email);
-  await expect(search.getByLabel('Search by').locator('option')).toHaveText(['Rider name', 'Team', 'Event name', 'Category name', 'Order reference', 'Bib number']);
+  await expect(search.getByLabel('Search by').locator('option')).toHaveText(['Rider name', 'Team', 'Event name', 'Category name', 'Order reference', 'Bib number', 'License number']);
   await search.getByLabel('Search by').selectOption('orderNumber');
   await expect(search.getByRole('list', { name: 'Matching orders' })).toHaveCount(0);
   const reference = search.getByRole('searchbox', { name: 'Order reference' });

@@ -13,6 +13,7 @@ type Rider = {
   team?: string;
   emergencyName?: string;
   licenseCategory?: string;
+  licenseNumber?: string;
 };
 
 async function publishedDemo(request: APIRequestContext) {
@@ -35,7 +36,7 @@ async function place(request: APIRequestContext, eventId: string, config: EventC
       selfRegistrationConfirmed: true,
       rider: {
         firstName: rider.firstName, lastName: rider.lastName, email: rider.email, team: rider.team ?? '',
-        racingAge: 40, licenseCategory: rider.licenseCategory ?? '3', licenseType: 'annual', competitionClass: 'men',
+        licenseNumber: rider.licenseNumber ?? '', racingAge: 40, licenseCategory: rider.licenseCategory ?? '3', licenseType: 'annual', competitionClass: 'men',
         collegiateDivision: null, guardian: null,
         emergencyContact: { name: rider.emergencyName ?? 'Zelda Contactonly', phone: '555-555-0199' },
       },
@@ -57,7 +58,7 @@ async function place(request: APIRequestContext, eventId: string, config: EventC
 
 test('participant search matches every rider or team word, ignores unpaid and non-name fields, and rejects a bad query', async ({ page }) => {
   const { eventId, eventUrl, config } = await publishedDemo(page.request);
-  const rider = { firstName: 'Nia', lastName: 'Searchbound', email: 'nia.searchbound@example.test', team: 'Veloteamunique' };
+  const rider = { firstName: 'Nia', lastName: 'Searchbound', email: 'nia.searchbound@example.test', team: 'Veloteamunique', licenseNumber: 'FICT-1234' };
   const paid = await place(page.request, eventId, config, 'api-paid', rider, true);
   const held = await place(page.request, eventId, config, 'api-held', { ...rider, email: 'held.searchbound@example.test' }, false);
   const other = await place(page.request, eventId, config, 'api-other', {
@@ -139,6 +140,13 @@ test('participant search matches every rider or team word, ignores unpaid and no
     error: 'Some fields are not valid.',
     details: [{ path: '', message: 'Enter one search term.' }],
   });
+
+  const byLicense = await page.request.post(searchUrl, { data: { licenseNumber: 'fict 1234' } });
+  expect(byLicense.status(), await byLicense.text()).toBe(200);
+  expect(await byLicense.json()).toMatchObject({ more: false, orders: [{ orderId: paid.id }] });
+  expect(await byLicense.text()).not.toContain('FICT-1234');
+  const partialLicense = await page.request.post(searchUrl, { data: { licenseNumber: '1234' } });
+  expect(await partialLicense.json()).toEqual({ more: false, orders: [] });
 
   const byFirstName = await page.request.post(searchUrl, { data: { name: 'Nia' } });
   expect((await byFirstName.json() as { orders: { orderId: string }[] }).orders.map((order) => order.orderId)).toEqual([other.id, paid.id]);
