@@ -4,7 +4,7 @@ Proposed on December 1, 2026. The project owner and treasurer are the deciders.
 
 See [Reusable credits and deferrals](../../product.md#reusable-credits-and-deferrals), [Phase 5](../../roadmap.md#phase-5--prove-a-two-day-weekend-and-handoff)
 
-CycleReg needs a way to test credit issuance, reservation and redemption with fictional data. The proposal uses a credit ledger in the existing database, with each balance restricted to its issuing organization. The owner still needs to decide which charges credit can pay and how to handle returned credit after expiry.
+CycleReg needs a way to test credit issuance, reservation and redemption with fictional data. The proposal uses a credit ledger in the existing database, with each balance restricted to its issuing organization. The project owner approved the eligible-charge and expiry rules on December 1, 2026. The ledger design stays Proposed.
 
 ## Options considered
 
@@ -16,7 +16,7 @@ CycleReg needs a way to test credit issuance, reservation and redemption with fi
 
 Record issuance, expiring holds, redemption, releases and restoration in the local database. Change the credit reservation and corresponding order state in the same transaction. Scope each credit to an issuing organization, a verified rider identity and the eligible events and categories in its terms. Confirm a fully covered amount internally when no cash remains due.
 
-The starting policy for owner review applies credit to eligible entry charges after discounts. It leaves processing and platform fees payable with cash unless the organizer waives those fees under an existing rule. A return follows the original cash and credit allocations. Restored credit keeps its expiry date, and restoration after expiry appears in the ledger as expired. The owner should approve or change both rules before implementation.
+The approved policy applies credit to eligible entry charges after discounts. It leaves processing and platform fees payable with cash unless an existing rule waives the fees. A return follows the original cash and credit allocations. Restored credit keeps its original expiry date. A restoration after that date appears in the ledger as expired and stays unavailable to spend.
 
 ## Consequences
 
