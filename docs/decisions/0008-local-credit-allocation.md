@@ -16,10 +16,10 @@ CycleReg needs a way to test credit issuance, reservation and redemption with fi
 
 Record issuance, expiring holds, redemption, releases and restoration in the local database. Change the credit reservation and corresponding order state in the same transaction. Scope each credit to an issuing organization, a verified rider identity and the eligible events and categories in its terms. Confirm a fully covered amount internally when no cash remains due.
 
-The approved policy applies credit to eligible entry charges after discounts. It leaves processing and platform fees payable with cash unless an existing rule waives the fees. A return follows the original cash and credit allocations. Restored credit keeps its original expiry date. A restoration after that date appears in the ledger as expired and stays unavailable to spend.
+The approved policy applies credit to eligible entry charges after discounts. It leaves processing and platform fees payable with cash unless an existing rule waives the fees. A return follows the original cash and credit allocations. An eligible partial refund on a mixed-funded entry uses those same proportions. Round the cumulative credit portion to the nearest cent and subtract the credit already returned. Cash covers the other cents. Splitting a return over several requests gives the same amount from each source as one request. The project owner approved proportional splitting on December 1, 2026. Restored credit keeps its original expiry date. A restoration after that date appears in the ledger as expired and stays unavailable to spend.
 
 ## Consequences
 
 The local test suite can check partial spending, concurrent holds, failure recovery and the link between receipts and credit liabilities. A successful local run gives no authority to issue live credit or activate mixed payment.
 
-Direct deferrals still need their own decision on fees, price differences, destination checks and organizer approval. The roadmap keeps both capabilities open until their technical acceptance cases pass.
+The project owner approved same-price destination entries and required staff approval for the first local direct deferral on December 1, 2026. A later policy can address fees and price differences. The destination checks and fresh waiver remain required. The roadmap keeps both capabilities open until their technical acceptance cases pass.
