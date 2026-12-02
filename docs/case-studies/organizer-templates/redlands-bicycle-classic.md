@@ -23,6 +23,8 @@ The guide's extracted PDF metadata misleadingly names an older year; the inspect
 
 For a paper example, keep an invited professional program and a public amateur criterium as separate registration scopes under one presentation grouping. The current app cannot implement the professional team-registration workflow or all its race formats. A template picker should mark those modules unsupported rather than imply that a generic stage-race package is sufficient.
 
+The [fictional browser exercise](../../../e2e/public-program-boundary.spec.ts) covers the registration boundary. A public criterium checkout rejects a category from the separate invitational draft and can complete without creating an order in that draft.
+
 ## Reusable lesson
 
 A festival can contain programs with different entry mechanisms. An event-format preset should describe an itinerary; it must not silently convert public individual registration into team-managed invitational entry. Preserve discipline-specific length and start definitions rather than one “race length” copied across all stages.

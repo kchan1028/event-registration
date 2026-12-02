@@ -524,6 +524,10 @@ A release does not go out while any of these is true:
 
 Security weaknesses are reported privately as [SECURITY.md](../../SECURITY.md) describes, never in this repository's public issues or documents.
 
+### Public registration beside an invitational draft
+
+Run `e2e/public-program-boundary.spec.ts`. Create a fictional invitational draft and a published public criterium in the same organization. Verify the public catalog omits the draft, direct checkout for the draft fails, and a mixed order fails. Purchase a public entry and verify the draft remains empty.
+
 ## 7. Evidence template
 
 Use one row per scenario in the pull request description, a linked file under `docs/testing/`, or the roadmap item's evidence link.
