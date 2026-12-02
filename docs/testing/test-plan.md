@@ -86,6 +86,10 @@ Run `tests/lookup.test.ts` and the license and bib case in `e2e/checkout.spec.ts
 
 Run `tests/migrations.test.ts` for the issuance record. Verify that the database enforces positive amounts and future expiry and accepts the same request ID only once per organization.
 
+### Deferral destination preview
+
+Run `tests/deferral-preview.test.ts` for account and organization isolation, fresh racing age, a later destination, and a full category. The source must remain confirmed and the preview must create no destination hold.
+
 ### Conflicting CSV start groups
 
 Run `tests/csv.test.ts` and `e2e/csv.spec.ts`. Verify that the preview shows conflicting start values and that importing valid rows omits every row in the disputed group.

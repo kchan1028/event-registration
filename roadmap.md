@@ -561,6 +561,8 @@ Local exit gate: Verify the listed technical deliverables and the scripted succe
 
 Local credit storage records the organization, recipient, source, issued amount, expiry, and restrictions. Issuing through the app, reservations, redemption, restores, and deferrals remain open.
 
+The local deferral preview checks a fictional rider’s eligibility and the available capacity of a later event. Rules, requests, funding and execution remain open.
+
 Manual resolution of multiple approved junior claims is closed for the current local scope. The [existing safeguard](product.md#duplicate-junior-claim-resolution) leaves access intact and skips the history link until the claims can be resolved under an approved policy.
 
 Adoption is closed for the current scope. If reopened, the committee explicitly chooses adoption based on demonstrated workload savings and operational readiness. Migrate only before registration opens, unless an exceptional migration plan has been separately agreed. Never assume existing waiver signatures or payment credentials can be moved.
