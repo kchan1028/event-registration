@@ -334,9 +334,7 @@ The ten-race tests in `tests/orders.test.ts` and `e2e/overall-settings.spec.ts` 
 
 Repeat the scenario with a Clerk development instance and a fictional account after changes to browser sign-in or routing. Start signed out on the event's registration page, select a race, and sign up by email code when checkout prompts. Confirm checkout resumes with the selected race and rider details. After simulated payment, open My Registrations directly in a fresh phone-sized browser, sign in by email code, and verify the original check-in code and QR. Clerk's test codes cover session activation and navigation. Real inbox delivery and race-morning timing require an operational rehearsal.
 
-### Public registration beside an invitational draft
-
-Run `e2e/public-program-boundary.spec.ts`. Create a fictional invitational draft and a published public criterium in the same organization. Verify the public catalog omits the draft, direct checkout for the draft fails, and a mixed order fails. Purchase a public entry and verify the draft remains empty.
+In the package mapping checks in `tests/pricing.test.ts`, `tests/copy-event.test.ts`, and `e2e/omnium-timer-export.spec.ts`, verify rejection of missing or same-race references, fresh IDs in copies, exact category matches at checkout, one mapped category per race in a ten-race package, and standalone purchases outside a mapping.
 
 ### Organizer handoff rehearsal
 
@@ -525,6 +523,10 @@ A release does not go out while any of these is true:
 - An unresolved launch dependency for the environment, as listed in [roadmap.md](../../roadmap.md): for example the merchant and settlement decision, the USA Cycling waiver and license path, a real Clerk instance, or the [final pre-launch security gate](../../roadmap.md#final-pre-launch-security-gate-planned) before real rider data or live payments.
 
 Security weaknesses are reported privately as [SECURITY.md](../../SECURITY.md) describes, never in this repository's public issues or documents.
+
+### Public registration beside an invitational draft
+
+Run `e2e/public-program-boundary.spec.ts`. Create a fictional invitational draft and a published public criterium in the same organization. Verify the public catalog omits the draft, direct checkout for the draft fails, and a mixed order fails. Purchase a public entry and verify the draft remains empty.
 
 ## 7. Evidence template
 
