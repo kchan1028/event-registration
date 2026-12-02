@@ -90,8 +90,14 @@ describe('planning an import', () => {
     expect(plan.rows[3].warnings.join(' ')).toMatch(/Nothing is inferred from the name/);
     expect(plan.rows[3].category!.eligibility.paths[0].licenseCategories).toEqual([]);
     expect(msgs(4)).toMatch(/repeats line 5/);
-    expect(msgs(6)).toMatch(/Rows in one start group must agree/);
-    expect(plan.validCount).toBe(2);
+    expect(msgs(5)).toMatch(/10:00.*10:05.*Rows in one start group must agree/);
+    expect(msgs(6)).toMatch(/10:05.*10:00.*Rows in one start group must agree/);
+    expect(plan.rows[5].category).toBeNull();
+    expect(plan.rows[6].category).toBeNull();
+    expect(plan.validCount).toBe(1);
+    const imported = applyImport(c, plan);
+    expect(imported.added).toBe(1);
+    expect(imported.config.startGroups.some((group) => group.name === 'Shared')).toBe(false);
   });
 
   it('refuses a timing code that already exists in the race, and lists unmatched required columns', () => {

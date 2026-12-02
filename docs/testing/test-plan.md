@@ -64,7 +64,7 @@ In `e2e/checkout.spec.ts`, verify focus reaches the details, waiver and review h
 
 Run `tests/exports.test.ts` and `e2e/event-summary.spec.ts` when the Registrations summary counts change. Paid entries (a confirmed order and a confirmed entry) are counted on the day and race of the entry's current category. A transferred entry counts where it sits now. Days follow the published day list. Riders and orders are unique inside each day, race, and category. A rider in two groups counts in each, and the event rider total still counts that person once. Holds, withdrawals, cancellations, and payment exceptions stay out of these tables. Money stays one event total. The entries and ledger CSV columns stay unchanged. The browser check opens the day, race, and category tables for one fictional rider with a paid entry on each demo day, checks those counts, and checks the summary region at desktop and phone width, including the dark theme at phone width, for overflow and automated accessibility. Credits, deferrals, settlement, and filtered exports are not covered.
 
-Run `tests/exports.test.ts` and `tests/protectedExportAudit.test.ts` for changes to the finance summary CSV. For controls on Registrations, run `e2e/reconciliation-download.spec.ts` to verify publication, owner and finance downloads, role revocation, and event-wide CSV contents. Verify grouped counts, event-level totals, and purchase-day and purchase-race charges and discounts from accepted confirmed quotes. Exclude unpaid and unresolved orders from the purchase rows. Run the Berkeley case in `e2e/case-studies.spec.ts` to check day sums after withdrawal and a partial refund. Verify export timestamp, denied and cross-organization access, actor attribution, and withholding the attachment if audit recording fails.
+Run `tests/exports.test.ts` and `tests/protectedExportAudit.test.ts` for changes to the finance summary CSV. For controls on Registrations, run `e2e/reconciliation-download.spec.ts` to verify publication, owner and finance downloads, role revocation, and event-wide CSV contents. Verify grouped counts, event-level totals, and purchase-day and purchase-race charges and discounts from accepted confirmed quotes. Verify that entry-linked refunds follow the original quote line and exclude failed and duplicate-charge refunds. Exclude unpaid and unresolved orders from the purchase rows. Run the Berkeley case in `e2e/case-studies.spec.ts` to check day sums after withdrawal and a partial refund. Verify export timestamp, denied and cross-organization access, actor attribution, and withholding the attachment if audit recording fails.
 
 ### Adult self-registration evidence
 
@@ -85,6 +85,10 @@ Run `tests/lookup.test.ts` and the license and bib case in `e2e/checkout.spec.ts
 ### Deferral destination preview
 
 Run `tests/deferral-preview.test.ts` for account and organization isolation, fresh racing age, a later destination, and a full category. The source must remain confirmed and the preview must create no destination hold.
+
+### Conflicting CSV start groups
+
+Run `tests/csv.test.ts` and `e2e/csv.spec.ts`. Verify that the preview shows conflicting start values and that importing valid rows omits every row in the disputed group.
 
 ### Saved registration views
 
@@ -285,6 +289,8 @@ Run `tests/email.test.ts` for a mocked Resend refusal, timeout, network failure,
 ### Fictional weekend close-out
 
 `e2e/case-studies.spec.ts` follows a fictional two-day purchase through organizer license review, weekend bib reuse, repeat check-in and locked per-race CSV downloads. After a second-day withdrawal and simulated partial refund, verify the exact remaining entry with its original bib and checked-in status in the current export, the removal in the lock revision, one refund ledger row and identical saved CSV contents. Compare the local reconciliation CSV with the order and withdrawn entry. Require distinct declined and successful simulated attempts and one successful entry-linked refund. Provider reconciliation and the automated race-day rehearsal are separate gates.
+
+`e2e/omnium-nominations.spec.ts` verifies that publishing requires explicit dual-scoring approval and that the daily classification and reviewed overall code use one start-list row and one place.
 
 The three-stage scenario in `e2e/omnium-timer-export.spec.ts` also checks that a junior rider can purchase two standalone entries and receives no time-trial entry when that stage is restricted to adults.
 
