@@ -16,6 +16,11 @@ test('a fictional rider previews a later demo destination without moving the ori
   expect(demo.status()).toBe(201);
   const { eventId, organizationId } = await demo.json();
   const eventUrl = `/api/events/${eventId}`;
+  const sourceDraft = await (await page.request.get(eventUrl)).json();
+  sourceDraft.config.registration.directDeferralsEnabled = true;
+  expect((await page.request.put(`${eventUrl}/config`, {
+    data: { config: sourceDraft.config, revision: sourceDraft.revision },
+  })).status()).toBe(200);
   expect((await publishReviewed(page.request, eventUrl, { acknowledgeWarnings: true })).status()).toBe(200);
   const sourceLive = await (await page.request.get(`/api/public/events/${eventId}`)).json();
   const sourceConfig = sourceLive.config as EventConfig;
@@ -79,7 +84,7 @@ test('a fictional rider previews a later demo destination without moving the ori
   expect(available.headers()['cache-control']).toBe('no-store');
   const body = JSON.parse(availableText);
   const laterLive = await (await page.request.get(`/api/public/events/${later.id}`)).json();
-  expect(body).toEqual({
+  expect(body).toMatchObject({
     sourceEntryCents: centsOn(sourceCategory, today, raceDate(sourceConfig, sourceCategory.id)),
     destination: {
       eventId: later.id,
@@ -133,8 +138,24 @@ test('a fictional rider previews a later demo destination without moving the ori
   expect((await (await previewOf(page.request, unpaid.entryId, input, rider)).json()).error).toBe('No confirmed self-registration entry was found.');
   expect((await previewOf(page.request, staffPlaced.entryId, input, rider)).status()).toBe(404);
 
+  const submission = await page.request.post(`/api/rider/order-entries/${paid.entryId}/demo-deferral-requests`, {
+    headers: rider,
+    data: { ...input, expectedEntryCents: body.sourceEntryCents,
+      waiver: { version: later.config.registration.waiverVersion, read: true, agreed: true, signatureName: 'Fictional Rider', signerRole: 'rider' } },
+  });
+  expect(submission.status(), await submission.text()).toBe(201);
+  const submitted = await submission.json();
+  const staffReviewUrl = `${eventUrl}/demo-deferral-requests/${submitted.id}`;
+  const cleared = await page.request.get(staffReviewUrl);
+  expect(cleared.status()).toBe(200);
+  expect(await cleared.json()).toMatchObject({ destinationChecksPassed: true });
+  expect((await page.request.get(staffReviewUrl, { headers: other })).status()).toBe(404);
+
   const held = await place(page.request, later.id, later.config, other, otherEmail, 'hold', false);
   expect(held.id).not.toBe(paid.id);
+  const stale = await page.request.get(staffReviewUrl);
+  expect(stale.status()).toBe(200);
+  expect(await stale.json()).toMatchObject({ destinationChecksPassed: false, problems: [FULL_CATEGORY] });
   const filled = await (await preview(input, rider)).json();
   expect(filled.destinationAvailable).toBe(false);
   expect(filled.problems).toEqual([FULL_CATEGORY]);
@@ -145,6 +166,11 @@ test('a fictional rider previews a later demo destination without moving the ori
   expect(JSON.stringify(destinationOrders)).not.toContain(riderEmail);
   expect((await preview(input, rider)).status()).toBe(200);
   expect(await (await page.request.get(`/api/events/${later.id}/orders`)).json()).toHaveLength(1);
+
+  const decline = await page.request.post(`${staffReviewUrl}/decline`, { data: { reason: 'Destination is full.' } });
+  expect(decline.status()).toBe(200);
+  expect(await decline.json()).toEqual({ id: submitted.id, status: 'declined' });
+  expect(await (await page.request.get(`${eventUrl}/demo-deferral-requests`)).json()).toEqual([]);
 
   const original = await (await page.request.get(`/api/orders/${paid.id}`, { headers: rider })).json();
   expect(original).toMatchObject({ status: 'confirmed', entries: [{ id: paid.entryId, status: 'confirmed' }] });

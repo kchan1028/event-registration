@@ -110,6 +110,7 @@ export const refundRulesSchema = z.object({
 export type RefundRules = z.infer<typeof refundRulesSchema>;
 
 export const registrationSettingsSchema = z.object({
+  directDeferralsEnabled: z.boolean().optional(),
   /** Lowest eligible rider rate wins; category scope follows structured eligibility. */
   riderRates: z.array(z.object({
     eligibility: eligibilityPathSchema,

@@ -82,9 +82,9 @@ Run `tests/identity.test.ts`, `tests/juniors.test.ts`, and `tests/profileClaims.
 
 Run `tests/lookup.test.ts` and the license and bib case in `e2e/checkout.spec.ts` when registration search changes. The Registrations field and `GET /api/events/:id/orders?q=` use `matchesRegistration`. A license matches only as the whole number, ignoring case, spaces, and hyphens. An active bib matches the exact number, the same rule as check-in, including a leading zero. A released bib drops out of the order view and out of search. Check-in search stays in `src/server/checkin.ts` and does not read license numbers. The browser check registers one fictional paid rider, assigns one bib, and confirms the whole license and that bib each return that row, a shorter piece of the license does not, and the field still filters at 390px without horizontal overflow.
 
-### Deferral destination preview
+### Deferral preview and request
 
-Run `tests/deferral-preview.test.ts` for account and organization isolation, fresh racing age, a later destination, and a full category. The source must remain confirmed and the preview must create no destination hold.
+Run `tests/deferral-preview.test.ts` for account and organization isolation, fresh racing age, a later destination, and a full category. Verify request rejection when the confirmed amount or waiver version is stale. Add a destination waiver addendum and verify staff review blocks the request. Submit concurrently and verify one request appears in the source event’s staff queue. Check that another rider cannot read the queue, the signature is absent, the original entry stays confirmed, and another rider can still hold the destination spot. Verify the staff preflight reports the open spot first and then blocks it after that hold. A different event cannot look up the request. Set distinct source and destination refund terms and verify staff review shows the terms accepted at the original purchase. Verify a staff decline removes the request from the open queue, an exact retry returns the same decision, and a different reason cannot overwrite it. Run `e2e/deferral-preview.spec.ts` to verify the same request and staff recheck through the running local app.
 
 ### Conflicting CSV start groups
 

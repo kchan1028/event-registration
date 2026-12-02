@@ -559,7 +559,7 @@ The [three-stage package check](e2e/omnium-timer-export.spec.ts) verifies the $1
 
 Local exit gate: Verify the listed technical deliverables and the scripted successor handoff. The Berkeley rehearsal and the [scripted successor handoff](docs/testing/phase5-successor-rehearsal-2026-12-01.md) have passed. Stage-race setup, participant workflows, reporting, credits and remaining template checks stay open.
 
-The local deferral preview checks a fictional rider’s eligibility and the available capacity of a later event. Rules, requests, funding and execution remain open.
+The local deferral preview checks a fictional rider’s eligibility and the available capacity of a later event. The demo API stores same-price requests with a fresh destination waiver and lists them for authorized staff. Staff can recheck the destination before approval. Staff can close a request with a recorded reason. Recording the approval, funding and execution remain open.
 
 Manual resolution of multiple approved junior claims is closed for the current local scope. The [existing safeguard](product.md#duplicate-junior-claim-resolution) leaves access intact and skips the history link until the claims can be resolved under an approved policy.
 
