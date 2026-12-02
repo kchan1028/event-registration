@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { bibNumberSchema, type EventConfig } from './schema';
+import { bibNumberSchema, MAX_EVENT_DAYS, type EventConfig } from './schema';
 import { categoryBibRange } from './categoryExtras';
 import type { Role } from './roles';
 import type { ReadinessItem } from './checkout';
@@ -25,7 +25,7 @@ export type BibRange = z.infer<typeof bibRangeSchema>;
 
 export const bibSettingsSchema = z.object({
   scope: z.enum(BIB_SCOPES),
-  ranges: z.array(bibRangeSchema).max(7),
+  ranges: z.array(bibRangeSchema).max(MAX_EVENT_DAYS),
 });
 export type BibSettings = z.infer<typeof bibSettingsSchema>;
 

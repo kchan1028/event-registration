@@ -5,6 +5,7 @@
 // @covers src/web/Publish.tsx
 // @covers src/web/api.ts
 // @covers src/server/app.ts
+// @covers src/shared/schema.ts
 import AxeBuilder from '@axe-core/playwright';
 import type { EventConfig } from '../src/shared/schema';
 import { expect, test } from './fixtures';
@@ -145,4 +146,37 @@ test('a copied edition can publish different junior fees and schedules while the
     startTime: '11:50',
   });
   expect(await juniorProgram(eventId)).toEqual(original);
+});
+
+test('an organizer can save a ten-day program with distinct race schedules', { tag: '@smoke' }, async ({ page }) => {
+  const organization = await page.request.post('/api/organizations', { data: { name: 'Fictional Ten Days Club' } });
+  expect(organization.status()).toBe(201);
+  const { id: organizationId } = await organization.json() as { id: string };
+  const made = await page.request.post(`/api/organizations/${organizationId}/events`, {
+    data: { name: 'Fictional Ten Days', template: 'criterium', startDate: '2027-04-27', timeZone: 'America/Los_Angeles' },
+  });
+  expect(made.status()).toBe(201);
+  const { id: eventId } = await made.json() as { id: string };
+  const eventUrl = `/api/events/${eventId}`;
+  await page.goto(`/#/events/${eventId}/setup`);
+  const addDay = page.getByRole('button', { name: 'Add race day' });
+  for (let i = 2; i <= 10; i++) {
+    await addDay.click();
+    await page.getByRole('button', { name: `Add race to Day ${i}`, exact: true }).click();
+  }
+  await expect(addDay).toBeDisabled();
+  await expect(page.locator('.save')).toContainText('All changes saved');
+  const { config, revision } = await (await page.request.get(eventUrl)).json() as {
+    config: import('../src/shared/schema').EventConfig; revision: number;
+  };
+  expect(config.days).toHaveLength(10);
+  expect(config.days[9]).toMatchObject({ date: '2027-05-06' });
+  expect(config.races.map((race) => race.dayId)).toEqual(config.days.map((day) => day.id));
+
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Add race to Day 10', exact: true })).toBeVisible();
+  await expect(addDay).toBeDisabled();
+  config.days.push({ id: 'day_extra', date: '2027-05-07', label: 'Day 11' });
+  const refused = await page.request.put(`${eventUrl}/config`, { data: { config, revision } });
+  expect(refused.status()).toBe(400);
 });

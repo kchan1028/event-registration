@@ -14,7 +14,7 @@ The website header now advertises 2027 while linked schedules/guides describe 20
 
 | Step | Configure | Review boundary |
 |---|---|---|
-| 1 | One multi-day criterium program with day/venue records | Ten days requires planned support beyond the current seven-day configuration limit |
+| 1 | One multi-day criterium program with day/venue records | The [local setup test](../../../e2e/template-screens.spec.ts) saves ten race days with distinct races. |
 | 2 | A reusable category library plus explicit availability by date | A five-day category must not be cloned into every date |
 | 3 | First-block and second-block start arrangements | Do not turn Cat 2 into Cat 2/3 merely by relabeling the same published category |
 | 4 | Explicit daily and overall classification mappings | One entry can have approved scoring tags without another capacity charge |
@@ -33,4 +33,4 @@ Set up ten dates, omit a five-day category outside its block, and preview a ten-
 
 ## Open questions
 
-Confirm the final source hierarchy, exact purchasable options under combined rows, age-band versus minimum-age semantics, classifications for juniors inside adult fields, category changes between blocks, and race-specific caps. Current code permits at most seven race days: this is a concrete implementation gap to address deliberately, not a reason to split the event without considering purchase and capacity consequences.
+Confirm the final source hierarchy, exact purchasable options under combined rows, age-band versus minimum-age semantics, classifications for juniors inside adult fields, category changes between blocks, and race-specific caps. An event can hold ten race days. A ten-race package and the organizer’s reviewed purchase and capacity rules remain open.
