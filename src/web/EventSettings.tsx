@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { copyDay } from '../shared/bulk';
 import { addDays, newId } from '../shared/factory';
 import { refundPolicyLines, REFUND_TEMPLATES, type RefundTemplate } from '../shared/refundPolicy';
-import { MAX_PACKAGE_RACES, type EventConfig, type Race, type RefundRules } from '../shared/schema';
+import { MAX_EVENT_DAYS, MAX_PACKAGE_RACES, type EventConfig, type Race, type RefundRules } from '../shared/schema';
 import { ApiError } from './api';
 import type { Draft } from './Builder';
 import { CopiedFromChecklist, CopyAsNextEdition } from './CopyEdition';
@@ -128,7 +128,7 @@ export function EventSettings({ draft }: { draft: Draft }) {
             </div>
           );
         })}
-        <button className="btn btn--secondary btn--small" onClick={addDay} disabled={config.days.length >= 7}>
+        <button className="btn btn--secondary btn--small" onClick={addDay} disabled={config.days.length >= MAX_EVENT_DAYS}>
           <Icon name="plus" /> Add race day
         </button>
       </section>
