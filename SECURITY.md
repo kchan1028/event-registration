@@ -78,7 +78,13 @@ Both registration-pace routes require `orders.view`. A comparison uses published
 
 `POST /api/events/:id/templates`, `GET /api/organizations/:id/templates` and `POST /api/organizations/:id/templates/:templateId/events` need `event.edit` in that organization (non-members get 404). A template is a snapshot of a published event configuration only: no rider, order, payment, signature, bib or check-in data. A template is used only inside its own organization; another organization's template id returns 404.
 
+## Local credit storage
+
+Local credit storage records the issuing organization and account IDs for the recipient and issuer. Issuance and redemption endpoints remain planned.
+
 ## Protected CSV audit
+
+The demo deferral preview requires a confirmed fictional self-registration and a published destination in the same organization. It returns category, pricing, eligibility, and capacity information without reserving a destination or copying waiver data.
 
 Published Registrations shows the finance summary download to owners and finance. The CSV request requires current event `export.ledger` permission before reading financial data. It contains aggregate metrics, published scope labels, and purchase day and race IDs. Generation records the authenticated actor.
 

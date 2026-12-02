@@ -10,7 +10,7 @@ How an import works:
 4. **An import only adds to the draft.** It never publishes, never changes existing categories, and refuses a timing code that already exists in the race. The draft still has to pass the usual checks and be published by a person.
 5. **Nothing is guessed from a name.** A category called "Cat 4/5" with an empty `license_categories` column is open to every license category; the import warns about it. List allowed categories explicitly.
 
-Start groups and display groups are matched by name within the event, or created. Rows that share a start group must give it the same start time, staging time, and field limit.
+Start groups and display groups are matched by name within the event, or created. Rows that share a start group must give it the same start time, staging time, and field limit. When they disagree, the preview shows the conflicting values and excludes every row in that group. Other valid groups can still be imported.
 
 ## Columns
 

@@ -503,3 +503,32 @@ describe('migration 43: who published a version, and why its waiver changed', ()
     } finally { await db.close(); }
   });
 });
+
+it('stores a positive credit issuance once per organization and preserves the original expiry', async () => {
+  const db = openDb(await testDatabaseUrl());
+  try {
+    const at = '2026-12-01T00:00:00.000Z';
+    const expiry = '2027-12-01T00:00:00.000Z';
+    for (const organization of ['org_credit_a', 'org_credit_b']) {
+      await db.run('INSERT INTO organizations(id, name, created_at) VALUES ($1, $1, $2)', [organization, at]);
+    }
+    for (const account of ['account_issuer', 'account_rider']) {
+      await db.run('INSERT INTO accounts(id, provider_user_id, email, created_at) VALUES ($1, $1, $2, $3)', [account, `${account}@example.test`, at]);
+    }
+    const issue = (id: string, organization: string, request: string, cents: number, expiresAt = expiry) => db.run(`
+      INSERT INTO rider_credits (id, organization_id, rider_account_id, issued_by_account_id, issue_request_id,
+        issued_cents, currency, issued_at, expires_at, reason, policy_version)
+      VALUES ($1, $2, 'account_rider', 'account_issuer', $3, $4, 'USD', $5, $6, 'Fictional issue', 'local-v1')
+    `, [id, organization, request, cents, at, expiresAt]);
+    expect(await issue('credit_first', 'org_credit_a', 'request-a', 5000)).toBe(1);
+    await expect(issue('credit_replay', 'org_credit_a', 'request-a', 5000)).rejects.toMatchObject({ code: '23505' });
+    expect(await issue('credit_other', 'org_credit_b', 'request-a', 5000)).toBe(1);
+    await expect(issue('credit_zero', 'org_credit_a', 'zero', 0)).rejects.toMatchObject({ code: '23514' });
+    await expect(issue('credit_expired', 'org_credit_a', 'expired', 5000, at)).rejects.toMatchObject({ code: '23514' });
+    expect(await db.get('SELECT issued_cents, expires_at FROM rider_credits WHERE id = $1', ['credit_first'])).toEqual({
+      issued_cents: 5000, expires_at: expiry,
+    });
+  } finally {
+    await db.close();
+  }
+});

@@ -268,6 +268,14 @@ test('Berkeley $130 package closes out across both race days', async ({ page, br
   expect(purchaseDays.reduce((sum, row) => sum + Number(row[6]), 0)).toBe(27000);
   expect(rows.filter((row) => row[2] === 'purchase_day' && row[5] === 'confirmed_entry_discounts')
     .reduce((sum, row) => sum + Number(row[6]), 0)).toBe(1000);
+  expect(rows.filter((row) => row[2] === 'purchase_day' && row[5] === 'linked_entry_refunds')
+    .map((row) => [row[3], row[6]]).sort()).toEqual([[config.days[0].id, '0'], [config.days[1].id, '1000']].sort());
+
+  for (const scope of ['purchase_day', 'purchase_race']) {
+    const byScope = rows.filter((row) => row[2] === scope && row[5] === 'entry_charges_less_linked_refunds');
+    expect(byScope.length).toBeGreaterThan(1);
+    expect(byScope.reduce((sum, row) => sum + Number(row[6]), 0)).toBe(Number(money.net));
+  }
 
   await test.step('hand the closed-out Berkeley event to a successor and publish its next edition', async () => {
     const email = 'berkeley.successor@example.test';

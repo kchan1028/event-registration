@@ -19,7 +19,7 @@ interface PlacedOrder {
   entries: { id: string; dayId: string; status: string }[];
 }
 
-/** Purchase rows the finance CSV should emit for these confirmed orders' accepted quotes. */
+/** Purchase rows the finance CSV should emit for these confirmed orders before any entry-linked refund. */
 function expectedPurchases(orders: readonly PlacedOrder[]): string[][] {
   const allocations = new Map<string, { scope: string; id: string; charges: number; discounts: number }>();
   for (const order of orders) {
@@ -39,6 +39,8 @@ function expectedPurchases(orders: readonly PlacedOrder[]): string[][] {
     .flatMap(({ scope, id, charges, discounts }) => [
       [scope, id, '', 'confirmed_entry_charges', String(charges), 'usd_cents'],
       [scope, id, '', 'confirmed_entry_discounts', String(discounts), 'usd_cents'],
+      [scope, id, '', 'linked_entry_refunds', '0', 'usd_cents'],
+      [scope, id, '', 'entry_charges_less_linked_refunds', String(charges), 'usd_cents'],
     ]);
 }
 

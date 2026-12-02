@@ -325,6 +325,7 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
         licenseReviewNote: e.license_review_note,
         /** What the rider paid for this entry at purchase (after discounts). Never changed by a transfer or withdrawal. */
         amountPaidCents: paid?.totalCents ?? 0,
+        purchaseCategoryId: paid?.categoryId,
         /** The discount accepted on this entry at purchase, and why (bundle, additional race, or coupon). */
         discountCents: paid?.discountCents ?? 0,
         discountReason: paid?.discountReason ?? null,
