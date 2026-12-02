@@ -1,5 +1,7 @@
 // @covers src/server/deferralPreview.ts
 // @covers src/server/app.ts
+// @covers src/server/db.ts
+// @covers src/shared/schema.ts
 import type { APIRequestContext } from '@playwright/test';
 import { expect, test, type Page } from './fixtures';
 import { publishReviewed } from './support/publish';
@@ -178,6 +180,196 @@ test('a fictional rider previews a later demo destination without moving the ori
   expect(original).toMatchObject({ status: 'confirmed', entries: [{ id: paid.entryId, status: 'confirmed' }] });
   const untouched = await (await page.request.get(`/api/orders/${staffPlaced.id}`, { headers: rider })).json();
   expect(untouched).toMatchObject({ status: 'confirmed', entries: [{ id: staffPlaced.entryId, status: 'confirmed' }] });
+});
+
+test('a same-price deferral request is refused until the purchased version allows it, then staff can decline it once', async ({ page, browser, baseURL }) => {
+  test.setTimeout(120_000);
+  const riderEmail = 'deferral-request-rider@example.test';
+  const otherEmail = 'deferral-request-other@example.test';
+  const rider = { Authorization: `Bearer test:${riderEmail}` };
+  const other = { Authorization: `Bearer test:${otherEmail}` };
+  const originalTerms = 'Original fictional purchase terms.';
+  const creditOnly = { tiers: [{ daysBefore: 0, percent: 100 }], returnAs: 'credit', organizerCancellation: 'credit' };
+  const demo = await page.request.post('/api/demo');
+  expect(demo.status()).toBe(201);
+  const { eventId } = await demo.json();
+  const eventUrl = `/api/events/${eventId}`;
+  const sourceDraft = await (await page.request.get(eventUrl)).json();
+  sourceDraft.config.registration.refundRules = creditOnly;
+  sourceDraft.config.registration.refundPolicy = originalTerms;
+  expect((await page.request.put(`${eventUrl}/config`, {
+    data: { config: sourceDraft.config, revision: sourceDraft.revision },
+  })).status()).toBe(200);
+  expect((await publishReviewed(page.request, eventUrl, { acknowledgeWarnings: true })).status()).toBe(200);
+  const sourceLive = await (await page.request.get(`/api/public/events/${eventId}`)).json();
+  const sourceConfig = sourceLive.config as EventConfig;
+  const today = sourceLive.today as string;
+  const sourceFirst = sourceConfig.days.map((day) => day.date).sort()[0];
+  const laterShift = (Date.parse(addDays(sourceFirst > today ? sourceFirst : today, 30)) - Date.parse(sourceFirst)) / 86_400_000;
+  const later = await publishCopy(page, eventUrl, 'Fictional Request Destination', (config) => {
+    shiftDays(config, laterShift);
+  });
+  const laterCategory = category(later.config, 'RR-M35-34');
+  const blocked = await place(page.request, eventId, sourceConfig, rider, riderEmail, 'request-blocked', true);
+  const input = { eventId: later.id, categoryId: laterCategory.id, racingAge: 40 };
+  const waiver = {
+    version: later.config.registration.waiverVersion, read: true, agreed: true, signatureName: 'Fictional Rider', signerRole: 'rider',
+  };
+  const requestOf = (entryId: string, payload: object, headers = rider) => page.request.post(
+    `/api/rider/order-entries/${entryId}/demo-deferral-requests`,
+    { headers, data: payload },
+  );
+  const preview = await page.request.post(`/api/rider/order-entries/${blocked.entryId}/demo-deferral-preview`, { headers: rider, data: input });
+  const previewText = await preview.text();
+  expect(preview.status(), previewText).toBe(200);
+  const sourceEntryCents = JSON.parse(previewText).sourceEntryCents as number;
+  const requestInput = { ...input, expectedEntryCents: sourceEntryCents, waiver };
+  const blockedRequest = await requestOf(blocked.entryId, requestInput);
+  expect(blockedRequest.status()).toBe(422);
+  expect((await blockedRequest.json()).error).toBe('The original registration did not allow direct deferrals.');
+  expect(await (await page.request.get(`${eventUrl}/demo-deferral-requests`)).json()).toEqual([]);
+
+  const enabled = await (await page.request.get(eventUrl)).json();
+  enabled.config.registration.directDeferralsEnabled = true;
+  expect((await page.request.put(`${eventUrl}/config`, {
+    data: { config: enabled.config, revision: enabled.revision },
+  })).status()).toBe(200);
+  expect((await publishReviewed(page.request, eventUrl, { acknowledgeWarnings: true })).status()).toBe(200);
+  const stillBlocked = await requestOf(blocked.entryId, requestInput);
+  expect(stillBlocked.status()).toBe(422);
+  expect((await stillBlocked.json()).error).toBe('The original registration did not allow direct deferrals.');
+
+  const enabledLive = await (await page.request.get(`/api/public/events/${eventId}`)).json();
+  const allowed = await place(page.request, eventId, enabledLive.config as EventConfig, rider, riderEmail, 'request-allowed', true);
+  const submit = (payload: object = requestInput, headers = rider) => requestOf(allowed.entryId, payload, headers);
+  expect((await submit(requestInput, other)).status()).toBe(404);
+  const wrongPrice = await submit({ ...requestInput, expectedEntryCents: sourceEntryCents + 100 });
+  expect(wrongPrice.status()).toBe(409);
+  expect((await wrongPrice.json()).error).toBe('Choose a destination with the same entry price and no additional fees.');
+  const staleWaiver = await submit({ ...requestInput, waiver: { ...waiver, version: 'old' } });
+  expect(staleWaiver.status()).toBe(409);
+  expect((await staleWaiver.json()).error).toBe('Read and accept the current destination waiver.');
+  const wrongName = await submit({ ...requestInput, waiver: { ...waiver, signatureName: 'Someone Else' } });
+  expect(wrongName.status()).toBe(422);
+  expect((await wrongName.json()).error).toBe("The typed name must match the rider's name (or the guardian's, for a minor).");
+  const ineligible = await submit({ ...requestInput, racingAge: 25 });
+  expect(ineligible.status()).toBe(409);
+  expect((await ineligible.json()).error).toBe(`You are not eligible for ${laterCategory.name}: racing age 25 is under 35.`);
+  expect((await submit({ ...requestInput, racingAge: 18 })).status()).toBe(400);
+  expect((await submit({ ...requestInput, note: 'not a field' })).status()).toBe(400);
+  expect(await (await page.request.get(`${eventUrl}/demo-deferral-requests`)).json()).toEqual([]);
+
+  const anonymousContext = await browser.newContext({ baseURL, extraHTTPHeaders: {} });
+  try {
+    const anonymous = await anonymousContext.request.post(`/api/rider/order-entries/${allowed.entryId}/demo-deferral-requests`, { data: requestInput });
+    expect(anonymous.status()).toBe(401);
+    expect((await anonymous.json()).error).toBe('Sign in to continue.');
+  } finally {
+    await anonymousContext.close();
+  }
+
+  const raced = await Promise.all([submit(), submit()]);
+  expect(raced.map((result) => result.status()).sort()).toEqual([201, 409]);
+  const created = raced.find((result) => result.status() === 201)!;
+  expect(created.headers()['cache-control']).toBe('no-store');
+  const submitted = await created.json();
+  expect(submitted).toEqual({ id: expect.stringMatching(/^deferral_[0-9a-f]{12}$/), status: 'requested' });
+  expect((await raced.find((result) => result.status() === 409)!.json()).error).toBe('A request already exists for this entry.');
+
+  const queueUrl = `${eventUrl}/demo-deferral-requests`;
+  const queued = await page.request.get(queueUrl);
+  expect(queued.headers()['cache-control']).toBe('no-store');
+  const queuedText = await queued.text();
+  expect(queued.status(), queuedText).toBe(200);
+  expect(JSON.parse(queuedText)).toEqual([{
+    id: submitted.id,
+    sourceEntryId: allowed.entryId,
+    destinationEventId: later.id,
+    destinationCategoryId: laterCategory.id,
+    entryCents: sourceEntryCents,
+    requestedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
+  }]);
+  for (const secret of [riderEmail, '555-555-0180', 'Fictional Rider', 'SAMPLE WAIVER']) expect(queuedText).not.toContain(secret);
+  expect((await page.request.get(queueUrl, { headers: other })).status()).toBe(404);
+  expect((await page.request.get(`/api/events/${later.id}/demo-deferral-requests/${submitted.id}`)).status()).toBe(404);
+  expect(await (await page.request.get(`/api/events/${later.id}/orders`)).json()).toEqual([]);
+
+  const purchased = await (await page.request.get(`/api/orders/${allowed.id}`, { headers: rider })).json();
+  const reviewUrl = `${queueUrl}/${submitted.id}`;
+  const cleared = await page.request.get(reviewUrl);
+  expect(cleared.headers()['cache-control']).toBe('no-store');
+  const clearedText = await cleared.text();
+  expect(cleared.status(), clearedText).toBe(200);
+  const refundPolicy = {
+    eventId,
+    publishedVersion: purchased.publishedVersion,
+    rules: creditOnly,
+    notes: originalTerms,
+  };
+  expect(JSON.parse(clearedText)).toEqual({
+    destination: {
+      eventId: later.id,
+      categoryId: laterCategory.id,
+      categoryName: laterCategory.name,
+      date: raceDate(later.config, laterCategory.id),
+    },
+    destinationChecksPassed: true,
+    problems: [],
+    originalPurchaseRefundPolicy: refundPolicy,
+  });
+  for (const secret of [riderEmail, '555-555-0180', 'Fictional Rider']) expect(clearedText).not.toContain(secret);
+
+  const destinationUrl = `/api/events/${later.id}`;
+  const current = await (await page.request.get(destinationUrl)).json();
+  const priced = current.config as EventConfig;
+  const selected = category(priced, 'RR-M35-34');
+  selected.pricing.baseCents += 2500;
+  selected.pricing.priceChanges = [{ effectiveFrom: '2020-01-01', cents: selected.pricing.baseCents }];
+  expect((await page.request.put(`${destinationUrl}/config`, {
+    data: { config: priced, revision: current.revision },
+  })).status()).toBe(200);
+  expect((await publishReviewed(page.request, destinationUrl, { acknowledgeWarnings: true })).status()).toBe(200);
+  const stale = await page.request.get(reviewUrl);
+  const staleText = await stale.text();
+  expect(stale.status(), staleText).toBe(200);
+  expect(JSON.parse(staleText)).toEqual({
+    destination: {
+      eventId: later.id,
+      categoryId: laterCategory.id,
+      categoryName: laterCategory.name,
+      date: raceDate(later.config, laterCategory.id),
+    },
+    destinationChecksPassed: false,
+    problems: [
+      'The destination was republished after the rider accepted it.',
+      'The prices no longer match.',
+    ],
+    originalPurchaseRefundPolicy: refundPolicy,
+  });
+
+  expect((await page.request.post(`${reviewUrl}/decline`, { data: { reason: 'No' } })).status()).toBe(400);
+  expect((await page.request.post(`${reviewUrl}/decline`, { headers: other, data: { reason: 'Destination changed.' } })).status()).toBe(404);
+  const decline = (reason: string) => page.request.post(`${reviewUrl}/decline`, { data: { reason } });
+  const decisions = await Promise.all([decline('Destination changed.'), decline('Destination changed.')]);
+  for (const result of decisions) {
+    const decisionText = await result.text();
+    expect(result.status(), decisionText).toBe(200);
+    expect(result.headers()['cache-control']).toBe('no-store');
+    expect(JSON.parse(decisionText)).toEqual({ id: submitted.id, status: 'declined' });
+  }
+  const conflict = await decline('A different explanation.');
+  expect(conflict.status()).toBe(409);
+  expect((await conflict.json()).error).toBe('This request has already been declined.');
+  expect(await (await page.request.get(queueUrl)).json()).toEqual([]);
+  const closed = await page.request.get(reviewUrl);
+  expect(closed.status()).toBe(404);
+  expect((await closed.json()).error).toBe('Deferral request not found.');
+
+  const original = await (await page.request.get(`/api/orders/${allowed.id}`, { headers: rider })).json();
+  expect(original).toMatchObject({ status: 'confirmed', entries: [{ id: allowed.entryId, status: 'confirmed' }] });
+  const earlier = await (await page.request.get(`/api/orders/${blocked.id}`, { headers: rider })).json();
+  expect(earlier).toMatchObject({ status: 'confirmed', entries: [{ id: blocked.entryId, status: 'confirmed' }] });
+  expect(await (await page.request.get(`/api/events/${later.id}/orders`)).json()).toEqual([]);
 });
 
 type PriceChange = { effectiveFrom: string; cents: number };
