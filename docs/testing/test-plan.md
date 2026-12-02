@@ -94,6 +94,8 @@ Run `tests/csv.test.ts` and `e2e/csv.spec.ts`. Verify that the preview shows con
 
 For a race-filtered registration view, run `tests/registration-filters.test.ts`, `tests/view-export.test.ts` and `e2e/registration-filters.spec.ts`. Check that race and day match the same entry, a saved race filter reloads, and its CSV includes only entries in the selected race. Verify that a saved license-review filter exports only confirmed entries on confirmed orders that still need a review.
 
+The format picker case in `e2e/organizer.spec.ts` verifies that the three-day starter creates the time trial, road race, and criterium on consecutive dates across a month boundary, with no categories, starts, or package.
+
 ### Category editor drawer
 
 In `e2e/organizer.spec.ts`, verify initial focus and focus return after using the close button at a 390px viewport, where the drawer fills the screen. At 600px, verify that clicking the exposed backdrop closes the drawer and returns focus. The click point must stay outside the settled drawer throughout its opening transition.

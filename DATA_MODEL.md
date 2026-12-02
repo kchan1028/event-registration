@@ -867,7 +867,7 @@ Resolution items for paid entries affected by a published change (migration 12).
 
 ## Event configuration (JSON)
 
-`events.draft_json` and `event_versions.config_json` hold one document validated by `eventConfigSchema` in [src/shared/schema.ts](src/shared/schema.ts) (`schemaVersion: 1`). It contains:
+`events.draft_json` and `event_versions.config_json` hold one document validated by `eventConfigSchema` in [src/shared/schema.ts](src/shared/schema.ts) (`schemaVersion: 1`). The format selector is a creation input. The saved document stores the generated days and races, using the same fields for a single race, a weekend, and a three-day stage race.
 
 | Part | Holds |
 |---|---|
