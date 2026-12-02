@@ -88,6 +88,8 @@ Run `tests/migrations.test.ts` for the issuance record. Verify that the database
 
 ### Deferral preview and request
 
+Run the upgrade test in `tests/migrations.test.ts` to verify that an existing credit database gains the request and decline fields.
+
 Run `tests/deferral-preview.test.ts` for account and organization isolation, fresh racing age, a later destination, and a full category. Verify request rejection when the confirmed amount or waiver version is stale. Add a destination waiver addendum and verify staff review blocks the request. Submit concurrently and verify one request appears in the source event’s staff queue. Check that another rider cannot read the queue, the signature is absent, the original entry stays confirmed, and another rider can still hold the destination spot. Verify the staff preflight reports the open spot first and then blocks it after that hold. A different event cannot look up the request. Set distinct source and destination refund terms and verify staff review shows the terms accepted at the original purchase. Verify a staff decline removes the request from the open queue, an exact retry returns the same decision, and a different reason cannot overwrite it. Run `e2e/deferral-preview.spec.ts` to verify the same request and staff recheck through the running local app.
 
 ### Conflicting CSV start groups

@@ -532,3 +532,30 @@ it('stores a positive credit issuance once per organization and preserves the or
     await db.close();
   }
 });
+
+it('adds deferral requests and decline records to a database with credit storage', async () => {
+  const url = await testDatabaseUrl({ empty: true });
+  const client = new pg.Client({ connectionString: url });
+  await client.connect();
+  try {
+    await client.query('CREATE TABLE schema_migrations (version integer PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())');
+    for (let version = 1; version <= 68; version++) {
+      await client.query(MIGRATIONS[version - 1]);
+      await client.query('INSERT INTO schema_migrations(version) VALUES ($1)', [version]);
+    }
+    const { rows } = await client.query("SELECT to_regclass('rider_credits')::text AS credits, to_regclass('direct_deferral_requests')::text AS deferrals");
+    expect(rows).toEqual([{ credits: 'rider_credits', deferrals: null }]);
+  } finally {
+    await client.end();
+  }
+
+  const db = openDb(url);
+  try {
+    await db.migrate();
+    expect(await db.get("SELECT to_regclass('rider_credits')::text AS credits")).toEqual({ credits: 'rider_credits' });
+    expect(await db.get("SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'direct_deferral_requests' AND column_name = 'decline_reason'"))
+      .toEqual({ column_name: 'decline_reason' });
+  } finally {
+    await db.close();
+  }
+});
