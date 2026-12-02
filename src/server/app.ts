@@ -1,3 +1,4 @@
+import { previewDemoDeferral } from './deferralPreview';
 import { entryMatchesFilter, filterToParams, matchesRegistrationFilter, REGISTRATION_SORT_KEYS, sortRegistrations, type RegistrationFilter } from '../shared/registrationFilters';
 import { isResearchExample } from '../shared/researchExamples';
 import fastifyStatic from '@fastify/static';
@@ -902,6 +903,18 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
     reply.code(201);
     return withdrawalRequests.request(id, account.id, body);
   });
+  app.post('/api/rider/order-entries/:id/demo-deferral-preview', async (req, reply) => {
+    const { id } = idParam.parse(req.params);
+    const account = me(req);
+    if (process.env.NODE_ENV === 'production' || payments.mode !== 'simulated' || !account.email.toLowerCase().endsWith('.test')) {
+      throw new HttpError(404, 'Deferral preview is unavailable.');
+    }
+    await access.requireOrderAccess(account, { entryId: id }, { rider: true });
+    const target = z.object({ eventId: idStr, categoryId: idStr, racingAge: z.number().int().min(1).max(120) }).strict().parse(req.body);
+    reply.header('Cache-Control', 'no-store');
+    return previewDemoDeferral(db, repo, orders, account.id, id, target);
+  });
+
   app.get('/api/rider/order-entries/:id/transfer-options', async (req) => {
     const { id } = idParam.parse(req.params);
     await access.requireOrderAccess(me(req), { entryId: id }, { rider: true });

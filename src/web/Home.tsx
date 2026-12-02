@@ -12,6 +12,7 @@ import { StartFromTemplate } from './OrgTemplates';
 import { can, ROLE_LABELS, type Role } from '../shared/roles';
 
 const TEMPLATE_LABELS: Record<Template, { title: string; detail: string }> = {
+  stage_race: { title: 'Three-day stage race', detail: 'Individual time trial, road race and criterium' },
   weekend: { title: 'Two-day weekend', detail: 'Saturday road race and Sunday criterium' },
   road_race: { title: 'Road race', detail: 'One race day, distance and laps' },
   criterium: { title: 'Criterium', detail: 'One race day, minutes plus laps' },
@@ -309,7 +310,7 @@ function CreateEvent({ orgId, onError }: { orgId: string; onError: (m: string) =
       </fieldset>
       <div className="form-row">
         <Field label="Event name">{(id) => <input id={id} className="input" value={name} onChange={(e) => setName(e.target.value)} required maxLength={120} />}</Field>
-        <Field label={template === 'weekend' ? 'First race day' : 'Race day'}>
+        <Field label={template === 'weekend' || template === 'stage_race' ? 'First race day' : 'Race day'}>
           {(id) => <input id={id} type="date" className="input" value={startDate} onChange={(e) => setStartDate(e.target.value)} required />}
         </Field>
       </div>

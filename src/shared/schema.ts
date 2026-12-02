@@ -258,7 +258,7 @@ export interface CapacityEntry {
   riderRef: string;
 }
 
-export const TEMPLATES = ['road_race', 'criterium', 'weekend'] as const;
+export const TEMPLATES = ['road_race', 'criterium', 'weekend', 'stage_race'] as const;
 export type Template = (typeof TEMPLATES)[number];
 
 export const createEventInputSchema = z.object({

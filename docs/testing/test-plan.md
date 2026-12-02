@@ -64,7 +64,7 @@ In `e2e/checkout.spec.ts`, verify focus reaches the details, waiver and review h
 
 Run `tests/exports.test.ts` and `e2e/event-summary.spec.ts` when the Registrations summary counts change. Paid entries (a confirmed order and a confirmed entry) are counted on the day and race of the entry's current category. A transferred entry counts where it sits now. Days follow the published day list. Riders and orders are unique inside each day, race, and category. A rider in two groups counts in each, and the event rider total still counts that person once. Holds, withdrawals, cancellations, and payment exceptions stay out of these tables. Money stays one event total. The entries and ledger CSV columns stay unchanged. The browser check opens the day, race, and category tables for one fictional rider with a paid entry on each demo day, checks those counts, and checks the summary region at desktop and phone width, including the dark theme at phone width, for overflow and automated accessibility. Credits, deferrals, settlement, and filtered exports are not covered.
 
-Run `tests/exports.test.ts` and `tests/protectedExportAudit.test.ts` for changes to the finance summary CSV. For controls on Registrations, run `e2e/reconciliation-download.spec.ts` to verify publication, owner and finance downloads, role revocation, and event-wide CSV contents. Verify grouped counts, event-level totals, and purchase-day and purchase-race charges and discounts from accepted confirmed quotes. Exclude unpaid and unresolved orders from the purchase rows. Run the Berkeley case in `e2e/case-studies.spec.ts` to check day sums after withdrawal and a partial refund. Verify export timestamp, denied and cross-organization access, actor attribution, and withholding the attachment if audit recording fails.
+Run `tests/exports.test.ts` and `tests/protectedExportAudit.test.ts` for changes to the finance summary CSV. For controls on Registrations, run `e2e/reconciliation-download.spec.ts` to verify publication, owner and finance downloads, role revocation, and event-wide CSV contents. Verify grouped counts, event-level totals, and purchase-day and purchase-race charges and discounts from accepted confirmed quotes. Verify that entry-linked refunds follow the original quote line and exclude failed and duplicate-charge refunds. Check that the reported entry balance is the accepted discounted charge minus linked refunds. Exclude unpaid and unresolved orders from the purchase rows. Run the Berkeley case in `e2e/case-studies.spec.ts` to check day sums after withdrawal and a partial refund. Verify export timestamp, denied and cross-organization access, actor attribution, and withholding the attachment if audit recording fails.
 
 ### Adult self-registration evidence
 
@@ -82,9 +82,23 @@ Run `tests/identity.test.ts`, `tests/juniors.test.ts`, and `tests/profileClaims.
 
 Run `tests/lookup.test.ts` and the license and bib case in `e2e/checkout.spec.ts` when registration search changes. The Registrations field and `GET /api/events/:id/orders?q=` use `matchesRegistration`. A license matches only as the whole number, ignoring case, spaces, and hyphens. An active bib matches the exact number, the same rule as check-in, including a leading zero. A released bib drops out of the order view and out of search. Check-in search stays in `src/server/checkin.ts` and does not read license numbers. The browser check registers one fictional paid rider, assigns one bib, and confirms the whole license and that bib each return that row, a shorter piece of the license does not, and the field still filters at 390px without horizontal overflow.
 
+### Local credit issuance storage
+
+Run `tests/migrations.test.ts` for the issuance record. Verify that the database enforces positive amounts and future expiry and accepts the same request ID only once per organization.
+
+### Deferral destination preview
+
+Run `tests/deferral-preview.test.ts` for account and organization isolation, fresh racing age, a later destination, and a full category. The source must remain confirmed and the preview must create no destination hold.
+
+### Conflicting CSV start groups
+
+Run `tests/csv.test.ts` and `e2e/csv.spec.ts`. Verify that the preview shows conflicting start values and that importing valid rows omits every row in the disputed group.
+
 ### Saved registration views
 
 For a race-filtered registration view, run `tests/registration-filters.test.ts`, `tests/view-export.test.ts` and `e2e/registration-filters.spec.ts`. Check that race and day match the same entry, a saved race filter reloads, and its CSV includes only entries in the selected race. Verify that a saved license-review filter exports only confirmed entries on confirmed orders that still need a review.
+
+The format picker case in `e2e/organizer.spec.ts` verifies that the three-day starter creates the time trial, road race, and criterium on consecutive dates across a month boundary, with no categories, starts, or package.
 
 ### Category editor drawer
 
