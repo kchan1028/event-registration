@@ -54,7 +54,10 @@ export function copyEventConfig(source: EventConfig, from: CopySource, name: str
   for (const p of config.capacityPools) {
     Object.assign(p, { id: pool(p.id), memberCategoryIds: p.memberCategoryIds.map(category), memberStartGroupIds: p.memberStartGroupIds.map(start) });
   }
-  for (const b of config.registration.bundles) Object.assign(b, { id: bundle(b.id), raceIds: b.raceIds.map(race) });
+  for (const b of config.registration.bundles) {
+    Object.assign(b, { id: bundle(b.id), raceIds: b.raceIds.map(race) });
+    if (b.categoryCombinations) b.categoryCombinations = b.categoryCombinations.map((ids) => ids.map(category));
+  }
   for (const rate of config.registration.riderRates ?? []) {
     if (rate.categoryIds) rate.categoryIds = rate.categoryIds.map(category);
     for (const price of rate.racePrices) price.raceId = race(price.raceId);
