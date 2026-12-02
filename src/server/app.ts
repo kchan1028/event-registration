@@ -937,7 +937,7 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
     return db.all(`
       SELECT id, source_entry_id AS "sourceEntryId", destination_event_id AS "destinationEventId",
         destination_category_id AS "destinationCategoryId", entry_cents AS "entryCents", requested_at AS "requestedAt"
-      FROM direct_deferral_requests WHERE source_event_id = $1 AND declined_at IS NULL ORDER BY requested_at, id
+      FROM direct_deferral_requests WHERE source_event_id = $1 AND declined_at IS NULL AND approved_at IS NULL ORDER BY requested_at, id
     `, [id]);
   });
 

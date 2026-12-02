@@ -2,12 +2,14 @@ import { expect, it } from 'vitest';
 import { addDays } from '../src/shared/factory';
 import { REFUND_TEMPLATES } from '../src/shared/refundPolicy';
 import type { EventConfig } from '../src/shared/schema';
+import { openDb } from '../src/server/db';
 import { as } from './support/auth';
-import { testApp } from './support/db';
+import { testApp, testDatabaseUrl } from './support/db';
 import { publishReviewed } from './support/publish';
 
 it('previews a later same-organization destination and leaves the original entry intact', async () => {
-  const { app } = await testApp({ now: () => new Date('2027-03-01T18:00:00Z') });
+  const databaseUrl = await testDatabaseUrl();
+  const { app } = await testApp({ databaseUrl, now: () => new Date('2027-03-01T18:00:00Z') });
   const loaded = await app.inject({ method: 'POST', url: '/api/demo' });
   const { eventId } = loaded.json<{ eventId: string }>();
   const eventUrl = `/api/events/${eventId}`;
@@ -140,6 +142,31 @@ it('previews a later same-organization destination and leaves the original entry
     method: 'POST', url: `${review}/decline`, headers, payload: { reason },
   });
   expect((await decline('Destination full', other)).statusCode).toBe(404);
+  const db = openDb(databaseUrl);
+  try {
+    const destination = targetHold.json<{ id: string; entries: { id: string }[] }>();
+    await expect(db.run('UPDATE direct_deferral_requests SET approved_at = now() WHERE id = $1', [request.id]))
+      .rejects.toMatchObject({ constraint: 'complete_deferral_approval' });
+    await db.run(`
+      UPDATE direct_deferral_requests SET approved_by = requested_by, approved_at = now(), destination_entry_id = $2
+      WHERE id = $1
+    `, [request.id, destination.entries[0].id]);
+    expect((await decline('Destination full')).statusCode).toBe(409);
+    expect((await app.inject({ url: queue })).json()).toEqual([]);
+    for (const orderId of [order.id, destination.id]) {
+      const blocked = await app.inject({
+        method: 'POST', url: `/api/orders/${orderId}/refunds`,
+        payload: { entryId: null, paymentRef: null, amountCents: 100, reason: 'Ordinary refund test', clientRequestId: 'ordinary-deferral-refund' },
+      });
+      expect(blocked.statusCode, blocked.body).toBe(409);
+      expect(blocked.json().error).toContain('linked to an approved deferral');
+    }
+    await db.run(`
+      UPDATE direct_deferral_requests SET approved_by = NULL, approved_at = NULL, destination_entry_id = NULL WHERE id = $1
+    `, [request.id]);
+  } finally {
+    await db.close();
+  }
   const decisions = await Promise.all([decline('Destination full'), decline('Destination full')]);
   for (const result of decisions) expect(result.json()).toEqual({ id: request.id, status: 'declined' });
   expect((await decline('Different explanation')).statusCode).toBe(409);

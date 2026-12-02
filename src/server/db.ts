@@ -1050,6 +1050,16 @@ export const MIGRATIONS: string[] = [
       num_nonnulls(declined_by, declined_at, decline_reason) IN (0, 3)
       AND (decline_reason IS NULL OR char_length(decline_reason) BETWEEN 3 AND 300)
     );`,
+  // 71: an approved deferral links one destination entry to the original purchase.
+  `ALTER TABLE direct_deferral_requests
+    ADD COLUMN destination_entry_id text UNIQUE REFERENCES order_entries(id),
+    ADD COLUMN approved_by text REFERENCES accounts(id),
+    ADD COLUMN approved_at timestamptz,
+    ADD CONSTRAINT complete_deferral_approval CHECK (
+      num_nonnulls(destination_entry_id, approved_by, approved_at) IN (0, 3)
+      AND (approved_at IS NULL OR declined_at IS NULL)
+      AND (destination_entry_id IS NULL OR destination_entry_id <> source_entry_id)
+    );`,
 ];
 
 /** timestamptz values come back as ISO 8601 UTC strings instead of Date objects. */
