@@ -315,6 +315,8 @@ Acceptance: a $50 credit can pay $30 of one eligible entry and the remaining $20
 - If next season is not published or no place is available, an approved credit-based deferral may withdraw the source entry and issue restricted future credit. State clearly that the credit reserves no destination place and cannot bypass the waitlist.
 - Keep the source order, accepted rules/prices, source withdrawal, destination entry or credit reference, reason, and decision history linked. Do not copy a signed waiver, race readiness, or event-specific bib into a new event. Notify the rider and refresh affected start lists. Changes to an omnium/stage package or season pass require review of remaining component entries and overall participation.
 
+A local demo preview can check a later event in the same organization, show the original entry amount and current destination quote, and identify capacity, waiver, and eligibility requirements. Submission and any price difference follow a future approved organizer policy.
+
 Acceptance: an eligible rider can defer under the published policy with one traceable source/destination record or credit issuance. An unavailable target leaves the original entry unchanged unless the rider explicitly accepts a credit-based deferral. A replay cannot issue a second credit, consume a second place, or withdraw the source twice.
 
 ### 2a. Clickable demo purchase flow — Phase 1
