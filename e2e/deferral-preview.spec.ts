@@ -84,7 +84,7 @@ test('a fictional rider previews a later demo destination without moving the ori
   expect(available.headers()['cache-control']).toBe('no-store');
   const body = JSON.parse(availableText);
   const laterLive = await (await page.request.get(`/api/public/events/${later.id}`)).json();
-  expect(body).toMatchObject({
+  expect(body).toEqual({
     sourceEntryCents: centsOn(sourceCategory, today, raceDate(sourceConfig, sourceCategory.id)),
     destination: {
       eventId: later.id,
@@ -93,6 +93,8 @@ test('a fictional rider previews a later demo destination without moving the ori
       date: raceDate(later.config, laterCategory.id),
     },
     destinationQuoteCents: centsOn(category(laterLive.config, 'RR-M35-34'), laterLive.today, raceDate(laterLive.config, laterCategory.id)),
+    samePrice: true,
+    requiresStaffApproval: true,
     destinationAvailable: true,
     problems: [],
     requiresNewWaiver: true,
