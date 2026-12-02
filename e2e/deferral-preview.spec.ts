@@ -372,6 +372,195 @@ test('a same-price deferral request is refused until the purchased version allow
   expect(await (await page.request.get(`/api/events/${later.id}/orders`)).json()).toEqual([]);
 });
 
+test('staff review keeps the purchased refund terms and blocks a destination that adds terms or needs a guardian', async ({ page, browser, baseURL }) => {
+  test.setTimeout(120_000);
+  const riderEmail = 'deferral-terms-rider@example.test';
+  const financeEmail = 'deferral-terms-finance@example.test';
+  const rider = { Authorization: `Bearer test:${riderEmail}` };
+  const originalTerms = 'Original fictional purchase terms.';
+  const destinationTerms = 'Destination fictional purchase terms.';
+  const creditOnly = { tiers: [{ daysBefore: 0, percent: 100 }], returnAs: 'credit' as const, organizerCancellation: 'credit' as const };
+  const tiered = {
+    tiers: [{ daysBefore: 30, percent: 100 }, { daysBefore: 7, percent: 50 }],
+    returnAs: 'cash' as const,
+    organizerCancellation: 'full_refund' as const,
+  };
+  const demo = await page.request.post('/api/demo');
+  expect(demo.status()).toBe(201);
+  const { eventId, organizationId } = await demo.json();
+  const eventUrl = `/api/events/${eventId}`;
+  const sourceDraft = await (await page.request.get(eventUrl)).json();
+  sourceDraft.config.registration.directDeferralsEnabled = true;
+  sourceDraft.config.registration.refundRules = creditOnly;
+  sourceDraft.config.registration.refundPolicy = originalTerms;
+  expect((await page.request.put(`${eventUrl}/config`, {
+    data: { config: sourceDraft.config, revision: sourceDraft.revision },
+  })).status()).toBe(200);
+  expect((await publishReviewed(page.request, eventUrl, { acknowledgeWarnings: true })).status()).toBe(200);
+  const sourceLive = await (await page.request.get(`/api/public/events/${eventId}`)).json();
+  const sourceConfig = sourceLive.config as EventConfig;
+  const today = sourceLive.today as string;
+  const sourceFirst = sourceConfig.days.map((day) => day.date).sort()[0];
+  const laterShift = (Date.parse(addDays(sourceFirst > today ? sourceFirst : today, 30)) - Date.parse(sourceFirst)) / 86_400_000;
+  const later = await publishCopy(page, eventUrl, 'Fictional Terms Destination', (config) => {
+    shiftDays(config, laterShift);
+    config.registration.refundRules = tiered;
+    config.registration.refundPolicy = destinationTerms;
+  });
+  const guardianDest = await publishCopy(page, eventUrl, 'Fictional Guardian Destination', (config) => {
+    shiftDays(config, laterShift);
+    const selected = category(config, 'RR-M35-34');
+    if (!selected.eligibility) throw new Error('Missing eligibility');
+    selected.eligibility.guardianRequired = true;
+  });
+  const laterCategory = category(later.config, 'RR-M35-34');
+  const guardianCategory = category(guardianDest.config, 'RR-M35-34');
+  const paid = await place(page.request, eventId, sourceConfig, rider, riderEmail, 'terms', true);
+  const waiver = {
+    version: later.config.registration.waiverVersion, read: true, agreed: true, signatureName: 'Fictional Rider', signerRole: 'rider',
+  };
+  const previewOfEntry = (payload: object) => page.request.post(
+    `/api/rider/order-entries/${paid.entryId}/demo-deferral-preview`,
+    { headers: rider, data: payload },
+  );
+  const requestOfEntry = (entryId: string, payload: object) => page.request.post(
+    `/api/rider/order-entries/${entryId}/demo-deferral-requests`,
+    { headers: rider, data: payload },
+  );
+
+  const guardianPreview = await previewOfEntry({ eventId: guardianDest.id, categoryId: guardianCategory.id, racingAge: 40 });
+  const guardianPreviewText = await guardianPreview.text();
+  expect(guardianPreview.status(), guardianPreviewText).toBe(200);
+  const guardianBody = JSON.parse(guardianPreviewText);
+  expect(guardianBody.requiresGuardian).toBe(true);
+  expect(guardianBody.destinationAvailable).toBe(true);
+  expect(guardianBody.problems).toEqual([]);
+  const guardianRequest = await requestOfEntry(paid.entryId, {
+    eventId: guardianDest.id, categoryId: guardianCategory.id, racingAge: 40,
+    expectedEntryCents: guardianBody.sourceEntryCents, waiver,
+  });
+  expect(guardianRequest.status()).toBe(422);
+  expect((await guardianRequest.json()).error).toBe('This workflow is available for adult self-registrations.');
+  expect(await (await page.request.get(`${eventUrl}/demo-deferral-requests`)).json()).toEqual([]);
+
+  const preview = await previewOfEntry({ eventId: later.id, categoryId: laterCategory.id, racingAge: 40 });
+  const previewText = await preview.text();
+  expect(preview.status(), previewText).toBe(200);
+  const sourceEntryCents = JSON.parse(previewText).sourceEntryCents as number;
+  const requestInput = { eventId: later.id, categoryId: laterCategory.id, racingAge: 40, expectedEntryCents: sourceEntryCents, waiver };
+  const submission = await requestOfEntry(paid.entryId, requestInput);
+  expect(submission.status(), await submission.text()).toBe(201);
+  const submitted = await submission.json();
+  expect(submitted).toEqual({ id: expect.stringMatching(/^deferral_[0-9a-f]{12}$/), status: 'requested' });
+
+  const purchased = await (await page.request.get(`/api/orders/${paid.id}`, { headers: rider })).json();
+  const destinationLive = await (await page.request.get(`/api/public/events/${later.id}`)).json();
+  expect(destinationLive.config.registration.refundPolicy).toBe(destinationTerms);
+  expect(destinationLive.config.registration.refundRules).toEqual(tiered);
+  expect(destinationTerms).not.toBe(originalTerms);
+
+  const queueUrl = `${eventUrl}/demo-deferral-requests`;
+  const reviewUrl = `${queueUrl}/${submitted.id}`;
+  const review = await page.request.get(reviewUrl);
+  expect(review.headers()['cache-control']).toBe('no-store');
+  const reviewText = await review.text();
+  expect(review.status(), reviewText).toBe(200);
+  const refundPolicy = {
+    eventId,
+    publishedVersion: purchased.publishedVersion,
+    rules: creditOnly,
+    notes: originalTerms,
+  };
+  expect(JSON.parse(reviewText)).toEqual({
+    destination: {
+      eventId: later.id,
+      categoryId: laterCategory.id,
+      categoryName: laterCategory.name,
+      date: raceDate(later.config, laterCategory.id),
+    },
+    destinationChecksPassed: true,
+    problems: [],
+    originalPurchaseRefundPolicy: refundPolicy,
+  });
+  expect(reviewText).not.toContain(destinationTerms);
+  expect(reviewText).not.toContain(riderEmail);
+  expect(reviewText).not.toContain('Fictional Rider');
+
+  const financeContext = await browser.newContext({ baseURL, extraHTTPHeaders: { Authorization: `Bearer test:${financeEmail}` } });
+  try {
+    expect((await financeContext.request.get('/api/me')).status()).toBe(200);
+    expect((await page.request.post(`/api/organizations/${organizationId}/members`, {
+      data: { email: financeEmail, role: 'finance' },
+    })).status()).toBe(200);
+    for (const denied of [
+      await financeContext.request.get(queueUrl),
+      await financeContext.request.get(reviewUrl),
+      await financeContext.request.post(`${reviewUrl}/decline`, { data: { reason: 'Finance cannot decide.' } }),
+    ]) {
+      const deniedText = await denied.text();
+      expect(denied.status(), deniedText).toBe(403);
+      expect(JSON.parse(deniedText).error).toBe('Your role in this organization does not allow this.');
+    }
+  } finally {
+    await financeContext.close();
+  }
+
+  const queued = await page.request.get(queueUrl);
+  const queuedText = await queued.text();
+  expect(queued.status(), queuedText).toBe(200);
+  expect(JSON.parse(queuedText)).toEqual([{
+    id: submitted.id,
+    sourceEntryId: paid.entryId,
+    destinationEventId: later.id,
+    destinationCategoryId: laterCategory.id,
+    entryCents: sourceEntryCents,
+    requestedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
+  }]);
+  expect(queuedText).not.toContain(riderEmail);
+  expect(queuedText).not.toContain('Fictional Rider');
+
+  const destinationUrl = `/api/events/${later.id}`;
+  const current = await (await page.request.get(destinationUrl)).json();
+  const updated = current.config as EventConfig;
+  category(updated, 'RR-M35-34').addendum = { title: 'New terms', text: 'Fictional addendum for a renewed request.' };
+  expect((await page.request.put(`${destinationUrl}/config`, {
+    data: { config: updated, revision: current.revision },
+  })).status()).toBe(200);
+  const republished = await publishReviewed(page.request, destinationUrl, {
+    acknowledgeWarnings: true,
+    waiverChangeReason: 'Add current destination terms for the local rehearsal.',
+  });
+  expect(republished.status(), await republished.text()).toBe(200);
+
+  const blockedReview = await page.request.get(reviewUrl);
+  const blockedText = await blockedReview.text();
+  expect(blockedReview.status(), blockedText).toBe(200);
+  expect(JSON.parse(blockedText)).toEqual({
+    destination: {
+      eventId: later.id,
+      categoryId: laterCategory.id,
+      categoryName: laterCategory.name,
+      date: raceDate(later.config, laterCategory.id),
+    },
+    destinationChecksPassed: false,
+    problems: [
+      'This destination requires additional answers or terms. Direct deferral cannot collect them yet.',
+      'The destination was republished after the rider accepted it.',
+    ],
+    originalPurchaseRefundPolicy: refundPolicy,
+  });
+  expect(blockedText).not.toContain(destinationTerms);
+
+  const second = await place(page.request, eventId, sourceConfig, rider, riderEmail, 'terms-addendum', true);
+  const refused = await requestOfEntry(second.entryId, requestInput);
+  expect(refused.status()).toBe(409);
+  expect((await refused.json()).error).toBe('This destination requires additional answers or terms. Direct deferral cannot collect them yet.');
+  expect(await (await page.request.get(`/api/events/${later.id}/orders`)).json()).toEqual([]);
+
+  const original = await (await page.request.get(`/api/orders/${paid.id}`, { headers: rider })).json();
+  expect(original).toMatchObject({ status: 'confirmed', entries: [{ id: paid.entryId, status: 'confirmed' }] });
+});
+
 type PriceChange = { effectiveFrom: string; cents: number };
 type Category = {
   id: string;
@@ -380,10 +569,20 @@ type Category = {
   raceId: string;
   cap: number | null;
   pricing: { baseCents: number; dayOfSurchargeCents: number; priceChanges: PriceChange[] };
+  addendum?: { title: string; text: string } | null;
+  eligibility?: { guardianRequired: boolean };
 };
 type EventConfig = {
   event: { name: string; isDemo: boolean; timeZone: string };
-  registration: { waiverVersion: string };
+  registration: {
+    waiverVersion: string;
+    refundRules?: {
+      tiers: { daysBefore: number; percent: number }[];
+      returnAs: 'cash' | 'credit';
+      organizerCancellation: 'full_refund' | 'credit' | 'rider_choice';
+    } | null;
+    refundPolicy?: string;
+  };
   days: { id: string; date: string }[];
   races: { id: string; dayId: string }[];
   categories: Category[];
