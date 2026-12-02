@@ -246,7 +246,12 @@ export function financeSummaryCsv(summary: EventSummary, eventId: string, genera
       }
     }
     for (const { scope, id, charges, discounts, refunds } of [...allocations.values()].sort((a, b) => a.scope.localeCompare(b.scope) || a.id.localeCompare(b.id))) {
-      add(scope, id, '', { confirmed_entry_charges: charges, confirmed_entry_discounts: discounts, linked_entry_refunds: refunds }, 'usd_cents');
+      add(scope, id, '', {
+        confirmed_entry_charges: charges,
+        confirmed_entry_discounts: discounts,
+        linked_entry_refunds: refunds,
+        entry_charges_less_linked_refunds: charges - refunds,
+      }, 'usd_cents');
     }
   }
   return writeCsv(rows);
