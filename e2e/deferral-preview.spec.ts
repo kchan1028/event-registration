@@ -314,6 +314,7 @@ test('a same-price deferral request is refused until the purchased version allow
       date: raceDate(later.config, laterCategory.id),
     },
     destinationChecksPassed: true,
+    sourcePaymentChecksPassed: true,
     problems: [],
     originalPurchaseRefundPolicy: refundPolicy,
   });
@@ -340,6 +341,7 @@ test('a same-price deferral request is refused until the purchased version allow
       date: raceDate(later.config, laterCategory.id),
     },
     destinationChecksPassed: false,
+    sourcePaymentChecksPassed: true,
     problems: [
       'The destination was republished after the rider accepted it.',
       'The prices no longer match.',
@@ -479,6 +481,7 @@ test('staff review keeps the purchased refund terms and blocks a destination tha
       date: raceDate(later.config, laterCategory.id),
     },
     destinationChecksPassed: true,
+    sourcePaymentChecksPassed: true,
     problems: [],
     originalPurchaseRefundPolicy: refundPolicy,
   });
@@ -543,6 +546,7 @@ test('staff review keeps the purchased refund terms and blocks a destination tha
       date: raceDate(later.config, laterCategory.id),
     },
     destinationChecksPassed: false,
+    sourcePaymentChecksPassed: true,
     problems: [
       'This destination requires additional answers or terms. Direct deferral cannot collect them yet.',
       'The destination was republished after the rider accepted it.',

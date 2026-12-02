@@ -6,9 +6,12 @@ import { newId } from '../shared/factory';
 import type { Db } from './db';
 import { paidLine, type Orders } from './orders';
 import { eventLock, HttpError, type Repo } from './repo';
+import { simulatedPaymentEvidence } from './simulatedPaymentEvidence';
 
 type SourceEntry = {
   event_id: string;
+  order_id: string;
+  total_cents: number;
   organization_id: string;
   published_version: number;
   category_id: string;
@@ -25,7 +28,7 @@ type DeferralTarget = {
 
 async function checkDestination(db: Db, repo: Repo, orders: Orders, accountId: string, entryId: string, target: DeferralTarget) {
   const source = await db.get<SourceEntry>(`
-    SELECT e.event_id, ev.organization_id, o.published_version, e.category_id, e.original_category_id, o.quote_json, o.rider_json
+    SELECT e.event_id, o.id AS order_id, o.total_cents, ev.organization_id, o.published_version, e.category_id, e.original_category_id, o.quote_json, o.rider_json
     FROM order_entries e
     JOIN orders o ON o.id = e.order_id
     JOIN events ev ON ev.id = e.event_id
@@ -142,9 +145,13 @@ export async function reviewDemoDeferral(db: Db, repo: Repo, orders: Orders, eve
   if (live.publishedVersion !== request.destination_version) problems.push('The destination was republished after the rider accepted it.');
   if (!preview.samePrice || preview.sourceEntryCents !== request.entry_cents) problems.push('The prices no longer match.');
   if (preview.requiresGuardian) problems.push('The destination needs a guardian waiver.');
+  const evidence = await simulatedPaymentEvidence(db, source.order_id, source.total_cents);
+  const sourcePaymentChecksPassed = evidence.recordedTotal && !evidence.providerEvidence && !evidence.hasRefundHistory;
+
   return {
     destination: preview.destination,
     destinationChecksPassed: problems.length === 0,
+    sourcePaymentChecksPassed,
     problems,
     originalPurchaseRefundPolicy: {
       eventId: source.event_id,

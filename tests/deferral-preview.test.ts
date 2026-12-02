@@ -93,16 +93,31 @@ it('previews a later same-organization destination and leaves the original entry
   expect(queued).toEqual([{ id: request.id, sourceEntryId: order.entries[0].id, destinationEventId: target.id,
     destinationCategoryId: input.categoryId, entryCents: 5000, requestedAt: expect.any(String) }]);
   expect((await app.inject({ url: `${targetUrl}/orders` })).json()).toEqual([]);
+  const sourceRevision = (await app.inject({ url: eventUrl })).json<{ config: EventConfig; revision: number }>();
+  sourceRevision.config.registration.refundRules = REFUND_TEMPLATES.full_until_deadline.rules;
+  sourceRevision.config.registration.refundPolicy = 'Updated fictional terms for future purchases.';
+  expect((await app.inject({ method: 'PUT', url: `${eventUrl}/config`, payload: sourceRevision })).statusCode).toBe(200);
+  expect((await publishReviewed(app, eventUrl, { acknowledgeWarnings: true })).statusCode).toBe(200);
   const review = `${queue}/${request.id}`;
   expect((await app.inject({ url: review, headers: other })).statusCode).toBe(404);
   expect((await app.inject({ url: `${targetUrl}/demo-deferral-requests/${request.id}` })).statusCode).toBe(404);
   expect((await app.inject({ url: review })).json()).toMatchObject({
     destinationChecksPassed: true,
+    sourcePaymentChecksPassed: true,
     problems: [],
     originalPurchaseRefundPolicy: {
       eventId, publishedVersion: 1, rules: REFUND_TEMPLATES.credit_only.rules,
       notes: 'Original fictional purchase terms.',
     },
+  });
+  const refund = await app.inject({
+    method: 'POST', url: `/api/orders/${order.id}/refunds`,
+    payload: { entryId: order.entries[0].id, paymentRef: null, amountCents: 100, reason: 'Fictional reconciliation test', clientRequestId: 'deferral-source-return' },
+  });
+  expect(refund.statusCode, refund.body).toBe(200);
+  expect((await app.inject({ url: review })).json()).toMatchObject({
+    destinationChecksPassed: true,
+    sourcePaymentChecksPassed: false,
   });
   const targetHold = await reserve(target.id, target.config, other, 'deferral-other@example.test');
   expect(targetHold.statusCode, targetHold.body).toBe(201);
