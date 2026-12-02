@@ -4,6 +4,24 @@ CycleReg (working name; availability not checked) is a proposed registration and
 
 > **Status: local build of the organizer category builder, rider checkout, registration tools, and race-day check-in.** You can build a road race and criterium weekend, publish it, register as a rider for one day or both (bundle pricing, held places, and a **simulated** payment), manage entries, check riders in, and download start lists and CSV exports, all on your own computer. Every organizer page and checkout requires passwordless email sign-in (Clerk), and each person's role in an organization (owner, registration manager, check-in volunteer, timer/export, finance) limits what they can see and change. Real payments, USA Cycling license and waiver checks, and multi-factor authentication (MFA) for organizer roles are **not built** and are shown as pending in the app. Until organizer MFA ships, use fictional data only; the app is not deployed. Phase 0 discovery tools are written. One discovery interview has been run; no measurements have been done.
 
+## Screenshots
+
+These screenshots use local demo data.
+
+### Build the race schedule
+
+![Category schedule for the example Saturday road race, with the start-group field board on the right](docs/screenshots/02-category-schedule.png)
+
+The field board shows how categories share a start group. In this example, Masters 50+ has filled 35 of its 40 places, leaving 25 places in the shared 60-rider field for Masters 60+.
+
+### Choose races and see the total
+
+![Demo rider Alex selects two races on one day. The order total includes a second-race discount and demo fees.](docs/screenshots/10-register-choose-races.png)
+
+### Manage rider entries
+
+![Organizer Registrations view](docs/screenshots/16-organizer-registrations.png)
+
 ## Who it serves and the problem it solves
 
 Small race committees run multi-race weekends with a handful of volunteers. Riders have to pick the right field, understand what they are paying for, finish their paperwork, and collect a bib. Organizers have to keep fields, payments, waivers, and start lists correct across several races and days. When something goes wrong, the fix is manual work for a few people, often on race morning.
@@ -26,11 +44,7 @@ Use the [feature map](feature.md#feature-map) to find app workflows and their re
 
 ## What works today
 
-The organizer workspace runs locally and is covered by automated tests. Screens below use the labeled demonstration weekend, which is example data, not an approved race schedule.
-
-![Category schedule for the example Saturday road race, with the start-group field board on the right](docs/screenshots/02-category-schedule.png)
-
-The category schedule lists what riders buy, grouped under display headers that never set limits. The field board on the right shows each start group as a clip of category tags with one tally for the shared field: Masters 50+ has 35 of its 40 places, and the combined 60-rider pool leaves 25 for Masters 60+.
+The organizer workspace runs locally and is covered by automated tests.
 
 | Organizer task | Status |
 |---|---|
@@ -77,7 +91,7 @@ The category schedule lists what riders buy, grouped under display headers that 
 | Live payments and refunds with real money | Planned |
 
 <details>
-<summary>More screens: category editor, rider preview, publishing, rider checkout, registrations, phone layouts</summary>
+<summary>More screenshots of setup, publishing, checkout, and mobile layouts</summary>
 
 ![Category editor with eligibility conditions for Masters 35+ Cat 3/4](docs/screenshots/04-category-editor.png)
 
@@ -89,9 +103,7 @@ The category schedule lists what riders buy, grouped under display headers that 
 
 ![Choose an event: the two fixture demo events](docs/screenshots/09-register-choose-event.png)
 
-![Demo rider Alex picks two races on one day; the second-race discount and demo fees appear in the order total](docs/screenshots/10-register-choose-races.png)
-
-![The same step on a phone, with the total in a bottom bar](docs/screenshots/11-mobile-register.png)
+![Race selection on a phone, with the order total in a bottom bar](docs/screenshots/11-mobile-register.png)
 
 ![Racer details with an error summary at the top and a message next to the field](docs/screenshots/12-register-error-summary.png)
 
@@ -100,8 +112,6 @@ The category schedule lists what riders buy, grouped under display headers that 
 ![Review step with places held and the simulated payment buttons](docs/screenshots/14-register-review-and-pay.png)
 
 ![Confirmation with a demo order number, check-in code, readiness, and a watermarked demo receipt](docs/screenshots/15-registration-confirmed.png)
-
-![Organizer Registrations view](docs/screenshots/16-organizer-registrations.png)
 
 ![CSV import: two rows ready and one refused because P12 is not an explicit license category list](docs/screenshots/17-csv-import.png)
 
