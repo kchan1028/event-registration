@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { copyDay } from '../shared/bulk';
 import { addDays, newId } from '../shared/factory';
 import { refundPolicyLines, REFUND_TEMPLATES, type RefundTemplate } from '../shared/refundPolicy';
-import { MAX_EVENT_DAYS, type EventConfig, type Race, type RefundRules } from '../shared/schema';
+import { MAX_EVENT_DAYS, MAX_PACKAGE_RACES, type EventConfig, type Race, type RefundRules } from '../shared/schema';
 import { ApiError } from './api';
 import type { Draft } from './Builder';
 import { CopiedFromChecklist, CopyAsNextEdition } from './CopyEdition';
@@ -154,10 +154,11 @@ export function EventSettings({ draft }: { draft: Draft }) {
                   {(id, d) => <MoneyInput id={id} describedBy={d} cents={b.priceCents} onCommit={(v) => patch({ priceCents: v })} onClear={() => patch({ priceCents: null })} />}
                 </Field>
               </div>
+              <p className="small muted">Choose up to {MAX_PACKAGE_RACES} races.</p>
               <div className="chips" role="group" aria-label={`Races in ${b.name}`}>
                 {config.races.map((r) => (
                   <label key={r.id} className={`chip ${b.raceIds.includes(r.id) ? 'is-on' : ''}`}>
-                    <input type="checkbox" checked={b.raceIds.includes(r.id)} onChange={() => patch({ raceIds: b.raceIds.includes(r.id) ? b.raceIds.filter((x) => x !== r.id) : [...b.raceIds, r.id] })} />
+                    <input type="checkbox" checked={b.raceIds.includes(r.id)} disabled={!b.raceIds.includes(r.id) && b.raceIds.length >= MAX_PACKAGE_RACES} onChange={() => patch({ raceIds: b.raceIds.includes(r.id) ? b.raceIds.filter((x) => x !== r.id) : [...b.raceIds, r.id] })} />
                     {r.name}
                   </label>
                 ))}
@@ -187,7 +188,7 @@ export function EventSettings({ draft }: { draft: Draft }) {
         <button
           className="btn btn--ghost btn--small"
           onClick={() =>
-            update((c) => ({ ...c, registration: { ...c.registration, bundles: [...c.registration.bundles, { id: newId('bundle'), name: 'Weekend entry', raceIds: c.races.map((r) => r.id), discountCents: 1000, priceCents: null }] } }))
+            update((c) => ({ ...c, registration: { ...c.registration, bundles: [...c.registration.bundles, { id: newId('bundle'), name: 'Weekend entry', raceIds: c.races.length <= MAX_PACKAGE_RACES ? c.races.map((r) => r.id) : [], discountCents: 1000, priceCents: null }] } }))
           }
         >
           <Icon name="plus" /> Add bundle

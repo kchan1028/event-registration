@@ -324,6 +324,8 @@ In the scripted desk and manual-exception runs, finish each license review befor
 
 In `e2e/checkin.spec.ts`, leave a volunteer’s ready card open while a separate organizer corrects a reviewed license number. The refused attempt must replace the stale ready card with the current blocker, remove the issue action, and move focus to the result if the volunteer was still on the check-in form. Verify payment remains confirmed and no bib or check-in is recorded. After re-review, look up the rider again and verify normal bib issuance. Use the [proposed manual desk procedure](../runbooks/race-day-check-in.md#manual-license-and-waiver-exceptions) for an automated rehearsal with fictional staff accounts. Give the lead a current mock license, a stale or mismatched one, a missing waiver, and a missing required guardian signature. Confirm the volunteer refers each case without writing a note. The lead can confirm the valid mock license without a typed note. The other cases stay blocked and no bib is handed over. Rehearse live remediation only after the event’s process is accepted.
 
+The ten-race tests in `tests/orders.test.ts` and `e2e/overall-settings.spec.ts` verify the selection limit, refusal when a package race is missing, and fulfillment of all ten entries.
+
 ### Rider check-in code retrieval
 
 `e2e/sign-in.spec.ts` completes fictional checkout and simulated payment, then uses a fresh phone-sized session to verify that the registration history screen prompts for sign-in. The rider signs back in and opens the confirmed receipt, which shows the original check-in code and QR. This uses the local test provider.
