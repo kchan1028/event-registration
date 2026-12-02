@@ -1,3 +1,4 @@
+import { previewDemoDeferral } from './deferralPreview';
 import { entryMatchesFilter, filterToParams, matchesRegistrationFilter, REGISTRATION_SORT_KEYS, sortRegistrations, type RegistrationFilter } from '../shared/registrationFilters';
 import { isResearchExample } from '../shared/researchExamples';
 import fastifyStatic from '@fastify/static';
@@ -902,6 +903,18 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
     reply.code(201);
     return withdrawalRequests.request(id, account.id, body);
   });
+  app.post('/api/rider/order-entries/:id/demo-deferral-preview', async (req, reply) => {
+    const { id } = idParam.parse(req.params);
+    const account = me(req);
+    if (process.env.NODE_ENV === 'production' || payments.mode !== 'simulated' || !account.email.toLowerCase().endsWith('.test')) {
+      throw new HttpError(404, 'Deferral preview is unavailable.');
+    }
+    await access.requireOrderAccess(account, { entryId: id }, { rider: true });
+    const target = z.object({ eventId: idStr, categoryId: idStr, racingAge: z.number().int().min(1).max(120) }).strict().parse(req.body);
+    reply.header('Cache-Control', 'no-store');
+    return previewDemoDeferral(db, repo, orders, account.id, id, target);
+  });
+
   app.get('/api/rider/order-entries/:id/transfer-options', async (req) => {
     const { id } = idParam.parse(req.params);
     await access.requireOrderAccess(me(req), { entryId: id }, { rider: true });
@@ -1215,11 +1228,17 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
       categoryId: idStr.optional(),
       entryStatus: z.enum(['active', 'withdrawn', 'cancelled']).optional(),
       missingWaiver: z.literal('1').optional(),
+      needsLicenseReview: z.literal('1').optional(),
       bundle: z.union([z.literal('any'), idStr]).optional(),
       sort: z.enum(REGISTRATION_SORT_KEYS).optional(),
       columns: z.string().max(400).transform((s) => s.split(',')).pipe(z.array(z.enum(ENTRY_COLUMNS)).min(1)).optional(),
     }).parse(p.kind === 'entries.csv' ? req.query ?? {} : {});
-    const viewFilter: RegistrationFilter = { dayId: v.dayId, raceId: v.raceId, categoryId: v.categoryId, entryStatus: v.entryStatus, missingWaiver: v.missingWaiver === '1' || undefined, bundle: v.bundle, sort: v.sort, columns: v.columns };
+    const viewFilter: RegistrationFilter = {
+      dayId: v.dayId, raceId: v.raceId, categoryId: v.categoryId, entryStatus: v.entryStatus,
+      missingWaiver: v.missingWaiver === '1' || undefined,
+      needsLicenseReview: v.needsLicenseReview === '1' || undefined,
+      bundle: v.bundle, sort: v.sort, columns: v.columns,
+    };
     // A view is any filter or any requested row order, `newest` included; the file then names them in its response.
     const viewParams = filterToParams(viewFilter);
     if (v.sort) viewParams.set('sort', v.sort);
@@ -1236,11 +1255,11 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
         const list = (await orders.listOrders(p.id)).filter(isLiveOrder);
         if (p.kind === 'finance-summary.csv') {
           const summary = eventSummary(list, await identity.keyOf(p.id), await waitlist.statuses(p.id), true);
-          body = financeSummaryCsv(summary, p.id, generatedAt);
+          body = financeSummaryCsv(summary, p.id, generatedAt, list);
         } else if (p.kind === 'entries.csv') {
           // The Registrations view: the same entry filters as the screen, applied to the rows the role may export.
           const viewed = view.active
-            ? list.filter((o) => matchesRegistrationFilter(o, view.filter)).map((o) => ({ ...o, entries: o.entries.filter((e) => entryMatchesFilter(e, view.filter)) }))
+            ? list.filter((o) => matchesRegistrationFilter(o, view.filter)).map((o) => ({ ...o, entries: o.entries.filter((e) => entryMatchesFilter(e, view.filter, o.status)) }))
             : list;
           // A view keeps the screen's row order (newest first unless chosen); the full file keeps its rider-then-race order.
           body = view.active ? entriesCsv(sortRegistrations(viewed, viewFilter.sort), await identity.keyOf(p.id), true, viewFilter.columns) : entriesCsv(list, await identity.keyOf(p.id));

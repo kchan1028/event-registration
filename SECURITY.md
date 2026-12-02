@@ -78,9 +78,15 @@ Both registration-pace routes require `orders.view`. A comparison uses published
 
 `POST /api/events/:id/templates`, `GET /api/organizations/:id/templates` and `POST /api/organizations/:id/templates/:templateId/events` need `event.edit` in that organization (non-members get 404). A template is a snapshot of a published event configuration only: no rider, order, payment, signature, bib or check-in data. A template is used only inside its own organization; another organization's template id returns 404.
 
+## Local credit storage
+
+Local credit storage records the issuing organization and account IDs for the recipient and issuer. Issuance and redemption endpoints remain planned.
+
 ## Protected CSV audit
 
-Published Registrations shows the finance summary download to owners and finance. The CSV request requires current event `export.ledger` permission before reading financial data. It contains aggregate metrics and published scope labels and records the authenticated actor on generation.
+The demo deferral preview requires a confirmed fictional self-registration and a published destination in the same organization. It returns category, pricing, eligibility, and capacity information without reserving a destination or copying waiver data.
+
+Published Registrations shows the finance summary download to owners and finance. The CSV request requires current event `export.ledger` permission before reading financial data. It contains aggregate metrics, published scope labels, and purchase day and race IDs. Generation records the authenticated actor.
 
 Entries, ledger, finance summary, reconciliation and start-list CSV handlers record the authenticated actor only after authorization and successful preparation. An audit error returns no CSV. HEAD, denied and failed preparations do not create audit rows. The audit tracks generation, since the server cannot confirm delivery or local file persistence. Existing CSV permissions remain in force. Audit data has no application read endpoint and contains no CSV contents, rider details or provider references. Restricted operator access and retention/deletion approval remain gates before real rider data. A filtered view of the entries export (`dayId`, `categoryId`, `entryStatus`, `missingWaiver`, `bundle`, the row order `sort`, and `columns`, a subset of the usual entries columns that always keeps the order and rider ids; search text is never accepted, because it can hold an email or check-in code and a URL is kept in history and logs) uses the same `export.entries` check and records the same `entries` audit row; the filters are sent back in a response header, not stored.
 

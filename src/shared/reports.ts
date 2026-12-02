@@ -72,7 +72,7 @@ export interface EventSummary {
   money: MoneySummary | null;
 }
 
-type SummaryEntry = ExportEntry & { dayId?: string; dayName?: string; dayIndex?: number; raceId?: string };
+type SummaryEntry = ExportEntry & { purchaseCategoryId?: string; dayId?: string; dayName?: string; dayIndex?: number; raceId?: string };
 type SummaryOrder = Omit<ExportOrder, 'entries'> & { entries: readonly SummaryEntry[] };
 
 interface Tally {
@@ -184,8 +184,8 @@ export function eventSummary(orders: readonly SummaryOrder[], riderKey: (orderId
   };
 }
 
-/** One row per metric and scope. Money appears only at event scope. */
-export function financeSummaryCsv(summary: EventSummary, eventId: string, generatedAt: string): string {
+/** One row per metric and scope. Purchase amounts use the accepted quote, before any transfers or refunds. */
+export function financeSummaryCsv(summary: EventSummary, eventId: string, generatedAt: string, orders: readonly SummaryOrder[]): string {
   const rows: unknown[][] = [['generated_at', 'event_id', 'scope', 'scope_id', 'scope_name', 'metric', 'value', 'unit']];
   function add(scope: string, id: string, name: string, metrics: Record<string, number>, unit = 'count') {
     for (const [metric, value] of Object.entries(metrics)) {
@@ -222,6 +222,37 @@ export function financeSummaryCsv(summary: EventSummary, eventId: string, genera
       net: money.netCents,
       needs_attention: money.needsAttention.cents,
     }, 'usd_cents');
+
+    const allocations = new Map<string, { scope: string; id: string; charges: number; discounts: number; refunds: number }>();
+    for (const order of orders) {
+      if (order.status !== 'confirmed') continue;
+      const categoryByEntry = new Map(order.entries.map((entry) => [entry.id, entry.purchaseCategoryId]));
+      const linkedRefunds = new Map<string, number>();
+      for (const refund of order.refunds) {
+        if (!refund.entryId || refund.duplicateCharge || !ACTIVE_REFUND_STATUSES.includes(refund.status)) continue;
+        const categoryId = categoryByEntry.get(refund.entryId);
+        if (categoryId) linkedRefunds.set(categoryId, (linkedRefunds.get(categoryId) ?? 0) + refund.amountCents);
+      }
+      for (const line of order.quote.lines) {
+        for (const [scope, id] of [['purchase_day', line.dayId], ['purchase_race', line.raceId]]) {
+          if (!id) continue;
+          const key = `${scope}:${id}`;
+          const row = allocations.get(key) ?? { scope, id, charges: 0, discounts: 0, refunds: 0 };
+          row.charges += line.totalCents;
+          row.discounts += line.discountCents;
+          row.refunds += linkedRefunds.get(line.categoryId) ?? 0;
+          allocations.set(key, row);
+        }
+      }
+    }
+    for (const { scope, id, charges, discounts, refunds } of [...allocations.values()].sort((a, b) => a.scope.localeCompare(b.scope) || a.id.localeCompare(b.id))) {
+      add(scope, id, '', {
+        confirmed_entry_charges: charges,
+        confirmed_entry_discounts: discounts,
+        linked_entry_refunds: refunds,
+        entry_charges_less_linked_refunds: charges - refunds,
+      }, 'usd_cents');
+    }
   }
   return writeCsv(rows);
 }

@@ -2,6 +2,8 @@
 // @covers src/server/app.ts
 // @covers src/server/db.ts
 import type { APIResponse } from '@playwright/test';
+import { parseCsv } from '../src/shared/csv';
+import type { EventConfig } from '../src/shared/schema';
 import { expect, test, type Page } from './fixtures';
 import { publishReviewed } from './support/publish';
 
@@ -216,4 +218,41 @@ test('review refuses a bad reason, a nomination the list does not show, and anyo
   expect(outsider.status(), await outsider.text()).toBe(404);
   expect(await outsider.json()).toEqual({ error: 'Event not found.' });
   expect((await (await page.request.get(event.nominationsUrl)).json() as Nomination[])[0].history).toHaveLength(2);
+});
+
+test('daily classifications and reviewed overall participation use one place in each race', async ({ page }) => {
+  const event = await publishedOmnium(page);
+  const eventUrl = `/api/events/${event.eventId}`;
+  const { config, revision } = await (await page.request.get(eventUrl)).json() as { config: EventConfig; revision: number };
+  const road = config.categories.find((category) => category.id === event.categoryId('RR-M35-34'))!;
+  const crit = event.categoryId('CR-M35-34');
+  const primary = road.classifications[0].code;
+  road.cap = 40;
+
+  road.classifications.push({ code: 'FICT-DAILY-CLASS', label: 'Fictional daily classification' });
+  const unreviewed = await page.request.put(`${eventUrl}/config`, { data: { config, revision } });
+  expect(unreviewed.status(), await unreviewed.text()).toBe(200);
+  const refused = await publishReviewed(page.request, eventUrl, { acknowledgeWarnings: true });
+  expect(refused.status(), await refused.text()).toBe(422);
+  road.dualScoringApproved = true;
+  const savedRevision = (await (await page.request.get(eventUrl)).json()).revision;
+  const reviewed = await page.request.put(`${eventUrl}/config`, { data: { config, revision: savedRevision } });
+  expect(reviewed.status(), await reviewed.text()).toBe(200);
+  const published = await publishReviewed(page.request, eventUrl, { acknowledgeWarnings: true });
+  expect(published.status(), await published.text()).toBe(200);
+
+  const publicUrl = `/api/public/events/${event.eventId}`;
+  const before = (await (await page.request.get(publicUrl)).json()).remaining[road.id] as number;
+  const order = await place(page, event, 'one-place', [road.id, crit], rider('Jamie', 'jamie.daily-overall@example.test'));
+  expect(order.entries.map((entry) => entry.categoryId).sort()).toEqual([road.id, crit].sort());
+  const accepted = await review(page, event.nominationsUrl, order.id, 'accepted', 'Fictional two-day overall review');
+  expect(accepted.status(), await accepted.text()).toBe(200);
+  expect((await (await page.request.get(publicUrl)).json()).remaining[road.id]).toBe(before - 1);
+  const startList = await page.request.get(`${eventUrl}/start-lists/${road.raceId}/csv`);
+  expect(startList.ok()).toBe(true);
+  const [columns, ...rows] = parseCsv(await startList.text());
+  const forOrder = rows.filter((row) => row[columns.indexOf('entry_id')] === order.entries.find((entry) => entry.categoryId === road.id)?.id);
+  expect(forOrder).toHaveLength(1);
+  expect(forOrder[0][columns.indexOf('category_code')]).toBe(primary);
+  expect(forOrder[0][columns.indexOf('overall_code')]).toBe('BERKELEY-OMNIUM');
 });

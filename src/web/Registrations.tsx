@@ -176,6 +176,10 @@ export function Registrations({ draft }: { draft: Draft }) {
           <input type="checkbox" checked={entryFilter.missingWaiver ?? false} onChange={(e) => setEntry({ missingWaiver: e.target.checked || undefined })} />
           Missing waiver or guardian signature
         </label>
+        <label className="check small">
+          <input type="checkbox" checked={entryFilter.needsLicenseReview ?? false} onChange={(e) => setEntry({ needsLicenseReview: e.target.checked || undefined })} />
+          Entries awaiting license review
+        </label>
         <label className="small">
           Sort by{' '}
           <select className="input" value={entryFilter.sort ?? 'newest'} onChange={(e) => setEntry({ sort: e.target.value === 'newest' ? undefined : e.target.value as RegistrationSort })}>
@@ -294,7 +298,7 @@ function SavedViews({ eventId, filter, onApply }: { eventId: string; filter: Reg
   // or clearing them deselects it and Delete view never targets a view nobody chose.
   const [chosenId, setChosenId] = useState('');
   const same = (a: RegistrationFilter, b: RegistrationFilter) =>
-    (a.dayId ?? '') === (b.dayId ?? '') && (a.raceId ?? '') === (b.raceId ?? '') && (a.categoryId ?? '') === (b.categoryId ?? '') && (a.entryStatus ?? '') === (b.entryStatus ?? '') && Boolean(a.missingWaiver) === Boolean(b.missingWaiver) && (a.bundle ?? '') === (b.bundle ?? '') && (a.sort ?? 'newest') === (b.sort ?? 'newest')
+    (a.dayId ?? '') === (b.dayId ?? '') && (a.raceId ?? '') === (b.raceId ?? '') && (a.categoryId ?? '') === (b.categoryId ?? '') && (a.entryStatus ?? '') === (b.entryStatus ?? '') && Boolean(a.missingWaiver) === Boolean(b.missingWaiver) && Boolean(a.needsLicenseReview) === Boolean(b.needsLicenseReview) && (a.bundle ?? '') === (b.bundle ?? '') && (a.sort ?? 'newest') === (b.sort ?? 'newest')
     && downloadedColumns(a.columns) === downloadedColumns(b.columns);
   const chosen = views?.find((v) => v.id === chosenId);
   const selected = chosen && same(chosen.filter, filter) ? chosen.id : '';
