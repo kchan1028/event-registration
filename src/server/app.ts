@@ -1,4 +1,4 @@
-import { previewDemoDeferral } from './deferralPreview';
+import { declineDemoDeferral, previewDemoDeferral, requestDemoDeferral, reviewDemoDeferral } from './deferralPreview';
 import { entryMatchesFilter, filterToParams, matchesRegistrationFilter, REGISTRATION_SORT_KEYS, sortRegistrations, type RegistrationFilter } from '../shared/registrationFilters';
 import { isResearchExample } from '../shared/researchExamples';
 import fastifyStatic from '@fastify/static';
@@ -20,7 +20,7 @@ import { createOmniumNominations } from './omniumNominations';
 import { configFromTemplate, newId } from '../shared/factory';
 import { type EventConfig, bibNumberSchema, createEventInputSchema, eventConfigSchema } from '../shared/schema';
 import { ENTRY_COLUMNS, entriesCsv, ledgerCsv } from '../shared/exports';
-import { reservationLookupSchema, reservationReferenceSchema } from '../shared/checkout';
+import { reservationLookupSchema, reservationReferenceSchema, waiverAcceptanceSchema } from '../shared/checkout';
 import { eventSummary, financeSummaryCsv } from '../shared/reports';
 import { riderCorrectionSchema, staffReleaseReasonSchema } from '../shared/lookup';
 import { changeImpact, waiverChanged, type ImpactEntry } from '../shared/impact';
@@ -913,6 +913,50 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
     const target = z.object({ eventId: idStr, categoryId: idStr, racingAge: z.number().int().min(1).max(120) }).strict().parse(req.body);
     reply.header('Cache-Control', 'no-store');
     return previewDemoDeferral(db, repo, orders, account.id, id, target);
+  });
+
+  app.post('/api/rider/order-entries/:id/demo-deferral-requests', async (req, reply) => {
+    const { id } = idParam.parse(req.params);
+    const account = me(req);
+    if (process.env.NODE_ENV === 'production' || payments.mode !== 'simulated' || !account.email.toLowerCase().endsWith('.test')) {
+      throw new HttpError(404, 'Deferral requests are unavailable.');
+    }
+    await access.requireOrderAccess(account, { entryId: id }, { rider: true });
+    const target = z.object({
+      eventId: idStr, categoryId: idStr, racingAge: z.number().int().min(19).max(120),
+      expectedEntryCents: z.number().int().nonnegative(), waiver: waiverAcceptanceSchema,
+    }).strict().parse(req.body);
+    const result = await requestDemoDeferral(db, repo, orders, account.id, id, target);
+    reply.code(201).header('Cache-Control', 'no-store');
+    return result;
+  });
+  app.get('/api/events/:id/demo-deferral-requests', async (req, reply) => {
+    if (process.env.NODE_ENV === 'production' || payments.mode !== 'simulated') throw new HttpError(404, 'Deferral requests are unavailable.');
+    const { id } = await onEvent(req, 'entries.manage');
+    reply.header('Cache-Control', 'no-store');
+    return db.all(`
+      SELECT id, source_entry_id AS "sourceEntryId", destination_event_id AS "destinationEventId",
+        destination_category_id AS "destinationCategoryId", entry_cents AS "entryCents", requested_at AS "requestedAt"
+      FROM direct_deferral_requests WHERE source_event_id = $1 AND declined_at IS NULL ORDER BY requested_at, id
+    `, [id]);
+  });
+
+  app.get('/api/events/:id/demo-deferral-requests/:requestId', async (req, reply) => {
+    if (process.env.NODE_ENV === 'production' || payments.mode !== 'simulated') throw new HttpError(404, 'Deferral requests are unavailable.');
+    const { id, requestId } = await onEvent(req, 'entries.manage', z.object({ id: idStr, requestId: idStr }));
+    reply.header('Cache-Control', 'no-store');
+    return reviewDemoDeferral(db, repo, orders, id, requestId,
+      (destinationId) => access.requireEvent(me(req), destinationId, 'entries.manage'));
+  });
+
+  app.post('/api/events/:id/demo-deferral-requests/:requestId/decline', async (req, reply) => {
+    if (process.env.NODE_ENV === 'production' || payments.mode !== 'simulated') throw new HttpError(404, 'Deferral requests are unavailable.');
+    const { id, requestId } = await onEvent(req, 'entries.manage', z.object({ id: idStr, requestId: idStr }));
+    const { reason } = z.object({ reason: z.string().trim().min(3).max(300) }).strict().parse(req.body);
+    const account = me(req);
+    reply.header('Cache-Control', 'no-store');
+    return declineDemoDeferral(db, id, requestId, account.id, reason, clock().toISOString(),
+      () => access.requireEventUntilSaved(account, id, 'entries.manage'));
   });
 
   app.get('/api/rider/order-entries/:id/transfer-options', async (req) => {

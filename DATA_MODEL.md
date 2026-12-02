@@ -81,6 +81,8 @@ This describes the database the local build uses today. It covers tables, relati
 | 64 | `saved_registration_views`: an organizer's named Registrations views, entry filters only |
 | 67 | `time_trial_start_orders`: an organizer's own rider order for a time-trial start group |
 | 68 | `rider_credits`: the issuing organization, recipient, source, issued amount, expiry and terms for local credits |
+| 69 | `direct_deferral_requests` stores pending requests and the accepted destination waiver |
+| 70 | `direct_deferral_requests` records the staff account, timestamp and reason for a decline |
 | 66 | `omnium_nomination_reviews`: an organizer's accept or decline, with a reason, of an order's omnium nomination; append-only |
 | 65 | `organization_templates`: an organization's saved event setups, frozen snapshots of a published version, versioned by name |
 
@@ -382,6 +384,11 @@ The working draft of an event and a pointer to its current published version.
 | `published_version` | Latest version number in `event_versions`, or null if never published |
 | `published_revision` | Draft revision that was published, used to tell whether the draft has unpublished changes |
 | `created_at`, `updated_at` | |
+
+### direct_deferral_requests
+
+A pending request links one confirmed source entry to a destination event, category and published version. The unique source entry allows one request. The row also stores the requesting account, the racing age declared for the destination, the matched discounted entry amount, the accepted destination waiver and the request timestamp. It reserves no place and carries no payment. A decline fills in the staff account, timestamp and reason together. An open request has all three fields empty.
+
 
 ### event_versions
 
