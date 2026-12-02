@@ -78,6 +78,10 @@ Both registration-pace routes require `orders.view`. A comparison uses published
 
 `POST /api/events/:id/templates`, `GET /api/organizations/:id/templates` and `POST /api/organizations/:id/templates/:templateId/events` need `event.edit` in that organization (non-members get 404). A template is a snapshot of a published event configuration only: no rider, order, payment, signature, bib or check-in data. A template is used only inside its own organization; another organization's template id returns 404.
 
+## Local credit storage
+
+Local credit storage records the issuing organization and account IDs for the recipient and issuer. Issuance and redemption endpoints remain planned.
+
 ## Protected CSV audit
 
 The demo deferral preview requires a confirmed fictional self-registration and a published destination in the same organization. It returns category, pricing, eligibility, and capacity information without reserving a destination or copying waiver data.
@@ -181,6 +185,10 @@ A separate signed-in route, `POST /api/events/:id/reservation-status`, gives sta
 ## Checkout-session retries (Implemented locally)
 
 Concurrent requests use the existing order-scoped provider key and fixed request parameters. The Stripe SDK handles bounded conflict retries; an exhausted `idempotency_key_in_use` conflict returns a retryable 503 without creating a payment or changing entry/readiness state. The same authenticated order can be retried. Session expiry is described in [the data model](DATA_MODEL.md#payment_sessions); it does not extend capacity reservations. A session saved after the rider cancelled is not returned as a payment-page redirect. Who may open checkout is unchanged, and an already open provider page is not expired. Tests use the real SDK with a fake HTTP transport and fictional data, not a real provider account. Live keys remain refused; permissions and webhook verification are unchanged. A signature-verified notification saved before its session row is applied when that row is recorded, and only for that session's order. The webhook stays public and is still trusted only by its signature. A mismatched order reference is not applied.
+
+## Direct deferral requests
+
+The simulated, non-production rider endpoint requires the original fictional adult self-registration account and a published demo destination in the same organization. The staff queue requires `entries.manage` on the source event and omits the waiver signature from its response. The staff preflight also requires that permission on the destination event. Submission creates a pending request and does not move an entry or change financial records. Decline rechecks source event permission under the event lock and records the staff account, time and reason.
 
 ## Rider withdrawal requests (Implemented locally)
 

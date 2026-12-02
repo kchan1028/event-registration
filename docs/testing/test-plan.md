@@ -64,7 +64,7 @@ In `e2e/checkout.spec.ts`, verify focus reaches the details, waiver and review h
 
 Run `tests/exports.test.ts` and `e2e/event-summary.spec.ts` when the Registrations summary counts change. Paid entries (a confirmed order and a confirmed entry) are counted on the day and race of the entry's current category. A transferred entry counts where it sits now. Days follow the published day list. Riders and orders are unique inside each day, race, and category. A rider in two groups counts in each, and the event rider total still counts that person once. Holds, withdrawals, cancellations, and payment exceptions stay out of these tables. Money stays one event total. The entries and ledger CSV columns stay unchanged. The browser check opens the day, race, and category tables for one fictional rider with a paid entry on each demo day, checks those counts, and checks the summary region at desktop and phone width, including the dark theme at phone width, for overflow and automated accessibility. Credits, deferrals, settlement, and filtered exports are not covered.
 
-Run `tests/exports.test.ts` and `tests/protectedExportAudit.test.ts` for changes to the finance summary CSV. For controls on Registrations, run `e2e/reconciliation-download.spec.ts` to verify publication, owner and finance downloads, role revocation, and event-wide CSV contents. Verify grouped counts, event-level totals, and purchase-day and purchase-race charges and discounts from accepted confirmed quotes. Verify that entry-linked refunds follow the original quote line and exclude failed and duplicate-charge refunds. Exclude unpaid and unresolved orders from the purchase rows. Run the Berkeley case in `e2e/case-studies.spec.ts` to check day sums after withdrawal and a partial refund. Verify export timestamp, denied and cross-organization access, actor attribution, and withholding the attachment if audit recording fails.
+Run `tests/exports.test.ts` and `tests/protectedExportAudit.test.ts` for changes to the finance summary CSV. For controls on Registrations, run `e2e/reconciliation-download.spec.ts` to verify publication, owner and finance downloads, role revocation, and event-wide CSV contents. Verify grouped counts, event-level totals, and purchase-day and purchase-race charges and discounts from accepted confirmed quotes. Verify that entry-linked refunds follow the original quote line and exclude failed and duplicate-charge refunds. Check that the reported entry balance is the accepted discounted charge minus linked refunds. Exclude unpaid and unresolved orders from the purchase rows. Run the Berkeley case in `e2e/case-studies.spec.ts` to check day sums after withdrawal and a partial refund. Verify export timestamp, denied and cross-organization access, actor attribution, and withholding the attachment if audit recording fails.
 
 ### Adult self-registration evidence
 
@@ -82,13 +82,15 @@ Run `tests/identity.test.ts`, `tests/juniors.test.ts`, and `tests/profileClaims.
 
 Run `tests/lookup.test.ts` and the license and bib case in `e2e/checkout.spec.ts` when registration search changes. The Registrations field and `GET /api/events/:id/orders?q=` use `matchesRegistration`. A license matches only as the whole number, ignoring case, spaces, and hyphens. An active bib matches the exact number, the same rule as check-in, including a leading zero. A released bib drops out of the order view and out of search. Check-in search stays in `src/server/checkin.ts` and does not read license numbers. The browser check registers one fictional paid rider, assigns one bib, and confirms the whole license and that bib each return that row, a shorter piece of the license does not, and the field still filters at 390px without horizontal overflow.
 
-### Public registration beside an invitational draft
+### Local credit issuance storage
 
-Run `e2e/public-program-boundary.spec.ts`. Create a fictional invitational draft and a published public criterium in the same organization. Verify the public catalog omits the draft, direct checkout for the draft fails, and a mixed order fails. Purchase a public entry and verify the draft remains empty.
+Run `tests/migrations.test.ts` for the issuance record. Verify that the database enforces positive amounts and future expiry and accepts the same request ID only once per organization.
 
-### Deferral destination preview
+### Deferral preview and request
 
-Run `tests/deferral-preview.test.ts` for account and organization isolation, fresh racing age, a later destination, and a full category. The source must remain confirmed and the preview must create no destination hold.
+Run the upgrade test in `tests/migrations.test.ts` to verify that an existing credit database gains the request and decline fields.
+
+Run `tests/deferral-preview.test.ts` for account and organization isolation, fresh racing age, a later destination, and a full category. Verify request rejection when the confirmed amount or waiver version is stale. Add a destination waiver addendum and verify staff review blocks the request. Submit concurrently and verify one request appears in the source event’s staff queue. Check that another rider cannot read the queue, the signature is absent, the original entry stays confirmed, and another rider can still hold the destination spot. Verify the staff preflight reports the open spot first and then blocks it after that hold. A different event cannot look up the request. Set distinct source and destination refund terms and verify staff review shows the terms accepted at the original purchase. Verify a staff decline removes the request from the open queue, an exact retry returns the same decision, and a different reason cannot overwrite it. Run `e2e/deferral-preview.spec.ts` to verify the same request and staff recheck through the running local app.
 
 ### Conflicting CSV start groups
 
@@ -97,6 +99,8 @@ Run `tests/csv.test.ts` and `e2e/csv.spec.ts`. Verify that the preview shows con
 ### Saved registration views
 
 For a race-filtered registration view, run `tests/registration-filters.test.ts`, `tests/view-export.test.ts` and `e2e/registration-filters.spec.ts`. Check that race and day match the same entry, a saved race filter reloads, and its CSV includes only entries in the selected race. Verify that a saved license-review filter exports only confirmed entries on confirmed orders that still need a review.
+
+The format picker case in `e2e/organizer.spec.ts` verifies that the three-day starter creates the time trial, road race, and criterium on consecutive dates across a month boundary, with no categories, starts, or package.
 
 ### Category editor drawer
 
@@ -276,6 +280,8 @@ Run the reviewed-draft cases in `tests/auth.test.ts`: an older draft, another li
 
 For first publication of a copy or a saved-template draft, run `tests/copy-event.test.ts`, `tests/org-templates.test.ts`, and `e2e/copy-event.spec.ts`. Verify refusal without acknowledgement, stale revision refusal, preserved source provenance after an ordinary save, and successful first publication after review. In `e2e/org-templates.spec.ts`, verify that fields removed before first publication are absent from the public copy and still offered by the source. Later publications use the normal publishing checks.
 
+`e2e/template-screens.spec.ts` checks that an organizer can save and reload ten days and their separate races and that the API refuses an eleventh day. `tests/checkin.test.ts` checks that bib settings accept ten day ranges.
+
 For a copied program with junior overrides, `e2e/template-screens.spec.ts` checks the published field name, fee, duration, and start time in both editions.
 
 ### Waiver acceptance evidence
@@ -320,11 +326,17 @@ In the scripted desk and manual-exception runs, finish each license review befor
 
 In `e2e/checkin.spec.ts`, leave a volunteer’s ready card open while a separate organizer corrects a reviewed license number. The refused attempt must replace the stale ready card with the current blocker, remove the issue action, and move focus to the result if the volunteer was still on the check-in form. Verify payment remains confirmed and no bib or check-in is recorded. After re-review, look up the rider again and verify normal bib issuance. Use the [proposed manual desk procedure](../runbooks/race-day-check-in.md#manual-license-and-waiver-exceptions) for an automated rehearsal with fictional staff accounts. Give the lead a current mock license, a stale or mismatched one, a missing waiver, and a missing required guardian signature. Confirm the volunteer refers each case without writing a note. The lead can confirm the valid mock license without a typed note. The other cases stay blocked and no bib is handed over. Rehearse live remediation only after the event’s process is accepted.
 
+The ten-race tests in `tests/orders.test.ts` and `e2e/overall-settings.spec.ts` verify the selection limit, refusal when a package race is missing, and fulfillment of all ten entries.
+
 ### Rider check-in code retrieval
 
 `e2e/sign-in.spec.ts` completes fictional checkout and simulated payment, then uses a fresh phone-sized session to verify that the registration history screen prompts for sign-in. The rider signs back in and opens the confirmed receipt, which shows the original check-in code and QR. This uses the local test provider.
 
 Repeat the scenario with a Clerk development instance and a fictional account after changes to browser sign-in or routing. Start signed out on the event's registration page, select a race, and sign up by email code when checkout prompts. Confirm checkout resumes with the selected race and rider details. After simulated payment, open My Registrations directly in a fresh phone-sized browser, sign in by email code, and verify the original check-in code and QR. Clerk's test codes cover session activation and navigation. Real inbox delivery and race-morning timing require an operational rehearsal.
+
+### Public registration beside an invitational draft
+
+Run `e2e/public-program-boundary.spec.ts`. Create a fictional invitational draft and a published public criterium in the same organization. Verify the public catalog omits the draft, direct checkout for the draft fails, and a mixed order fails. Purchase a public entry and verify the draft remains empty.
 
 ### Organizer handoff rehearsal
 

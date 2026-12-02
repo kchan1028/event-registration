@@ -239,9 +239,11 @@ describe('event summary', () => {
       ['purchase_day', 'day_1', 'confirmed_entry_charges', String(acceptedCharges)],
       ['purchase_day', 'day_1', 'confirmed_entry_discounts', String(acceptedDiscounts)],
       ['purchase_day', 'day_1', 'linked_entry_refunds', '2000'],
+      ['purchase_day', 'day_1', 'entry_charges_less_linked_refunds', String(acceptedCharges - 2000)],
       ['purchase_race', 'race_1', 'confirmed_entry_charges', String(acceptedCharges)],
       ['purchase_race', 'race_1', 'confirmed_entry_discounts', String(acceptedDiscounts)],
       ['purchase_race', 'race_1', 'linked_entry_refunds', '2000'],
+      ['purchase_race', 'race_1', 'entry_charges_less_linked_refunds', String(acceptedCharges - 2000)],
     ]);
     expect(report).toEqual(expect.arrayContaining([
       expect.objectContaining({ scope: 'event', metric: 'net', value: String(m.netCents), unit: 'usd_cents' }),

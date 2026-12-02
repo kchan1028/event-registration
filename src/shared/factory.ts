@@ -27,6 +27,11 @@ export function blankPath(label = ''): EligibilityPath {
 const TEMPLATE_RACES: Record<Template, { dayOffset: number; label: string; name: string; discipline: Race['discipline'] }[]> = {
   road_race: [{ dayOffset: 0, label: 'Race day', name: 'Road race', discipline: 'road_race' }],
   criterium: [{ dayOffset: 0, label: 'Race day', name: 'Criterium', discipline: 'criterium' }],
+  stage_race: [
+    { dayOffset: 0, label: 'Stage 1', name: 'Individual time trial', discipline: 'time_trial' },
+    { dayOffset: 1, label: 'Stage 2', name: 'Road race', discipline: 'road_race' },
+    { dayOffset: 2, label: 'Stage 3', name: 'Criterium', discipline: 'criterium' },
+  ],
   weekend: [
     { dayOffset: 0, label: 'Saturday', name: 'Saturday road race', discipline: 'road_race' },
     { dayOffset: 1, label: 'Sunday', name: 'Sunday criterium', discipline: 'criterium' },

@@ -80,6 +80,9 @@ This describes the database the local build uses today. It covers tables, relati
 | 63 | `withdrawal_requests.kind` and `to_category_id`: a rider's request can also ask to move the entry to another category |
 | 64 | `saved_registration_views`: an organizer's named Registrations views, entry filters only |
 | 67 | `time_trial_start_orders`: an organizer's own rider order for a time-trial start group |
+| 68 | `rider_credits`: the issuing organization, recipient, source, issued amount, expiry and terms for local credits |
+| 69 | `direct_deferral_requests` stores pending requests and the accepted destination waiver |
+| 70 | `direct_deferral_requests` records the staff account, timestamp and reason for a decline |
 | 66 | `omnium_nomination_reviews`: an organizer's accept or decline, with a reason, of an order's omnium nomination; append-only |
 | 65 | `organization_templates`: an organization's saved event setups, frozen snapshots of a published version, versioned by name |
 
@@ -106,6 +109,10 @@ erDiagram
     accounts ||--o{ event_versions : "published by"
     events ||--o{ test_entries : "simulated entries"
     events ||--o{ orders : "registered through"
+    organizations ||--o{ rider_credits : issues
+    accounts ||--o{ rider_credits : "receives or issues"
+    orders |o--o{ rider_credits : "source purchase"
+    order_entries |o--o{ rider_credits : "source entry"
     orders ||--|{ order_entries : contains
     orders ||--o{ payment_attempts : "payment results"
     orders ||--o{ payment_sessions : "Stripe Checkout Sessions"
@@ -378,6 +385,11 @@ The working draft of an event and a pointer to its current published version.
 | `published_revision` | Draft revision that was published, used to tell whether the draft has unpublished changes |
 | `created_at`, `updated_at` | |
 
+### direct_deferral_requests
+
+A pending request links one confirmed source entry to a destination event, category and published version. The unique source entry allows one request. The row also stores the requesting account, the racing age declared for the destination, the matched discounted entry amount, the accepted destination waiver and the request timestamp. It reserves no place and carries no payment. A decline fills in the staff account, timestamp and reason together. An open request has all three fields empty.
+
+
 ### event_versions
 
 Immutable published snapshots. Riders always register against one of these, never the draft.
@@ -407,6 +419,21 @@ Simulated entries for exercising capacity rules in the organizer workspace. No p
 | `created_at` | |
 
 Unique on (`event_id`, `category_id`, `rider_ref`): a rider can hold a category once.
+
+### rider_credits
+
+Local credit issuance records (migration 68). Each row records an issued amount. Checkout and refund integration remain planned.
+
+| Column | Notes |
+| --- | --- |
+| `id` | Primary key |
+| `organization_id` | Organization that owes the credit |
+| `rider_account_id`, `issued_by_account_id` | Recipient and staff account references |
+| `issue_request_id` | Unique within the issuing organization for retry-safe issuance |
+| `source_order_id`, `source_entry_id` | Optional source purchase or entry references. An entry requires a source order |
+| `issued_cents`, `currency` | Positive integer amount in USD |
+| `issued_at`, `expires_at` | The expiry must follow issuance. The expiry stays with the original record |
+| `reason`, `policy_version`, `restrictions_json` | Audit reason, accepted policy, and event/category restrictions for future redemption |
 
 ### orders
 
@@ -636,7 +663,7 @@ The row is written before Stripe is called, so its amount is reserved against th
 | Column | Notes |
 |---|---|
 | `event_id` | Primary key; references `events`. One row per event |
-| `settings_json` | Bib scope (`weekend` or per day) and number ranges per scope |
+| `settings_json` | Bib scope (`weekend` or per day) and up to ten number ranges |
 | `updated_at` | |
 
 ### automatic_bib_jobs
@@ -867,19 +894,21 @@ Resolution items for paid entries affected by a published change (migration 12).
 
 ## Event configuration (JSON)
 
-`events.draft_json` and `event_versions.config_json` hold one document validated by `eventConfigSchema` in [src/shared/schema.ts](src/shared/schema.ts) (`schemaVersion: 1`). It contains:
+`events.draft_json` and `event_versions.config_json` hold one document validated by `eventConfigSchema` in [src/shared/schema.ts](src/shared/schema.ts) (`schemaVersion: 1`). The format selector is a creation input. The saved document stores the generated days and races, using the same fields for a single race, a weekend, and a three-day stage race.
 
 | Part | Holds |
 |---|---|
 | `event` | Name, time zone, venue, demo flag and notice |
 | `ruleSet` | Rule source and season |
 | `registration` | Bundles, discounts, fees, and related settings, including `refundRules` (refund and credit steps, how withdrawals are paid back, and what riders get when the organizer cancels; null when none are set) and `refundPolicy` (extra notes). Orders keep the rules of the version they were sold under because they point at that version |
-| `days` | 1 to 7 race days |
+| `days` | 1 to 10 race days |
 | `races` | Up to 20 races, each on a day: road race, criterium, or individual time trial (`time_trial`, November 29, 2026) |
 | `displayGroups` | Up to 40 headers that group categories for display; they never set limits |
 | `startGroups` | Up to 100, each in a race, with start and staging times and an optional field limit. Optional `intervalSeconds` (10 to 300, November 29, 2026): in a time-trial race, the seconds between riders, with the start time as the first rider's |
 | `categories` | Up to 300; each has eligibility paths, pricing and price changes, a registration window, race length, classifications, a start group, an optional `waitlistEnabled` flag (off when absent), optional `questions` (up to 5: wording, required, and answer choices or free text), an optional `addendum` (title and text the rider accepts), an optional `bibRange` (first and last, used at check-in instead of the event or day range), and a status of `active`, `closed`, or `archived` |
 | `capacityPools` | Up to 50 shared limits over listed categories and start groups |
+
+A package can reference up to ten races from the same event.
 
 The Berkeley demo seeds $80 road race and $60 criterium base prices and a fixed $130 bundle (`priceCents: 13000`, `discountCents: 0`); the fixed price takes precedence over a discount amount. Existing drafts and published orders are not migrated.
 

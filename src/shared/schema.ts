@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import type { CancellationScopeState } from './cancellations';
 
+export const MAX_EVENT_DAYS = 10;
+
 export const bibNumberSchema = z.number().int().min(1).max(99999);
 
 // The event configuration is one versioned document. Field names follow the
@@ -109,7 +111,10 @@ export const refundRulesSchema = z.object({
 
 export type RefundRules = z.infer<typeof refundRulesSchema>;
 
+export const MAX_PACKAGE_RACES = 10;
+
 export const registrationSettingsSchema = z.object({
+  directDeferralsEnabled: z.boolean().optional(),
   /** Lowest eligible rider rate wins; category scope follows structured eligibility. */
   riderRates: z.array(z.object({
     eligibility: eligibilityPathSchema,
@@ -124,7 +129,7 @@ export const registrationSettingsSchema = z.object({
       z.object({
         id,
         name: z.string().max(80),
-        raceIds: z.array(id).max(7),
+        raceIds: z.array(id).max(MAX_PACKAGE_RACES),
         discountCents: cents,
         /** When set, the bundle's entries cost this fixed price instead of taking a discount. */
         priceCents: cents.nullable().default(null),
@@ -197,7 +202,7 @@ export const eventConfigSchema = z.object({
   }),
   ruleSet: z.object({ source: z.string().max(200), season: z.number().int().min(2000).max(2100) }),
   registration: registrationSettingsSchema.prefault(DEFAULT_REGISTRATION_SETTINGS),
-  days: z.array(z.object({ id, date, label: z.string().max(60) })).min(1).max(7),
+  days: z.array(z.object({ id, date, label: z.string().max(60) })).min(1).max(MAX_EVENT_DAYS),
   races: z
     .array(z.object({ id, dayId: id, name: z.string().max(120), discipline: z.enum(['road_race', 'criterium', 'time_trial']), course: z.string().max(200) }))
     .max(20),
@@ -257,7 +262,7 @@ export interface CapacityEntry {
   riderRef: string;
 }
 
-export const TEMPLATES = ['road_race', 'criterium', 'weekend'] as const;
+export const TEMPLATES = ['road_race', 'criterium', 'weekend', 'stage_race'] as const;
 export type Template = (typeof TEMPLATES)[number];
 
 export const createEventInputSchema = z.object({

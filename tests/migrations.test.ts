@@ -503,3 +503,59 @@ describe('migration 43: who published a version, and why its waiver changed', ()
     } finally { await db.close(); }
   });
 });
+
+it('stores a positive credit issuance once per organization and preserves the original expiry', async () => {
+  const db = openDb(await testDatabaseUrl());
+  try {
+    const at = '2026-12-01T00:00:00.000Z';
+    const expiry = '2027-12-01T00:00:00.000Z';
+    for (const organization of ['org_credit_a', 'org_credit_b']) {
+      await db.run('INSERT INTO organizations(id, name, created_at) VALUES ($1, $1, $2)', [organization, at]);
+    }
+    for (const account of ['account_issuer', 'account_rider']) {
+      await db.run('INSERT INTO accounts(id, provider_user_id, email, created_at) VALUES ($1, $1, $2, $3)', [account, `${account}@example.test`, at]);
+    }
+    const issue = (id: string, organization: string, request: string, cents: number, expiresAt = expiry) => db.run(`
+      INSERT INTO rider_credits (id, organization_id, rider_account_id, issued_by_account_id, issue_request_id,
+        issued_cents, currency, issued_at, expires_at, reason, policy_version)
+      VALUES ($1, $2, 'account_rider', 'account_issuer', $3, $4, 'USD', $5, $6, 'Fictional issue', 'local-v1')
+    `, [id, organization, request, cents, at, expiresAt]);
+    expect(await issue('credit_first', 'org_credit_a', 'request-a', 5000)).toBe(1);
+    await expect(issue('credit_replay', 'org_credit_a', 'request-a', 5000)).rejects.toMatchObject({ code: '23505' });
+    expect(await issue('credit_other', 'org_credit_b', 'request-a', 5000)).toBe(1);
+    await expect(issue('credit_zero', 'org_credit_a', 'zero', 0)).rejects.toMatchObject({ code: '23514' });
+    await expect(issue('credit_expired', 'org_credit_a', 'expired', 5000, at)).rejects.toMatchObject({ code: '23514' });
+    expect(await db.get('SELECT issued_cents, expires_at FROM rider_credits WHERE id = $1', ['credit_first'])).toEqual({
+      issued_cents: 5000, expires_at: expiry,
+    });
+  } finally {
+    await db.close();
+  }
+});
+
+it('adds deferral requests and decline records to a database with credit storage', async () => {
+  const url = await testDatabaseUrl({ empty: true });
+  const client = new pg.Client({ connectionString: url });
+  await client.connect();
+  try {
+    await client.query('CREATE TABLE schema_migrations (version integer PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())');
+    for (let version = 1; version <= 68; version++) {
+      await client.query(MIGRATIONS[version - 1]);
+      await client.query('INSERT INTO schema_migrations(version) VALUES ($1)', [version]);
+    }
+    const { rows } = await client.query("SELECT to_regclass('rider_credits')::text AS credits, to_regclass('direct_deferral_requests')::text AS deferrals");
+    expect(rows).toEqual([{ credits: 'rider_credits', deferrals: null }]);
+  } finally {
+    await client.end();
+  }
+
+  const db = openDb(url);
+  try {
+    await db.migrate();
+    expect(await db.get("SELECT to_regclass('rider_credits')::text AS credits")).toEqual({ credits: 'rider_credits' });
+    expect(await db.get("SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'direct_deferral_requests' AND column_name = 'decline_reason'"))
+      .toEqual({ column_name: 'decline_reason' });
+  } finally {
+    await db.close();
+  }
+});

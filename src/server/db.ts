@@ -1003,6 +1003,53 @@ export const MIGRATIONS: string[] = [
     updated_at timestamptz NOT NULL,
     PRIMARY KEY (event_id, start_group_id)
   );`,
+  `
+  -- One issue record per request. Balances and redemption will be derived from ledger movements.
+  CREATE TABLE rider_credits (
+    id text PRIMARY KEY,
+    organization_id text NOT NULL REFERENCES organizations(id),
+    rider_account_id text NOT NULL REFERENCES accounts(id),
+    issued_by_account_id text NOT NULL REFERENCES accounts(id),
+    issue_request_id text NOT NULL CHECK (length(issue_request_id) BETWEEN 1 AND 120),
+    source_order_id text REFERENCES orders(id),
+    source_entry_id text REFERENCES order_entries(id),
+    issued_cents integer NOT NULL CHECK (issued_cents > 0),
+    currency text NOT NULL CHECK (currency = 'USD'),
+    issued_at timestamptz NOT NULL,
+    expires_at timestamptz NOT NULL CHECK (expires_at > issued_at),
+    reason text NOT NULL CHECK (length(btrim(reason)) BETWEEN 1 AND 500),
+    policy_version text NOT NULL CHECK (length(btrim(policy_version)) BETWEEN 1 AND 80),
+    restrictions_json jsonb NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(restrictions_json) = 'object'),
+    UNIQUE (organization_id, issue_request_id),
+    CHECK (source_entry_id IS NULL OR source_order_id IS NOT NULL)
+  );
+  CREATE INDEX rider_credits_by_account ON rider_credits (organization_id, rider_account_id, expires_at, id);
+  `,
+  // 69: a rider's pending request and acceptance of a specific destination waiver.
+  `CREATE TABLE direct_deferral_requests (
+    id text PRIMARY KEY,
+    source_entry_id text NOT NULL UNIQUE REFERENCES order_entries(id) ON DELETE CASCADE,
+    source_event_id text NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+    destination_event_id text NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+    destination_category_id text NOT NULL,
+    destination_version integer NOT NULL,
+    requested_by text NOT NULL REFERENCES accounts(id),
+    racing_age integer NOT NULL CHECK (racing_age BETWEEN 19 AND 120),
+    entry_cents integer NOT NULL CHECK (entry_cents >= 0),
+    waiver_json jsonb NOT NULL,
+    requested_at timestamptz NOT NULL DEFAULT now(),
+    CHECK (source_event_id <> destination_event_id)
+  );
+  CREATE INDEX direct_deferral_requests_event ON direct_deferral_requests (source_event_id, requested_at);`,
+  // 70: staff can close a request without changing either registration.
+  `ALTER TABLE direct_deferral_requests
+    ADD COLUMN declined_by text REFERENCES accounts(id),
+    ADD COLUMN declined_at timestamptz,
+    ADD COLUMN decline_reason text,
+    ADD CONSTRAINT complete_deferral_decline CHECK (
+      num_nonnulls(declined_by, declined_at, decline_reason) IN (0, 3)
+      AND (decline_reason IS NULL OR char_length(decline_reason) BETWEEN 3 AND 300)
+    );`,
 ];
 
 /** timestamptz values come back as ISO 8601 UTC strings instead of Date objects. */

@@ -171,6 +171,11 @@ test('entry-linked refunds follow the purchase day and race after a transfer', {
     expect(pairs(rows, 'purchase_race', 'linked_entry_refunds')).toEqual([[bought.raceId, '1000'], [movedTo.raceId, '0']].sort());
     expect(metric(rows, 'purchase_day', 'confirmed_entry_charges', bought.dayId)).toBe(String(moving.quote.lines[0].totalCents));
     expect(metric(rows, 'purchase_day', 'confirmed_entry_charges', movedTo.dayId)).toBe(String(staying.quote.lines[0].totalCents));
+    // The order-level refund stays in the event total. The entry balance stays on the original purchase day and race.
+    expect(metric(rows, 'purchase_day', 'entry_charges_less_linked_refunds', bought.dayId)).toBe(String(moving.quote.lines[0].totalCents - 1000));
+    expect(metric(rows, 'purchase_day', 'entry_charges_less_linked_refunds', movedTo.dayId)).toBe(String(staying.quote.lines[0].totalCents));
+    expect(metric(rows, 'purchase_race', 'entry_charges_less_linked_refunds', bought.raceId)).toBe(String(moving.quote.lines[0].totalCents - 1000));
+    expect(metric(rows, 'purchase_race', 'entry_charges_less_linked_refunds', movedTo.raceId)).toBe(String(staying.quote.lines[0].totalCents));
     expect(rows.filter((row) => row[2] === 'day' && row[5] === 'entries' && row[3] === bought.dayId)).toEqual([]);
     expect(metric(rows, 'day', 'entries', movedTo.dayId)).toBe('2');
     expect(metric(rows, 'event', 'refunded', eventId)).toBe('1400');
@@ -282,6 +287,11 @@ test('failed and duplicate-charge refunds stay off the purchase day and race', a
     const rows = csvRows(report.body);
     expect(pairs(rows, 'purchase_day', 'linked_entry_refunds')).toEqual([[bought.dayId, '1250'], [movedTo.dayId, '0']].sort());
     expect(pairs(rows, 'purchase_race', 'linked_entry_refunds')).toEqual([[bought.raceId, '1250'], [movedTo.raceId, '0']].sort());
+    // Failed, duplicate-charge, and order-level refunds stay out of the entry balance.
+    expect(metric(rows, 'purchase_day', 'entry_charges_less_linked_refunds', bought.dayId)).toBe(String(moving.quote.lines[0].totalCents - 1250));
+    expect(metric(rows, 'purchase_day', 'entry_charges_less_linked_refunds', movedTo.dayId)).toBe(String(staying.quote.lines[0].totalCents));
+    expect(metric(rows, 'purchase_race', 'entry_charges_less_linked_refunds', bought.raceId)).toBe(String(moving.quote.lines[0].totalCents - 1250));
+    expect(metric(rows, 'purchase_race', 'entry_charges_less_linked_refunds', movedTo.raceId)).toBe(String(staying.quote.lines[0].totalCents));
     expect(rows.filter((row) => row[2] === 'day' && row[5] === 'entries' && row[3] === bought.dayId)).toEqual([]);
     expect(metric(rows, 'day', 'entries', movedTo.dayId)).toBe('2');
     expect(metric(rows, 'event', 'refunded', eventId)).toBe('1650');

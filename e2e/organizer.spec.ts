@@ -1,3 +1,6 @@
+// @covers src/web/Home.tsx
+// @covers src/shared/factory.ts
+// @covers src/shared/schema.ts
 import { expect, test, type Page } from './fixtures';
 import { publishReviewed } from './support/publish';
 
@@ -463,4 +466,62 @@ test('the refund warning opens refund rules and clears once notes are saved', as
   await expect(page.locator('main').getByRole('button', { name: /No waiver text is set/ })).toBeVisible();
   await expect(page.locator('.topbar')).toContainText('Draft, not published');
   await expect(page.getByRole('heading', { name: 'Refund Warning Weekend', level: 1 })).toBeVisible();
+});
+
+test('an organizer starts a three-stage draft from the event format picker', { tag: '@smoke' }, async ({ page }) => {
+  const organization = await page.request.post('/api/organizations', { data: { name: 'Fictional Stage Club' } });
+  expect(organization.status()).toBe(201);
+  await page.goto('/');
+  await page.getByRole('article').filter({ hasText: 'Fictional Stage Club' }).getByRole('button', { name: 'New draft event' }).click();
+  await expect(page.getByText('Individual time trial, road race and criterium')).toBeVisible();
+  await page.getByRole('radio', { name: /^Road race/ }).check();
+  await expect(page.getByRole('textbox', { name: 'Race day', exact: true })).toBeVisible();
+  await page.getByRole('radio', { name: /Three-day stage race/ }).check();
+  await expect(page.getByRole('textbox', { name: 'Race day', exact: true })).toHaveCount(0);
+  await page.getByLabel('Event name').fill('Fictional Three-Day Stage Race');
+  await page.getByRole('textbox', { name: 'First race day', exact: true }).fill('2027-04-30');
+  await page.getByRole('button', { name: 'Create draft' }).click();
+  await expect(page.getByRole('heading', { name: 'Individual time trial', level: 2 })).toBeVisible();
+  await expect(page.locator('.race-head__course')).toContainText('Time trial · Friday, April 30, 2027');
+  await expect(page.locator('.race-head__stats')).toContainText('0 categories · 0 start groups · 0 places taken');
+  await expect(page.getByRole('button', { name: 'Add category' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add start group' })).toBeVisible();
+  const rail = page.getByRole('navigation', { name: 'Event sections' });
+  await expect(rail).toContainText('Stage 1');
+  await expect(rail).toContainText('Apr 30');
+  await expect(rail).toContainText('Stage 2');
+  await expect(rail).toContainText('May 1');
+  await expect(rail).toContainText('Stage 3');
+  await expect(rail).toContainText('May 2');
+  await rail.getByRole('link', { name: /Road race/ }).click();
+  await expect(page.getByRole('heading', { name: 'Road race', level: 2 })).toBeVisible();
+  await expect(page.locator('.race-head__course')).toContainText('Road race · Saturday, May 1, 2027');
+  await expect(page.locator('.race-head__stats')).toContainText('0 categories · 0 start groups · 0 places taken');
+  await rail.getByRole('link', { name: /Criterium/ }).click();
+  await expect(page.getByRole('heading', { name: 'Criterium', level: 2 })).toBeVisible();
+  await expect(page.locator('.race-head__course')).toContainText('Criterium · Sunday, May 2, 2027');
+  await page.getByRole('link', { name: 'Event setup', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Remove bundle' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Add bundle' })).toBeVisible();
+  const eventId = /#\/events\/([^/]+)/.exec(page.url())![1];
+  const response = await page.request.get(`/api/events/${eventId}`);
+  expect(response.ok()).toBe(true);
+  expect(await response.json()).toMatchObject({
+    publishedVersion: null,
+    config: {
+      days: [
+        { date: '2027-04-30', label: 'Stage 1' },
+        { date: '2027-05-01', label: 'Stage 2' },
+        { date: '2027-05-02', label: 'Stage 3' },
+      ],
+      races: [
+        { name: 'Individual time trial', discipline: 'time_trial' },
+        { name: 'Road race', discipline: 'road_race' },
+        { name: 'Criterium', discipline: 'criterium' },
+      ],
+      categories: [],
+      startGroups: [],
+      registration: { bundles: [] },
+    },
+  });
 });
