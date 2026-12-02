@@ -1,6 +1,7 @@
 // @covers src/server/deferralPreview.ts
 // @covers src/server/app.ts
-import { expect, test, type APIRequestContext, type Page } from './fixtures';
+import type { APIRequestContext } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 import { publishReviewed } from './support/publish';
 
 const FULL_CATEGORY = 'This category is full. There is no online waitlist for this category. Choose another category.';
