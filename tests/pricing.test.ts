@@ -4,7 +4,7 @@ import { buildBerkeleyOmniumEvent } from '../src/shared/berkeleyOmnium';
 import { validateConfig } from '../src/shared/validation';
 import { buildDemoEvent } from '../src/shared/demo';
 import { categoryPrice, quote } from '../src/shared/pricing';
-import type { EventConfig } from '../src/shared/schema';
+import { registrationSettingsSchema, type EventConfig } from '../src/shared/schema';
 
 const demo = () => buildDemoEvent().config;
 const id = (c: EventConfig, code: string) => c.categories.find((x) => x.timingCode === code)!.id;
@@ -227,6 +227,15 @@ describe('registration windows', () => {
 
 
 describe('Berkeley Omnium package', () => {
+  it('accepts one mapped category for each of ten package races', () => {
+    const registration = buildBerkeleyOmniumEvent().config.registration;
+    const raceIds = Array.from({ length: 10 }, (_, index) => `race_${index}`);
+    const categoryIds = raceIds.map((raceId) => `${raceId}_category`);
+    const bundle = { ...registration.bundles[0], raceIds, categoryCombinations: [categoryIds] };
+
+    expect(registrationSettingsSchema.safeParse({ ...registration, bundles: [bundle] }).success).toBe(true);
+  });
+
   it('preserves an explicit package even when another package offers a bigger discount', () => {
     const config = buildBerkeleyOmniumEvent().config;
     const chosen = config.registration.bundles[0];

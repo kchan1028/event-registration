@@ -901,6 +901,8 @@ Resolution items for paid entries affected by a published change (migration 12).
 | `categories` | Up to 300; each has eligibility paths, pricing and price changes, a registration window, race length, classifications, a start group, an optional `waitlistEnabled` flag (off when absent), optional `questions` (up to 5: wording, required, and answer choices or free text), an optional `addendum` (title and text the rider accepts), an optional `bibRange` (first and last, used at check-in instead of the event or day range), and a status of `active`, `closed`, or `archived` |
 | `capacityPools` | Up to 50 shared limits over listed categories and start groups |
 
+A package can reference up to ten races from the same event.
+
 The Berkeley demo seeds $80 road race and $60 criterium base prices and a fixed $130 bundle (`priceCents: 13000`, `discountCents: 0`); the fixed price takes precedence over a discount amount. Existing drafts and published orders are not migrated.
 
 A bundle can carry optional `categoryCombinations` in the event configuration. Each combination refers to one category in each included race. Checkout tests the current published combinations before applying the package, and copying a setup remaps the category IDs. Existing bundles without combinations keep race-level matching.

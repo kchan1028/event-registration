@@ -324,13 +324,15 @@ In the scripted desk and manual-exception runs, finish each license review befor
 
 In `e2e/checkin.spec.ts`, leave a volunteer’s ready card open while a separate organizer corrects a reviewed license number. The refused attempt must replace the stale ready card with the current blocker, remove the issue action, and move focus to the result if the volunteer was still on the check-in form. Verify payment remains confirmed and no bib or check-in is recorded. After re-review, look up the rider again and verify normal bib issuance. Use the [proposed manual desk procedure](../runbooks/race-day-check-in.md#manual-license-and-waiver-exceptions) for an automated rehearsal with fictional staff accounts. Give the lead a current mock license, a stale or mismatched one, a missing waiver, and a missing required guardian signature. Confirm the volunteer refers each case without writing a note. The lead can confirm the valid mock license without a typed note. The other cases stay blocked and no bib is handed over. Rehearse live remediation only after the event’s process is accepted.
 
+The ten-race tests in `tests/orders.test.ts` and `e2e/overall-settings.spec.ts` verify the selection limit, refusal when a package race is missing, and fulfillment of all ten entries.
+
 ### Rider check-in code retrieval
 
 `e2e/sign-in.spec.ts` completes fictional checkout and simulated payment, then uses a fresh phone-sized session to verify that the registration history screen prompts for sign-in. The rider signs back in and opens the confirmed receipt, which shows the original check-in code and QR. This uses the local test provider.
 
 Repeat the scenario with a Clerk development instance and a fictional account after changes to browser sign-in or routing. Start signed out on the event's registration page, select a race, and sign up by email code when checkout prompts. Confirm checkout resumes with the selected race and rider details. After simulated payment, open My Registrations directly in a fresh phone-sized browser, sign in by email code, and verify the original check-in code and QR. Clerk's test codes cover session activation and navigation. Real inbox delivery and race-morning timing require an operational rehearsal.
 
-In the package mapping checks in `tests/pricing.test.ts`, `tests/copy-event.test.ts`, and `e2e/omnium-timer-export.spec.ts`, verify rejection of missing or same-race references, fresh IDs in copies, exact category matches at checkout, and standalone purchases outside a mapping.
+In the package mapping checks in `tests/pricing.test.ts`, `tests/copy-event.test.ts`, and `e2e/omnium-timer-export.spec.ts`, verify rejection of missing or same-race references, fresh IDs in copies, exact category matches at checkout, one mapped category per race in a ten-race package, and standalone purchases outside a mapping.
 
 ### Organizer handoff rehearsal
 

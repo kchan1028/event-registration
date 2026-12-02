@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { openDb } from '../src/server/db';
 import { testApp, testDatabaseUrl } from './support/db';
 import type { EventConfig } from '../src/shared/schema';
+import { newCategory, newId } from '../src/shared/factory';
 import type { WaiverEvidence } from '../src/shared/checkout';
 import { publishReviewed } from './support/publish';
 import { as } from './support/auth';
@@ -39,6 +40,58 @@ async function setup(opts: { publish?: boolean } = {}) {
 }
 
 describe('rider checkout: holds and simulated payment', () => {
+  it('holds every race in a ten-race package in one order', async () => {
+    const { app } = await testApp({ now: () => new Date('2027-03-01T18:00:00Z') });
+    const organization = await app.inject({ method: 'POST', url: '/api/organizations', payload: { name: 'Fictional Package Club' } });
+    expect(organization.statusCode).toBe(201);
+    const created = await app.inject({
+      method: 'POST', url: `/api/organizations/${organization.json().id}/events`,
+      payload: { name: 'Fictional Ten Races', template: 'weekend', startDate: '2027-04-24', timeZone: 'America/Los_Angeles' },
+    });
+    expect(created.statusCode).toBe(201);
+    const { id: eventId, config, revision } = created.json<{ id: string; config: EventConfig; revision: number }>();
+    config.event.isDemo = true;
+    config.registration.waiverText = 'Fictional waiver for a package test.';
+    config.races = [];
+    config.categories = [];
+    config.startGroups = [];
+    config.capacityPools = [];
+    for (let index = 0; index < 10; index++) {
+      const raceId = newId('race');
+      const startGroupId = newId('sg');
+      const name = `Race ${index + 1}`;
+      config.races.push({ id: raceId, dayId: config.days[Math.floor(index / 5)].id, name, discipline: 'criterium', course: '' });
+      config.startGroups.push({ id: startGroupId, raceId, name, startTime: `${10 + index % 5}:00`, stagingTime: null, fieldLimit: 10 });
+      const category = newCategory(config, raceId);
+      config.categories.push({ ...category, name, timingCode: `RACE-${index + 1}`, startGroupId,
+        pricing: { ...category.pricing, baseCents: 2000 }, classifications: [{ code: `RACE-${index + 1}`, label: name }] });
+    }
+    const categoryIds = config.categories.map((category) => category.id);
+    const packageId = newId('bundle');
+    config.registration.bundles = [{ id: packageId, name: 'Ten races', raceIds: config.races.map((race) => race.id), priceCents: 15000, discountCents: 0 }];
+    const url = `/api/events/${eventId}`;
+    const saved = await app.inject({ method: 'PUT', url: `${url}/config`, payload: { config, revision } });
+    expect(saved.statusCode, saved.body).toBe(200);
+    const published = await publishReviewed(app, url, { acknowledgeWarnings: true });
+    expect(published.statusCode, published.body).toBe(200);
+    const reserve = (ids: string[]) => app.inject({
+      method: 'POST', url: `/api/rider/events/${eventId}/orders`,
+      payload: {
+        clientRequestId: `package-ten-${ids.length}`, categoryIds: ids, bundleIntent: packageId, rider: RIDER,
+        waiver: { version: config.registration.waiverVersion, read: true, agreed: true, signatureName: 'Test Rider', signerRole: 'rider' },
+      },
+    });
+    expect((await reserve(categoryIds.slice(1))).statusCode).toBe(422);
+    const held = await reserve(categoryIds);
+    expect(held.statusCode, held.body).toBe(201);
+    const { id } = held.json<Order>();
+    expect(held.json().quote.bundle).toMatchObject({ id: packageId, discountCents: 5000 });
+    const paid = await app.inject({ method: 'POST', url: `/api/orders/${id}/payment`, payload: { attemptId: 'ten-race-payment', outcome: 'success' } });
+    expect(paid.statusCode, paid.body).toBe(200);
+    expect(paid.json<Order>().entries.map((entry) => entry.categoryId).sort()).toEqual([...categoryIds].sort());
+  });
+
+
   it('never publishes different waiver text under a version already used, so the signed version identifies the text', async () => {
     const { app, eventId, event, order, code, waiver } = await setup();
     const publish = async (waiverVersion: string, waiverText: string) => {
