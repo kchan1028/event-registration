@@ -82,6 +82,10 @@ Run `tests/identity.test.ts`, `tests/juniors.test.ts`, and `tests/profileClaims.
 
 Run `tests/lookup.test.ts` and the license and bib case in `e2e/checkout.spec.ts` when registration search changes. The Registrations field and `GET /api/events/:id/orders?q=` use `matchesRegistration`. A license matches only as the whole number, ignoring case, spaces, and hyphens. An active bib matches the exact number, the same rule as check-in, including a leading zero. A released bib drops out of the order view and out of search. Check-in search stays in `src/server/checkin.ts` and does not read license numbers. The browser check registers one fictional paid rider, assigns one bib, and confirms the whole license and that bib each return that row, a shorter piece of the license does not, and the field still filters at 390px without horizontal overflow.
 
+### Public registration beside an invitational draft
+
+Run `e2e/public-program-boundary.spec.ts`. Create a fictional invitational draft and a published public criterium in the same organization. Verify the public catalog omits the draft, direct checkout for the draft fails, and a mixed order fails. Purchase a public entry and verify the draft remains empty.
+
 ### Deferral destination preview
 
 Run `tests/deferral-preview.test.ts` for account and organization isolation, fresh racing age, a later destination, and a full category. The source must remain confirmed and the preview must create no destination hold.
