@@ -8,6 +8,7 @@
 // @covers src/shared/schema.ts
 // @covers src/server/deferralSettlement.ts
 // @covers src/server/refunds.ts
+// @covers src/server/cancellationClosure.ts
 // @covers src/server/cancellationFinancialPreflight.ts
 import type { APIRequestContext } from '@playwright/test';
 import pg from 'pg';
@@ -891,14 +892,14 @@ async function withDb<T>(run: (client: pg.Client) => Promise<T>): Promise<T> {
   }
 }
 
-test('staff move a fictional rider and refund only the original purchase after withdrawal', async ({ page }) => {
+async function requestDeferralForSettlement(page: Page, daysBefore: number) {
   const demo = await page.request.post('/api/demo');
   expect(demo.status(), await demo.text()).toBe(201);
   const { eventId } = await demo.json();
   const sourceUrl = `/api/events/${eventId}`;
   const { config, revision } = await (await page.request.get(sourceUrl)).json();
   config.registration.directDeferralsEnabled = true;
-  config.registration.refundRules = { tiers: [{ daysBefore: 7, percent: 50 }], returnAs: 'cash', organizerCancellation: 'full_refund' };
+  config.registration.refundRules = { tiers: [{ daysBefore, percent: 50 }], returnAs: 'cash', organizerCancellation: 'full_refund' };
   const firstDay = config.days.map((day: { date: string }) => day.date).sort()[0];
   const futureDay = addDays(new Date().toISOString().slice(0, 10), 40);
   const shift = (Date.parse(futureDay) - Date.parse(firstDay)) / 86_400_000;
@@ -922,6 +923,11 @@ test('staff move a fictional rider and refund only the original purchase after w
   });
   expect(submitted.status(), await submitted.text()).toBe(201);
   const requestUrl = `${sourceUrl}/demo-deferral-requests/${(await submitted.json()).id}`;
+  return { source, sourceOrder, target, rider, requestUrl };
+}
+
+test('staff move a fictional rider and refund only the original purchase after withdrawal', async ({ page }) => {
+  const { source, sourceOrder, target, rider, requestUrl } = await requestDeferralForSettlement(page, 7);
   const firstApproval = await page.request.post(`${requestUrl}/approve`);
   expect(firstApproval.status(), await firstApproval.text()).toBe(200);
   const approval = await firstApproval.json();
@@ -953,6 +959,69 @@ test('staff move a fictional rider and refund only the original purchase after w
   })]);
   expect(await (await page.request.get(`/api/orders/${destination[0].id}/refunds`)).json()).toEqual({ payments: [], refunds: [] });
 });
+
+for (const settleWithdrawalFirst of [false, true]) {
+  test(settleWithdrawalFirst
+    ? 'a zero-dollar deferral settlement remains final after the destination is cancelled'
+    : 'a recorded destination cancellation allows a full refund of the original purchase',
+  { tag: '@smoke' }, async ({ page }) => {
+    const { source, sourceOrder, target, requestUrl } = await requestDeferralForSettlement(page, 60);
+    const approval = await page.request.post(`${requestUrl}/approve`);
+    expect(approval.status(), await approval.text()).toBe(200);
+    const { destinationEntryId } = await approval.json();
+    const withdrawal = await page.request.post(`/api/order-entries/${destinationEntryId}/withdraw`, {
+      data: { reason: 'Fictional rider withdrew from the destination' },
+    });
+    expect(withdrawal.status(), await withdrawal.text()).toBe(200);
+
+    const refund = (reason: 'withdrawal' | 'organizer_cancellation') =>
+      page.request.post(`${requestUrl}/refund`, { data: { reason } });
+    const uncancelled = await refund('organizer_cancellation');
+    expect(uncancelled.status(), await uncancelled.text()).toBe(409);
+    expect((await uncancelled.json()).error).toContain('recorded cancellation');
+    if (settleWithdrawalFirst) {
+      const settled = await refund('withdrawal');
+      expect(settled.status(), await settled.text()).toBe(200);
+      expect(await settled.json()).toEqual({ refundId: null });
+    }
+
+    const targetUrl = `/api/events/${target.id}`;
+    const preview = await page.request.post(`${targetUrl}/cancellation-confirmation-preview`, { data: { scope: 'event' } });
+    expect(preview.status(), await preview.text()).toBe(200);
+    const { preview: { selection }, fingerprint } = await preview.json();
+    const plan = await page.request.post(`${targetUrl}/cancellation-confirmations`, {
+      data: {
+        clientRequestId: 'deferral-destination-cancellation', selection, previewFingerprint: fingerprint,
+        reason: 'Fictional destination cancellation', acknowledgePlanOnly: true,
+      },
+    });
+    expect(plan.status(), await plan.text()).toBe(200);
+    const { id: confirmationId } = await plan.json();
+    const execution = await page.request.post(`${targetUrl}/cancellation-executions`, {
+      data: { confirmationId, clientRequestId: 'deferral-destination-execution', acknowledgeSimulatedCancellation: true },
+    });
+    expect(execution.status(), await execution.text()).toBe(200);
+
+    const originalTerms = settleWithdrawalFirst ? 'withdrawal' : 'organizer_cancellation';
+    const alternateTerms = settleWithdrawalFirst ? 'organizer_cancellation' : 'withdrawal';
+    const settled = await refund(originalTerms);
+    expect(settled.status(), await settled.text()).toBe(200);
+    const result = await settled.json();
+    expect(result).toEqual({ refundId: settleWithdrawalFirst ? null : expect.any(String) });
+    const retry = await refund(originalTerms);
+    expect(retry.status(), await retry.text()).toBe(200);
+    expect(await retry.json()).toEqual(result);
+    const conflict = await refund(alternateTerms);
+    expect(conflict.status(), await conflict.text()).toBe(409);
+    expect((await conflict.json()).error).toContain('already settled under different terms');
+
+    const ledger = await page.request.get(`/api/orders/${source.id}/refunds`);
+    expect(ledger.status(), await ledger.text()).toBe(200);
+    expect((await ledger.json()).refunds).toEqual(settleWithdrawalFirst ? [] : [expect.objectContaining({
+      id: result.refundId, entryId: source.entryId, amountCents: sourceOrder.totalCents, status: 'succeeded',
+    })]);
+  });
+}
 
 type PriceChange = { effectiveFrom: string; cents: number };
 type Category = {
