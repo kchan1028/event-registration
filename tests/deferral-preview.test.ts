@@ -312,8 +312,9 @@ it.each([[-10, 2500], [-3, 0]])('uses the original refund deadline for withdrawa
   }
 });
 
-it('applies the original organizer-cancellation terms after the withdrawal cutoff', async () => {
-  const { app, eventUrl, originalDate, setDate, target, rider, order, input } = await preparedDeferral(REFUND_TEMPLATES.tiered.rules);
+async function approvedAfterCutoff() {
+  const prepared = await preparedDeferral(REFUND_TEMPLATES.tiered.rules);
+  const { app, eventUrl, originalDate, setDate, target, rider, order, input } = prepared;
   const submitted = await app.inject({
     method: 'POST', url: `/api/rider/order-entries/${order.entries[0].id}/demo-deferral-requests`, headers: rider,
     payload: { ...input, expectedEntryCents: 5000, waiver: {
@@ -326,14 +327,47 @@ it('applies the original organizer-cancellation terms after the withdrawal cutof
   expect(approval.statusCode, approval.body).toBe(200);
   setDate(addDays(originalDate, -3));
   const withdrawal = await app.inject({ method: 'POST', url: `/api/order-entries/${approval.json().destinationEntryId}/withdraw`,
-    payload: { reason: 'Fictional destination event cancelled' } });
+    payload: { reason: 'Fictional destination withdrawal' } });
   expect(withdrawal.statusCode, withdrawal.body).toBe(200);
   const refund = (reason: string) => app.inject({ method: 'POST', url: `${path}/refund`, payload: { reason } });
+  const cancelDestination = async () => {
+    const preview = await app.inject({ method: 'POST', url: `${prepared.targetUrl}/cancellation-confirmation-preview`, payload: { scope: 'event' } });
+    expect(preview.statusCode, preview.body).toBe(200);
+    const plan = await app.inject({ method: 'POST', url: `${prepared.targetUrl}/cancellation-confirmations`, payload: {
+      clientRequestId: 'fictional-destination-cancellation', selection: preview.json().preview.selection,
+      previewFingerprint: preview.json().fingerprint, reason: 'Fictional destination cancelled', acknowledgePlanOnly: true,
+    } });
+    expect(plan.statusCode, plan.body).toBe(200);
+    const executed = await app.inject({ method: 'POST', url: `${prepared.targetUrl}/cancellation-executions`, payload: {
+      confirmationId: plan.json().id, clientRequestId: 'fictional-destination-execution', acknowledgeSimulatedCancellation: true,
+    } });
+    expect(executed.statusCode, executed.body).toBe(200);
+  };
+  return { ...prepared, refund, cancelDestination };
+}
+
+it('applies the original organizer-cancellation terms only after a recorded destination cancellation', async () => {
+  const { app, order, refund, cancelDestination } = await approvedAfterCutoff();
   expect((await refund('goodwill')).statusCode).toBe(400);
+  const uncancelled = await refund('organizer_cancellation');
+  expect(uncancelled.statusCode).toBe(409);
+  expect(uncancelled.json().error).toContain('recorded cancellation');
+  await cancelDestination();
   const cancelled = await refund('organizer_cancellation');
   expect(cancelled.statusCode, cancelled.body).toBe(200);
   expect((await refund('organizer_cancellation')).json()).toEqual(cancelled.json());
   expect((await refund('withdrawal')).statusCode).toBe(409);
   const recorded = (await app.inject({ url: `/api/orders/${order.id}/refunds` })).json().refunds;
   expect(recorded).toEqual([expect.objectContaining({ id: cancelled.json().refundId, entryId: order.entries[0].id, amountCents: 5000, status: 'succeeded' })]);
+});
+
+it('keeps a zero-dollar withdrawal settlement when cancellation terms are requested later', async () => {
+  const { app, order, refund, cancelDestination } = await approvedAfterCutoff();
+  const settled = await refund('withdrawal');
+  expect(settled.statusCode, settled.body).toBe(200);
+  expect(settled.json()).toEqual({ refundId: null });
+  await cancelDestination();
+  expect((await refund('organizer_cancellation')).statusCode).toBe(409);
+  expect((await refund('withdrawal')).json()).toEqual({ refundId: null });
+  expect((await app.inject({ url: `/api/orders/${order.id}/refunds` })).json().refunds).toEqual([]);
 });

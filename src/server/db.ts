@@ -1075,6 +1075,13 @@ export const MIGRATIONS: string[] = [
       AND (approved_at IS NULL OR declined_at IS NULL)
       AND (destination_entry_id IS NULL OR destination_entry_id <> source_entry_id)
     );`,
+  // 73: one recorded cash settlement per approved deferral, including a zero-dollar decision.
+  `ALTER TABLE direct_deferral_requests
+    ADD COLUMN settlement_terms text CHECK (settlement_terms IN ('withdrawal', 'organizer_cancellation')),
+    ADD COLUMN settled_at timestamptz,
+    ADD CONSTRAINT complete_deferral_settlement CHECK (
+      num_nonnulls(settlement_terms, settled_at) IN (0, 2) AND (settled_at IS NULL OR approved_at IS NOT NULL)
+    );`,
 ];
 
 /** timestamptz values come back as ISO 8601 UTC strings instead of Date objects. */

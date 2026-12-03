@@ -9,6 +9,7 @@ import { paidLine } from './orders';
 import type { PaymentProvider, ProviderEvent, ProviderRefund } from './payments';
 import { recordRefundNotice } from './email';
 import { eventLock, HttpError, type Repo } from './repo';
+import { cancellationClosed } from './cancellationClosure';
 
 /**
  * Refunds (ADR 0002, Phase 2). Simulated payments refund at once with no money moved. Stripe
@@ -255,14 +256,28 @@ export function createRefunds(db: Db, provider: PaymentProvider, clock: () => Da
         const origin = await db.get<{
           order_id: string; published_version: number; quote_json: Quote; source_entry_id: string;
           category_id: string; original_category_id: string | null; entry_cents: number; withdrawn_at: string | null;
+          destination_category_id: string; settlement_terms: string | null;
         }>(`
           SELECT o.id AS order_id, o.published_version, o.quote_json, d.source_entry_id,
-            source.category_id, source.original_category_id, d.entry_cents, destination.withdrawn_at
+            source.category_id, source.original_category_id, d.entry_cents, destination.withdrawn_at,
+            destination.category_id AS destination_category_id, d.settlement_terms
           FROM direct_deferral_requests d JOIN order_entries source ON source.id = d.source_entry_id
           JOIN orders o ON o.id = source.order_id JOIN order_entries destination ON destination.id = d.destination_entry_id
           WHERE d.id = $1 AND d.source_event_id = $2 AND destination.status = 'withdrawn'
         `, [requestId, eventId]);
         if (!origin?.withdrawn_at) throw new HttpError(409, 'Withdraw the destination entry before applying the original refund policy.');
+        const clientRequestId = `deferral-${requestId}`;
+        if (origin.settlement_terms) {
+          if (origin.settlement_terms !== reason) throw new HttpError(409, 'This deferral was already settled under different terms.');
+          const prior = await db.get<{ id: string }>(`SELECT id FROM refunds WHERE order_id = $1 AND request_json->>'clientRequestId' = $2`, [origin.order_id, clientRequestId]);
+          return { refundId: prior?.id ?? null };
+        }
+        if (reason === 'organizer_cancellation') {
+          const destination = await repo.getPublished(linked.destination_event_id);
+          if (!await cancellationClosed(db, linked.destination_event_id, destination.config, [origin.destination_category_id])) {
+            throw new HttpError(409, 'Organizer-cancellation terms need a recorded cancellation of the destination race.');
+          }
+        }
         const config = await repo.getVersion(eventId, origin.published_version);
         const line = paidLine(origin.quote_json, origin);
         const raceDate = config.days.find((day) => day.id === line?.dayId)?.date;
@@ -270,16 +285,12 @@ export function createRefunds(db: Db, provider: PaymentProvider, clock: () => Da
         const withdrawnOn = todayIn(config.event.timeZone, new Date(origin.withdrawn_at));
         const entitlement = refundPolicyEntitlement(config.registration.refundRules, raceDate, withdrawnOn, origin.entry_cents, reason);
         if (!entitlement || entitlement.returnAs !== 'cash') throw new HttpError(409, 'The original purchase requires a separate refund review.');
-        const clientRequestId = `deferral-${requestId}`;
-        if (!entitlement.amountCents) {
-          const settled = await db.get(`SELECT 1 FROM refunds WHERE order_id = $1 AND request_json->>'clientRequestId' = $2`, [origin.order_id, clientRequestId]);
-          if (settled) throw new HttpError(409, 'This deferral was already settled with a refund.');
-          return { refundId: null };
-        }
-        return requestRefund(origin.order_id, {
+        const result = entitlement.amountCents ? await requestRefund(origin.order_id, {
           clientRequestId, entryId: origin.source_entry_id, amountCents: entitlement.amountCents,
           reason: reason === 'withdrawal' ? 'Withdrawal after an approved direct deferral' : 'Organizer cancellation after an approved direct deferral',
-        }, accountId, 'deferral');
+        }, accountId, 'deferral') : { refundId: null };
+        await db.run('UPDATE direct_deferral_requests SET settlement_terms = $2, settled_at = $3 WHERE id = $1', [requestId, reason, nowIso()]);
+        return result;
       });
     },
 
