@@ -636,6 +636,26 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
       });
     },
 
+    /** Finalizes a hold inside the caller's deferral transaction without initiating a payment. */
+    async confirmDeferredHold(orderId: string, acceptedAt: string) {
+      const row = await orderRow(orderId);
+      if (!row || row.status !== 'held') throw new HttpError(409, 'The destination hold is no longer available.');
+      const t = nowIso();
+      const deferredQuote: Quote = {
+        ...row.quote_json,
+        lines: row.quote_json.lines.map((line) => ({ ...line, priceCents: 0, discountCents: 0, totalCents: 0 })),
+        subtotalCents: 0, discountCents: 0, entriesTotalCents: 0, totalCents: 0,
+      };
+      await db.run(`
+        UPDATE orders SET status = 'confirmed', quote_json = $2, total_cents = 0, check_in_code = $3,
+          confirmed_at = $4, updated_at = $4,
+          waiver_evidence_json = jsonb_set(waiver_evidence_json, '{acceptedAt}', to_jsonb($5::text))
+        WHERE id = $1
+      `, [orderId, JSON.stringify(deferredQuote), checkInCode(), t, acceptedAt]);
+      await db.run(`UPDATE order_entries SET status = 'confirmed', license_reviewed = false,
+        license_review_note = NULL, license_reviewed_at = NULL WHERE order_id = $1`, [orderId]);
+    },
+
     getOrder: view,
 
     /** Several orders in one batch of queries, keyed by order ID. An unknown ID is left out. */

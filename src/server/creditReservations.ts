@@ -68,3 +68,12 @@ export async function reserveDemoCredit(db: Db, eventId: string, orderId: string
     return { creditCents: allocation.creditCents, cashCents: allocation.cashCents };
   });
 }
+
+export async function hasOrderCredit(db: Db, orderId: string, redeemedOnly = false): Promise<boolean> {
+  return Boolean(await db.get(`
+    SELECT 1 FROM rider_credit_reservations r
+    JOIN order_entries e ON e.id = r.entry_id
+    WHERE e.order_id = $1 AND (NOT $2::boolean OR r.redeemed_at IS NOT NULL)
+    LIMIT 1
+  `, [orderId, redeemedOnly]));
+}

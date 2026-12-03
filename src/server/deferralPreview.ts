@@ -1,3 +1,4 @@
+import { hasOrderCredit } from './creditReservations';
 import { checkSelection, checkSignature, fullCategoryGuidance, profileOf, type RiderDetails, type WaiverAcceptance } from '../shared/checkout';
 import { checkExtras, EMPTY_EXTRAS } from '../shared/categoryExtras';
 import { isResearchExample, RESEARCH_REGISTRATION_MESSAGE } from '../shared/researchExamples';
@@ -6,6 +7,7 @@ import { newId } from '../shared/factory';
 import type { Db } from './db';
 import { paidLine, type Orders } from './orders';
 import { eventLock, HttpError, type Repo } from './repo';
+import { orderHasApprovedDeferral } from './deferralSettlement';
 import { simulatedPaymentEvidence } from './simulatedPaymentEvidence';
 
 type SourceEntry = {
@@ -86,7 +88,7 @@ export async function previewDemoDeferral(db: Db, repo: Repo, orders: Orders, ac
 }
 
 export async function requestDemoDeferral(db: Db, repo: Repo, orders: Orders, accountId: string, entryId: string,
-  target: DeferralTarget & { expectedEntryCents: number; waiver: WaiverAcceptance }) {
+  target: DeferralTarget & { expectedEntryCents: number; waiver: WaiverAcceptance }, requestedAt: string) {
   return db.transaction(async () => {
     const entry = await db.get<{ event_id: string }>(`
       SELECT e.event_id FROM order_entries e JOIN orders o ON o.id = e.order_id
@@ -109,14 +111,40 @@ export async function requestDemoDeferral(db: Db, repo: Repo, orders: Orders, ac
     const id = newId('deferral');
     const inserted = await db.run(`
       INSERT INTO direct_deferral_requests
-      (id, source_entry_id, source_event_id, destination_event_id, destination_category_id, destination_version, requested_by, racing_age, entry_cents, waiver_json)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+      (id, source_entry_id, source_event_id, destination_event_id, destination_category_id, destination_version, requested_by, racing_age, entry_cents, waiver_json, requested_at)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
       ON CONFLICT (source_entry_id) DO NOTHING
     `, [id, entryId, source.event_id, target.eventId, target.categoryId, live.publishedVersion, accountId, target.racingAge,
-      target.expectedEntryCents, JSON.stringify(target.waiver)]);
+      target.expectedEntryCents, JSON.stringify(target.waiver), requestedAt]);
     if (!inserted) throw new HttpError(409, 'A request already exists for this entry.');
     return { id, status: 'requested' as const };
   });
+}
+
+export async function riderDemoDeferral(db: Db, accountId: string, entryId: string) {
+  const request = await db.get<{
+    id: string; requested_at: string; declined_at: string | null; approved_at: string | null;
+    destination_event_id: string; destination_category_id: string; destination_order_id: string | null;
+  }>(`
+    SELECT d.id, d.requested_at, d.declined_at, d.approved_at, d.destination_event_id, d.destination_category_id,
+      destination.order_id AS destination_order_id
+    FROM direct_deferral_requests d
+    JOIN order_entries source ON source.id = d.source_entry_id
+    JOIN orders purchase ON purchase.id = source.order_id
+    LEFT JOIN order_entries destination ON destination.id = d.destination_entry_id
+    WHERE d.source_entry_id = $1 AND d.requested_by = $2
+      AND purchase.account_id = $2 AND purchase.self_registration_account_id = $2
+  `, [entryId, accountId]);
+  if (!request) throw new HttpError(404, 'Deferral request not found.');
+  return {
+    id: request.id,
+    status: request.approved_at ? 'approved' : request.declined_at ? 'declined' : 'requested',
+    requestedAt: request.requested_at,
+    decisionAt: request.approved_at ?? request.declined_at,
+    destinationEventId: request.destination_event_id,
+    destinationCategoryId: request.destination_category_id,
+    destinationOrderId: request.destination_order_id,
+  };
 }
 
 export async function reviewDemoDeferral(db: Db, repo: Repo, orders: Orders, eventId: string, requestId: string,
@@ -146,7 +174,7 @@ export async function reviewDemoDeferral(db: Db, repo: Repo, orders: Orders, eve
   if (!preview.samePrice || preview.sourceEntryCents !== request.entry_cents) problems.push('The prices no longer match.');
   if (preview.requiresGuardian) problems.push('The destination needs a guardian waiver.');
   const evidence = await simulatedPaymentEvidence(db, source.order_id, source.total_cents);
-  const sourcePaymentChecksPassed = evidence.recordedTotal && !evidence.providerEvidence && !evidence.hasRefundHistory;
+  const sourcePaymentChecksPassed = evidence.recordedTotal && !evidence.providerEvidence && !evidence.hasRefundHistory && !await hasOrderCredit(db, source.order_id, true);
 
   return {
     destination: preview.destination,
@@ -183,5 +211,63 @@ export async function declineDemoDeferral(db: Db, eventId: string, requestId: st
       `, [eventId, requestId, accountId, time, reason]);
     }
     return { id: requestId, status: 'declined' as const };
+  });
+}
+
+/** Local approval for a standalone simulated purchase. The source and destination commit together. */
+export async function approveDemoDeferral(db: Db, repo: Repo, orders: Orders, eventId: string, requestId: string,
+  accountId: string, time: string, authorize: (eventId: string) => Promise<unknown>) {
+  return db.transaction(async () => {
+    const target = await db.get<{ destination_event_id: string }>(
+      'SELECT destination_event_id FROM direct_deferral_requests WHERE source_event_id = $1 AND id = $2',
+      [eventId, requestId]);
+    if (!target) throw new HttpError(404, 'Deferral request not found.');
+    const eventIds = [eventId, target.destination_event_id].sort();
+    for (const id of eventIds) await db.lock(eventLock(id));
+    for (const id of eventIds) await authorize(id);
+    const request = await db.get<{
+      source_entry_id: string; requested_by: string; destination_category_id: string; destination_version: number;
+      racing_age: number; entry_cents: number; waiver_json: WaiverAcceptance; requested_at: string;
+      declined_at: string | null; destination_entry_id: string | null;
+    }>('SELECT * FROM direct_deferral_requests WHERE source_event_id = $1 AND id = $2', [eventId, requestId]);
+    if (!request) throw new HttpError(404, 'Deferral request not found.');
+    if (request.declined_at) throw new HttpError(409, 'This request was already declined.');
+    if (request.destination_entry_id) return { id: requestId, status: 'approved' as const, destinationEntryId: request.destination_entry_id };
+    const { source, sourceConfig, live, preview } = await checkDestination(db, repo, orders, request.requested_by, request.source_entry_id, {
+      eventId: target.destination_event_id, categoryId: request.destination_category_id, racingAge: request.racing_age,
+    });
+    if (!preview.destinationAvailable || preview.requiresGuardian || !preview.samePrice || preview.sourceEntryCents !== request.entry_cents
+      || live.publishedVersion !== request.destination_version) throw new HttpError(409, 'The destination changed after the rider requested this move.');
+    if (!sourceConfig.registration.directDeferralsEnabled || source.quote_json.lines.length !== 1 || source.quote_json.bundle
+      || source.total_cents !== request.entry_cents || source.original_category_id || !source.rider_json.email.toLowerCase().endsWith('.test')) {
+      throw new HttpError(409, 'This purchase needs manual review before it can be moved.');
+    }
+    if (sourceConfig.registration.refundRules?.returnAs !== 'cash') {
+      throw new HttpError(409, 'This local approval needs an original cash refund policy.');
+    }
+    await db.lock(`refunds:${source.order_id}`);
+    const evidence = await simulatedPaymentEvidence(db, source.order_id, source.total_cents);
+    if (!evidence.recordedTotal || evidence.providerEvidence || evidence.hasRefundHistory || await hasOrderCredit(db, source.order_id, true) || await orderHasApprovedDeferral(db, source.order_id)) {
+      throw new HttpError(409, 'Reconcile the original payment before moving this entry.');
+    }
+    if (await db.get('SELECT 1 FROM check_ins WHERE order_id = $1 LIMIT 1', [source.order_id])) {
+      throw new HttpError(409, 'The original entry has already been checked in.');
+    }
+    const destination = await orders.createOrder(target.destination_event_id, {
+      clientRequestId: newId('deferral'),
+      categoryIds: [request.destination_category_id],
+      selfRegistrationConfirmed: true,
+      rider: { ...source.rider_json, racingAge: request.racing_age },
+      waiver: request.waiver_json,
+    }, request.requested_by);
+    if (destination.totalCents !== request.entry_cents) throw new HttpError(409, 'The destination price changed.');
+    await orders.confirmDeferredHold(destination.id, request.requested_at);
+    await orders.withdrawEntry(request.source_entry_id, 'Approved direct deferral to a later event');
+    const destinationEntryId = destination.entries[0].id;
+    await db.run(`
+      UPDATE direct_deferral_requests SET destination_entry_id = $3, approved_by = $4, approved_at = $5
+      WHERE id = $1 AND source_event_id = $2
+    `, [requestId, eventId, destinationEntryId, accountId, time]);
+    return { id: requestId, status: 'approved' as const, destinationEntryId };
   });
 }

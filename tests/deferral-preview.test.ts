@@ -7,7 +7,7 @@ import { as } from './support/auth';
 import { testApp, testDatabaseUrl } from './support/db';
 import { publishReviewed } from './support/publish';
 
-it('previews a later same-organization destination and leaves the original entry intact', async () => {
+async function preparedDeferral(refundRules = REFUND_TEMPLATES.credit_only.rules) {
   const databaseUrl = await testDatabaseUrl();
   const { app } = await testApp({ databaseUrl, now: () => new Date('2027-03-01T18:00:00Z') });
   const loaded = await app.inject({ method: 'POST', url: '/api/demo' });
@@ -15,7 +15,7 @@ it('previews a later same-organization destination and leaves the original entry
   const eventUrl = `/api/events/${eventId}`;
   const initial = (await app.inject({ url: eventUrl })).json<{ config: EventConfig; revision: number }>();
   initial.config.registration.directDeferralsEnabled = true;
-  initial.config.registration.refundRules = REFUND_TEMPLATES.credit_only.rules;
+  initial.config.registration.refundRules = refundRules;
   initial.config.registration.refundPolicy = 'Original fictional purchase terms.';
   const sourceSave = await app.inject({ method: 'PUT', url: `${eventUrl}/config`, payload: initial });
   expect(sourceSave.statusCode, sourceSave.body).toBe(200);
@@ -57,6 +57,11 @@ it('previews a later same-organization destination and leaves the original entry
   const preview = (payload = input, headers = rider) => app.inject({
     method: 'POST', url: `/api/rider/order-entries/${order.entries[0].id}/demo-deferral-preview`, headers, payload,
   });
+  return { app, databaseUrl, eventId, eventUrl, target, targetUrl, category, reserve, rider, other, order, input, preview };
+}
+
+it('previews a later same-organization destination and leaves the original entry intact', async () => {
+  const { app, databaseUrl, eventId, eventUrl, target, targetUrl, category, reserve, rider, other, order, input, preview } = await preparedDeferral();
   expect((await preview(input, other)).statusCode).toBe(404);
   expect((await preview({ ...input, eventId })).statusCode).toBe(422);
   const outside = await app.inject({ method: 'POST', url: '/api/organizations', payload: { name: 'Fictional Outside Club' } });
@@ -89,6 +94,14 @@ it('previews a later same-organization destination and leaves the original entry
   expect(simultaneous.map((result) => result.statusCode).sort()).toEqual([201, 409]);
   const request = simultaneous.find((result) => result.statusCode === 201)!.json();
   expect(request.status).toBe('requested');
+  const riderStatus = `/api/rider/order-entries/${order.entries[0].id}/demo-deferral-requests`;
+  expect((await app.inject({ url: riderStatus, headers: other })).statusCode).toBe(404);
+  const pending = await app.inject({ url: riderStatus, headers: rider });
+  expect(pending.headers['cache-control']).toBe('no-store');
+  expect(pending.json()).toEqual({
+    id: request.id, status: 'requested', requestedAt: '2027-03-01T18:00:00.000Z', decisionAt: null,
+    destinationEventId: target.id, destinationCategoryId: input.categoryId, destinationOrderId: null,
+  });
   const queue = `${eventUrl}/demo-deferral-requests`;
   expect((await app.inject({ url: queue, headers: other })).statusCode).toBe(404);
   const queued = (await app.inject({ url: queue })).json();
@@ -112,6 +125,9 @@ it('previews a later same-organization destination and leaves the original entry
       notes: 'Original fictional purchase terms.',
     },
   });
+  const needsCreditSupport = await app.inject({ method: 'POST', url: `${review}/approve` });
+  expect(needsCreditSupport.statusCode).toBe(409);
+  expect(needsCreditSupport.json().error).toContain('original cash refund policy');
   const refund = await app.inject({
     method: 'POST', url: `/api/orders/${order.id}/refunds`,
     payload: { entryId: order.entries[0].id, paymentRef: null, amountCents: 100, reason: 'Fictional reconciliation test', clientRequestId: 'deferral-source-return' },
@@ -172,6 +188,73 @@ it('previews a later same-organization destination and leaves the original entry
   expect((await decline('Different explanation')).statusCode).toBe(409);
   expect((await app.inject({ url: queue })).json()).toEqual([]);
   expect((await app.inject({ url: review })).statusCode).toBe(404);
+  expect((await app.inject({ url: riderStatus, headers: rider })).json()).toEqual({
+    ...pending.json(), status: 'declined', decisionAt: '2027-03-01T18:00:00.000Z',
+  });
   const original = await app.inject({ url: `/api/orders/${order.id}`, headers: rider });
   expect(original.json()).toMatchObject({ status: 'confirmed', entries: [{ id: order.entries[0].id, status: 'confirmed' }] });
+});
+
+it('moves a confirmed entry atomically when staff approve and records the original purchase only once', async () => {
+  const { app, databaseUrl, eventUrl, target, targetUrl, rider, other, order, input } = await preparedDeferral(REFUND_TEMPLATES.tiered.rules);
+  const submitted = await app.inject({
+    method: 'POST', url: `/api/rider/order-entries/${order.entries[0].id}/demo-deferral-requests`, headers: rider,
+    payload: { ...input, expectedEntryCents: 5000, waiver: {
+      version: target.config.registration.waiverVersion, read: true, agreed: true, signatureName: 'Fictional Rider', signerRole: 'rider',
+    } },
+  });
+  expect(submitted.statusCode, submitted.body).toBe(201);
+  const request = submitted.json();
+  const path = `${eventUrl}/demo-deferral-requests/${request.id}`;
+  const approve = (headers?: Record<string, string>) => app.inject({ method: 'POST', url: `${path}/approve`, headers });
+  expect((await approve(other)).statusCode).toBe(404);
+  const transactionCheck = openDb(databaseUrl);
+  try {
+    await transactionCheck.run(`
+      CREATE FUNCTION reject_test_deferral() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        RAISE EXCEPTION 'Simulated audit write failure';
+      END;
+      $$;
+      CREATE TRIGGER reject_test_deferral BEFORE UPDATE ON direct_deferral_requests
+        FOR EACH ROW EXECUTE FUNCTION reject_test_deferral();
+    `);
+    expect((await approve()).statusCode).toBe(500);
+    expect((await app.inject({ url: `${targetUrl}/orders` })).json()).toEqual([]);
+    expect((await app.inject({ url: `/api/orders/${order.id}`, headers: rider })).json()).toMatchObject({
+      entries: [{ status: 'confirmed' }],
+    });
+    await transactionCheck.run('DROP TRIGGER reject_test_deferral ON direct_deferral_requests');
+  } finally {
+    await transactionCheck.close();
+  }
+  const approvals = await Promise.all([approve(), approve()]);
+  for (const result of approvals) expect(result.statusCode, result.body).toBe(200);
+  const approved = approvals[0].json();
+  expect(approved).toMatchObject({ id: request.id, status: 'approved' });
+  expect(approvals[1].json()).toEqual(approved);
+  expect((await app.inject({ url: `/api/orders/${order.id}`, headers: rider })).json()).toMatchObject({
+    totalCents: 5000, entries: [{ status: 'withdrawn' }],
+  });
+  const destination = (await app.inject({ url: `${targetUrl}/orders` })).json();
+  expect(destination).toHaveLength(1);
+  expect(destination[0]).toMatchObject({
+    status: 'confirmed', totalCents: 0, checkInCode: expect.any(String),
+    waiverEvidence: { acceptedAt: '2027-03-01T18:00:00.000Z' },
+    entries: [{ id: approved.destinationEntryId, status: 'confirmed', licenseReviewed: false }],
+  });
+  expect((await app.inject({ url: `${eventUrl}/demo-deferral-requests` })).json()).toEqual([]);
+  const riderStatus = await app.inject({ url: `/api/rider/order-entries/${order.entries[0].id}/demo-deferral-requests`, headers: rider });
+  expect(riderStatus.json()).toEqual({
+    id: request.id, status: 'approved', requestedAt: '2027-03-01T18:00:00.000Z', decisionAt: '2027-03-01T18:00:00.000Z',
+    destinationEventId: target.id, destinationCategoryId: input.categoryId, destinationOrderId: destination[0].id,
+  });
+  expect((await app.inject({ url: `${eventUrl}/summary` })).json()).toMatchObject({ money: { receivedCents: 5000 } });
+  expect((await app.inject({ url: `${targetUrl}/summary` })).json()).toMatchObject({ money: { receivedCents: 0 } });
+  const db = openDb(databaseUrl);
+  try {
+    expect(await db.get('SELECT 1 FROM payment_attempts WHERE order_id = $1', [destination[0].id])).toBeUndefined();
+  } finally {
+    await db.close();
+  }
 });

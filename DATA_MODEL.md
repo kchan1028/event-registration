@@ -391,7 +391,7 @@ The working draft of an event and a pointer to its current published version.
 
 ### direct_deferral_requests
 
-A pending request links one confirmed source entry to a destination event, category and published version. The unique source entry allows one request. The row also stores the requesting account, the racing age declared for the destination, the matched discounted entry amount, the accepted destination waiver and the request timestamp. It reserves no place and carries no payment. A decline fills in the staff account, timestamp and reason together. An approval records the staff account, timestamp and destination entry together. The request cannot hold both decisions. The source entry still identifies the original order and its accepted purchase terms.
+A pending request links one confirmed source entry to a destination event, category and published version. The unique source entry allows one request. The row also stores the requesting account, the racing age declared for the destination, the matched discounted entry amount, the accepted destination waiver and the request timestamp. It reserves no place and carries no payment. A decline fills in the staff account, timestamp and reason together. An approval records the staff account, timestamp and destination entry together. The request cannot hold both decisions. The source entry still identifies the original order and its accepted purchase terms. A local approval creates a confirmed destination order with a zero total, no payment attempt and license review due, and withdraws the source entry in the same transaction. The original order keeps the only payment record.
 
 
 ### event_versions
