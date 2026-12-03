@@ -10,6 +10,8 @@
 // @covers src/server/refunds.ts
 // @covers src/server/cancellationClosure.ts
 // @covers src/server/cancellationFinancialPreflight.ts
+// @covers src/server/checkin.ts
+// @covers src/shared/checkin.ts
 import type { APIRequestContext } from '@playwright/test';
 import pg from 'pg';
 import { expect, test, type Page } from './fixtures';
@@ -519,6 +521,10 @@ test('staff review keeps the purchased refund terms and blocks a destination tha
   expect(reviewText).not.toContain(riderEmail);
   expect(reviewText).not.toContain('Fictional Rider');
 
+  const approval = await page.request.post(`${reviewUrl}/approve`);
+  expect(approval.status(), await approval.text()).toBe(409);
+  expect((await approval.json()).error).toBe('This local approval needs an original cash refund policy.');
+
   const financeContext = await browser.newContext({ baseURL, extraHTTPHeaders: { Authorization: `Bearer test:${financeEmail}` } });
   try {
     expect((await financeContext.request.get('/api/me')).status()).toBe(200);
@@ -927,8 +933,54 @@ async function requestDeferralForSettlement(page: Page, daysBefore: number) {
   });
   expect(submitted.status(), await submitted.text()).toBe(201);
   const requestUrl = `${sourceUrl}/demo-deferral-requests/${(await submitted.json()).id}`;
-  return { source, sourceOrder, target, rider, requestUrl };
+  return { source, sourceOrder, target, rider, requestUrl, sourceUrl, sourceConfig: config as EventConfig };
 }
+
+test('checking in the original entry blocks deferral approval', { tag: '@smoke' }, async ({ page }) => {
+  const { source, target, rider, requestUrl, sourceUrl, sourceConfig } = await requestDeferralForSettlement(page, 7);
+  const before = await page.request.get(requestUrl);
+  expect(before.status(), await before.text()).toBe(200);
+  expect(await before.json()).toMatchObject({ approvalRestrictions: [] });
+
+  const license = await page.request.post(`/api/order-entries/${source.entryId}/license-review`, { data: {} });
+  expect(license.status(), await license.text()).toBe(200);
+  const sourceCategory = category(sourceConfig, 'RR-M35-34');
+  const race = sourceConfig.races.find((item) => item.id === sourceCategory.raceId);
+  if (!race) throw new Error('Missing source race');
+  const bibSettings = await page.request.put(`${sourceUrl}/bib-settings`, {
+    data: { scope: 'weekend', ranges: [{ scope: 'weekend', first: 100, last: 199 }] },
+  });
+  expect(bibSettings.status(), await bibSettings.text()).toBe(200);
+  const batch = { dayId: race.dayId, orderIds: [source.id] };
+  const bibPlan = await page.request.post(`${sourceUrl}/bibs/preview`, { data: batch });
+  expect(bibPlan.status(), await bibPlan.text()).toBe(200);
+  const { fingerprint } = await bibPlan.json();
+  const bib = await page.request.post(`${sourceUrl}/bibs/apply`, { data: { ...batch, fingerprint } });
+  expect(bib.status(), await bib.text()).toBe(200);
+  const checkIn = await page.request.post(`${sourceUrl}/check-in/${source.id}`, {
+    data: { dayId: race.dayId },
+  });
+  expect(checkIn.status(), await checkIn.text()).toBe(200);
+
+  const restriction = 'The original entry has already been checked in.';
+  const review = await page.request.get(requestUrl);
+  expect(review.status(), await review.text()).toBe(200);
+  expect(await review.json()).toMatchObject({
+    destinationChecksPassed: true,
+    sourcePaymentChecksPassed: true,
+    problems: [],
+    approvalRestrictions: [restriction],
+  });
+  const approval = await page.request.post(`${requestUrl}/approve`);
+  expect(approval.status(), await approval.text()).toBe(409);
+  expect((await approval.json()).error).toBe(restriction);
+  const original = await page.request.get(`/api/orders/${source.id}`, { headers: rider });
+  expect(original.status(), await original.text()).toBe(200);
+  expect(await original.json()).toMatchObject({ entries: [{ id: source.entryId, status: 'confirmed' }] });
+  const destination = await page.request.get(`/api/events/${target.id}/orders`);
+  expect(destination.status(), await destination.text()).toBe(200);
+  expect(await destination.json()).toEqual([]);
+});
 
 test('staff move a fictional rider and refund only the original purchase after withdrawal', async ({ page }) => {
   const { source, sourceOrder, target, rider, requestUrl } = await requestDeferralForSettlement(page, 7);
