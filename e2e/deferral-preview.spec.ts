@@ -3,7 +3,11 @@
 // @covers src/server/app.ts
 // @covers src/server/db.ts
 // @covers src/shared/schema.ts
+// @covers src/server/deferralSettlement.ts
+// @covers src/server/refunds.ts
+// @covers src/server/cancellationFinancialPreflight.ts
 import type { APIRequestContext } from '@playwright/test';
+import pg from 'pg';
 import { expect, test, type Page } from './fixtures';
 import { publishReviewed } from './support/publish';
 
@@ -626,6 +630,118 @@ test('staff review flags an original payment with a recorded refund without expo
   expect(flaggedText).not.toContain('deferral-payment-check-refund');
   expect(flaggedText).not.toContain(riderEmail);
 });
+
+test('an approved deferral links both purchases and blocks ordinary refunds, decline and cancellation settlement', { tag: '@smoke' }, async ({ page }) => {
+  test.setTimeout(120_000);
+  const riderEmail = 'deferral-link-rider@example.test';
+  const rider = { Authorization: `Bearer test:${riderEmail}` };
+  const demo = await page.request.post('/api/demo');
+  expect(demo.status()).toBe(201);
+  const { eventId } = await demo.json();
+  const eventUrl = `/api/events/${eventId}`;
+  const sourceDraft = await (await page.request.get(eventUrl)).json();
+  sourceDraft.config.registration.directDeferralsEnabled = true;
+  expect((await page.request.put(`${eventUrl}/config`, {
+    data: { config: sourceDraft.config, revision: sourceDraft.revision },
+  })).status()).toBe(200);
+  expect((await publishReviewed(page.request, eventUrl, { acknowledgeWarnings: true })).status()).toBe(200);
+  const sourceLive = await (await page.request.get(`/api/public/events/${eventId}`)).json();
+  const sourceConfig = sourceLive.config as EventConfig;
+  const today = sourceLive.today as string;
+  const sourceFirst = sourceConfig.days.map((day) => day.date).sort()[0];
+  const laterShift = (Date.parse(addDays(sourceFirst > today ? sourceFirst : today, 30)) - Date.parse(sourceFirst)) / 86_400_000;
+  const later = await publishCopy(page, eventUrl, 'Fictional Linked Destination', (config) => shiftDays(config, laterShift));
+  const laterCategory = category(later.config, 'RR-M35-34');
+  const source = await place(page.request, eventId, sourceConfig, rider, riderEmail, 'link-source', true);
+
+  const preview = await previewOf(page.request, source.entryId, { eventId: later.id, categoryId: laterCategory.id, racingAge: 40 }, rider);
+  const previewText = await preview.text();
+  expect(preview.status(), previewText).toBe(200);
+  const submission = await page.request.post(`/api/rider/order-entries/${source.entryId}/demo-deferral-requests`, {
+    headers: rider,
+    data: {
+      eventId: later.id, categoryId: laterCategory.id, racingAge: 40,
+      expectedEntryCents: JSON.parse(previewText).sourceEntryCents,
+      waiver: { version: later.config.registration.waiverVersion, read: true, agreed: true, signatureName: 'Fictional Rider', signerRole: 'rider' },
+    },
+  });
+  expect(submission.status(), await submission.text()).toBe(201);
+  const requestId = (await submission.json()).id as string;
+  const queueUrl = `${eventUrl}/demo-deferral-requests`;
+  const reviewUrl = `${queueUrl}/${requestId}`;
+  expect((await (await page.request.get(queueUrl)).json()).map((row: { id: string }) => row.id)).toEqual([requestId]);
+  // The destination purchase stands in for the entry an approval would place.
+  const destination = await place(page.request, later.id, later.config, rider, riderEmail, 'link-destination', true);
+
+  const preflightOf = async (targetEventId: string, ref: string) => {
+    const previewed = await page.request.post(`/api/events/${targetEventId}/cancellation-confirmation-preview`, { data: { scope: 'event' } });
+    const previewedText = await previewed.text();
+    expect(previewed.status(), previewedText).toBe(200);
+    const body = JSON.parse(previewedText);
+    const plan = await page.request.post(`/api/events/${targetEventId}/cancellation-confirmations`, {
+      data: { clientRequestId: `deferral-link-${ref}-${targetEventId}`.slice(0, 64), selection: body.preview.selection, previewFingerprint: body.fingerprint, reason: 'Fictional deferral link review', acknowledgePlanOnly: true },
+    });
+    const planText = await plan.text();
+    expect(plan.status(), planText).toBe(200);
+    const assessed = await page.request.get(`/api/events/${targetEventId}/cancellation-confirmations/${JSON.parse(planText).id}/financial-preflight`);
+    const assessedText = await assessed.text();
+    expect(assessed.status(), assessedText).toBe(200);
+    return JSON.parse(assessedText) as { status: string; blockers: { code: string; orderId?: string; entryId?: string }[] };
+  };
+  const linkBlocker = (orderId: string) => ({ code: 'allocation_review', orderId });
+  expect((await preflightOf(eventId, 'before')).blockers).not.toContainEqual(linkBlocker(source.id));
+  expect((await preflightOf(later.id, 'before')).blockers).not.toContainEqual(linkBlocker(destination.id));
+
+  await withDb(async (client) => {
+    // An approval must carry who approved it, when, and the destination entry together.
+    await expect(client.query('UPDATE direct_deferral_requests SET approved_at = now() WHERE id = $1', [requestId]))
+      .rejects.toMatchObject({ code: '23514', constraint: 'complete_deferral_approval' });
+    await expect(client.query(`
+      UPDATE direct_deferral_requests SET approved_by = requested_by, approved_at = now(), destination_entry_id = source_entry_id WHERE id = $1
+    `, [requestId])).rejects.toMatchObject({ code: '23514', constraint: 'complete_deferral_approval' });
+    await client.query(`
+      UPDATE direct_deferral_requests SET approved_by = requested_by, approved_at = now(), destination_entry_id = $2 WHERE id = $1
+    `, [requestId, destination.entryId]);
+  });
+
+  expect(await (await page.request.get(queueUrl)).json()).toEqual([]);
+  const closed = await page.request.get(reviewUrl);
+  expect(closed.status()).toBe(404);
+  expect((await closed.json()).error).toBe('Deferral request not found.');
+  const declined = await page.request.post(`${reviewUrl}/decline`, { data: { reason: 'Destination is full.' } });
+  expect(declined.status()).toBe(409);
+  expect((await declined.json()).error).toBe('This request was already approved.');
+
+  for (const [ref, order] of [['source', source], ['destination', destination]] as const) {
+    const refund = await page.request.post(`/api/orders/${order.id}/refunds`, {
+      data: { clientRequestId: `deferral-link-refund-${ref}`, entryId: null, paymentRef: null, amountCents: 100, reason: 'Fictional ordinary refund attempt' },
+    });
+    const refundText = await refund.text();
+    expect(refund.status(), refundText).toBe(409);
+    expect(JSON.parse(refundText).error).toBe('This purchase is linked to an approved deferral. Refund it through the linked deferral workflow.');
+    const after = await (await page.request.get(`/api/orders/${order.id}`, { headers: rider })).json();
+    expect(after).toMatchObject({ status: 'confirmed', entries: [{ id: order.entryId, status: 'confirmed' }] });
+  }
+
+  const sourcePreflight = await preflightOf(eventId, 'after');
+  expect(sourcePreflight.status).toBe('blocked');
+  expect(sourcePreflight.blockers).toContainEqual(linkBlocker(source.id));
+  const destinationPreflight = await preflightOf(later.id, 'after');
+  expect(destinationPreflight.status).toBe('blocked');
+  expect(destinationPreflight.blockers).toContainEqual(linkBlocker(destination.id));
+});
+
+async function withDb<T>(run: (client: pg.Client) => Promise<T>): Promise<T> {
+  const url = new URL(process.env.E2E_DATABASE_URL ?? 'postgres://cyclereg:cyclereg@127.0.0.1:5432/cyclereg_e2e');
+  expect(['localhost', '127.0.0.1', '::1', '[::1]']).toContain(url.hostname);
+  const client = new pg.Client({ connectionString: url.toString() });
+  await client.connect();
+  try {
+    return await run(client);
+  } finally {
+    await client.end();
+  }
+}
 
 type PriceChange = { effectiveFrom: string; cents: number };
 type Category = {
