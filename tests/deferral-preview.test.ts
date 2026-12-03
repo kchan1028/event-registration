@@ -311,3 +311,29 @@ it.each([[-10, 2500], [-3, 0]])('uses the original refund deadline for withdrawa
     expect(recorded[0]).toMatchObject({ id: results[0].json().refundId, entryId: order.entries[0].id, amountCents, status: 'succeeded' });
   }
 });
+
+it('applies the original organizer-cancellation terms after the withdrawal cutoff', async () => {
+  const { app, eventUrl, originalDate, setDate, target, rider, order, input } = await preparedDeferral(REFUND_TEMPLATES.tiered.rules);
+  const submitted = await app.inject({
+    method: 'POST', url: `/api/rider/order-entries/${order.entries[0].id}/demo-deferral-requests`, headers: rider,
+    payload: { ...input, expectedEntryCents: 5000, waiver: {
+      version: target.config.registration.waiverVersion, read: true, agreed: true, signatureName: 'Fictional Rider', signerRole: 'rider',
+    } },
+  });
+  expect(submitted.statusCode, submitted.body).toBe(201);
+  const path = `${eventUrl}/demo-deferral-requests/${submitted.json().id}`;
+  const approval = await app.inject({ method: 'POST', url: `${path}/approve` });
+  expect(approval.statusCode, approval.body).toBe(200);
+  setDate(addDays(originalDate, -3));
+  const withdrawal = await app.inject({ method: 'POST', url: `/api/order-entries/${approval.json().destinationEntryId}/withdraw`,
+    payload: { reason: 'Fictional destination event cancelled' } });
+  expect(withdrawal.statusCode, withdrawal.body).toBe(200);
+  const refund = (reason: string) => app.inject({ method: 'POST', url: `${path}/refund`, payload: { reason } });
+  expect((await refund('goodwill')).statusCode).toBe(400);
+  const cancelled = await refund('organizer_cancellation');
+  expect(cancelled.statusCode, cancelled.body).toBe(200);
+  expect((await refund('organizer_cancellation')).json()).toEqual(cancelled.json());
+  expect((await refund('withdrawal')).statusCode).toBe(409);
+  const recorded = (await app.inject({ url: `/api/orders/${order.id}/refunds` })).json().refunds;
+  expect(recorded).toEqual([expect.objectContaining({ id: cancelled.json().refundId, entryId: order.entries[0].id, amountCents: 5000, status: 'succeeded' })]);
+});

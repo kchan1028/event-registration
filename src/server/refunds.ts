@@ -240,7 +240,9 @@ export function createRefunds(db: Db, provider: PaymentProvider, clock: () => Da
 
     request: (orderId: string, body: unknown, accountId: string) => requestRefund(orderId, body, accountId),
 
-    async refundDeferral(eventId: string, requestId: string, accountId: string, authorize: (eventId: string) => Promise<unknown>) {
+    /** One settlement per approved deferral, under the original purchase's withdrawal or organizer-cancellation terms. */
+    async refundDeferral(eventId: string, requestId: string, accountId: string, authorize: (eventId: string) => Promise<unknown>,
+      reason: 'withdrawal' | 'organizer_cancellation' = 'withdrawal') {
       if (provider.mode !== 'simulated') throw new HttpError(404, 'Deferral refunds are unavailable.');
       return db.transaction(async () => {
         const linked = await db.get<{ destination_event_id: string }>(
@@ -266,12 +268,17 @@ export function createRefunds(db: Db, provider: PaymentProvider, clock: () => Da
         const raceDate = config.days.find((day) => day.id === line?.dayId)?.date;
         if (!raceDate || line?.totalCents !== origin.entry_cents) throw new HttpError(409, 'Review the original purchase amount and race date.');
         const withdrawnOn = todayIn(config.event.timeZone, new Date(origin.withdrawn_at));
-        const entitlement = refundPolicyEntitlement(config.registration.refundRules, raceDate, withdrawnOn, origin.entry_cents, 'withdrawal');
+        const entitlement = refundPolicyEntitlement(config.registration.refundRules, raceDate, withdrawnOn, origin.entry_cents, reason);
         if (!entitlement || entitlement.returnAs !== 'cash') throw new HttpError(409, 'The original purchase requires a separate refund review.');
-        if (!entitlement.amountCents) return { refundId: null };
+        const clientRequestId = `deferral-${requestId}`;
+        if (!entitlement.amountCents) {
+          const settled = await db.get(`SELECT 1 FROM refunds WHERE order_id = $1 AND request_json->>'clientRequestId' = $2`, [origin.order_id, clientRequestId]);
+          if (settled) throw new HttpError(409, 'This deferral was already settled with a refund.');
+          return { refundId: null };
+        }
         return requestRefund(origin.order_id, {
-          clientRequestId: `deferral-${requestId}`, entryId: origin.source_entry_id, amountCents: entitlement.amountCents,
-          reason: 'Withdrawal after an approved direct deferral',
+          clientRequestId, entryId: origin.source_entry_id, amountCents: entitlement.amountCents,
+          reason: reason === 'withdrawal' ? 'Withdrawal after an approved direct deferral' : 'Organizer cancellation after an approved direct deferral',
         }, accountId, 'deferral');
       });
     },
