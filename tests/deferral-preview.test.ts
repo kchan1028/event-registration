@@ -251,6 +251,11 @@ it('moves a confirmed entry atomically when staff approve and records the origin
   });
   expect((await app.inject({ url: `${eventUrl}/summary` })).json()).toMatchObject({ money: { receivedCents: 5000 } });
   expect((await app.inject({ url: `${targetUrl}/summary` })).json()).toMatchObject({ money: { receivedCents: 0 } });
+  const latePayment = await app.inject({
+    method: 'POST', url: `/api/orders/${destination[0].id}/payment`, headers: rider,
+    payload: { attemptId: 'fictional-destination-payment', outcome: 'success' },
+  });
+  expect(latePayment.statusCode).toBe(409);
   const db = openDb(databaseUrl);
   try {
     expect(await db.get('SELECT 1 FROM payment_attempts WHERE order_id = $1', [destination[0].id])).toBeUndefined();
