@@ -772,6 +772,16 @@ test('staff approval moves the entry once and keeps payment on the original purc
     waiverEvidence: { acceptedAt: pendingStatus.requestedAt },
     entries: [{ id: approved.destinationEntryId, status: 'confirmed', licenseReviewed: false, amountPaidCents: 0 }],
   });
+  const otherCategory = later.config.categories.find((item) => item.id !== laterCategory.id);
+  if (!otherCategory) throw new Error('Missing a second destination category');
+  const transfer = await page.request.post(`/api/order-entries/${approved.destinationEntryId}/transfer`, {
+    data: { toCategoryId: otherCategory.id, reason: 'Fictional staff category change' },
+  });
+  expect(transfer.status(), await transfer.text()).toBe(409);
+  expect((await transfer.json()).error).toContain('linked deferral');
+  const paidCents = JSON.parse(previewText).sourceEntryCents as number;
+  expect(await (await page.request.get(`${eventUrl}/summary`)).json()).toMatchObject({ money: { receivedCents: paidCents } });
+  expect(await (await page.request.get(`/api/events/${later.id}/summary`)).json()).toMatchObject({ money: { receivedCents: 0 } });
 
   const withdrawal = await page.request.get(`/api/rider/order-entries/${approved.destinationEntryId}/withdrawal`, { headers: rider });
   expect(withdrawal.status()).toBe(409);
@@ -787,6 +797,8 @@ test('staff approval moves the entry once and keeps payment on the original purc
   await withDb(async (client) => {
     const attempts = await client.query('SELECT order_id FROM payment_attempts WHERE order_id IN ($1, $2)', [paid.id, destination.id]);
     expect(attempts.rows).toEqual([{ order_id: paid.id }]);
+    const messages = await client.query('SELECT kind FROM email_messages WHERE order_id = $1 ORDER BY kind', [destination.id]);
+    expect(messages.rows).toEqual([{ kind: 'registration_confirmation' }]);
   });
 });
 
@@ -1000,6 +1012,9 @@ test('staff move a fictional rider and refund only the original purchase after w
   const status = await page.request.get(`/api/rider/order-entries/${source.entryId}/demo-deferral-requests`, { headers: rider });
   expect(status.status()).toBe(200);
   expect(await status.json()).toMatchObject({ status: 'approved', destinationOrderId: destination[0].id });
+  expect((await page.request.post(`${requestUrl}/refund`, {
+    headers: { Authorization: 'Bearer test:deferral-refund-other@example.test' },
+  })).status()).toBe(404);
   expect((await page.request.post(`${requestUrl}/refund`)).status()).toBe(409);
   const withdrawal = await page.request.post(`/api/order-entries/${approval.destinationEntryId}/withdraw`, {
     data: { reason: 'Fictional rider withdrew from the destination' },
@@ -1032,6 +1047,8 @@ for (const settleWithdrawalFirst of [false, true]) {
 
     const refund = (reason: 'withdrawal' | 'organizer_cancellation') =>
       page.request.post(`${requestUrl}/refund`, { data: { reason } });
+    const invalidTerms = await page.request.post(`${requestUrl}/refund`, { data: { reason: 'goodwill' } });
+    expect(invalidTerms.status()).toBe(400);
     const uncancelled = await refund('organizer_cancellation');
     expect(uncancelled.status(), await uncancelled.text()).toBe(409);
     expect((await uncancelled.json()).error).toContain('recorded cancellation');
@@ -1058,6 +1075,10 @@ for (const settleWithdrawalFirst of [false, true]) {
     });
     expect(execution.status(), await execution.text()).toBe(200);
 
+    const unspecified = await page.request.post(`${requestUrl}/refund`);
+    expect(unspecified.status(), await unspecified.text()).toBe(409);
+    expect((await unspecified.json()).error).toContain('Choose withdrawal or organizer-cancellation terms');
+
     const originalTerms = settleWithdrawalFirst ? 'withdrawal' : 'organizer_cancellation';
     const alternateTerms = settleWithdrawalFirst ? 'organizer_cancellation' : 'withdrawal';
     const settled = await refund(originalTerms);
@@ -1076,8 +1097,94 @@ for (const settleWithdrawalFirst of [false, true]) {
     expect((await ledger.json()).refunds).toEqual(settleWithdrawalFirst ? [] : [expect.objectContaining({
       id: result.refundId, entryId: source.entryId, amountCents: sourceOrder.totalCents, status: 'succeeded',
     })]);
+    if (settleWithdrawalFirst) {
+      const requestId = requestUrl.split('/').pop();
+      await withDb(async (client) => {
+        const row = await client.query(
+          'SELECT settlement_terms, settled_at IS NOT NULL AS settled FROM direct_deferral_requests WHERE id = $1',
+          [requestId],
+        );
+        expect(row.rows).toEqual([{ settlement_terms: 'withdrawal', settled: true }]);
+        await expect(client.query('UPDATE direct_deferral_requests SET settlement_terms = NULL WHERE id = $1', [requestId]))
+          .rejects.toMatchObject({ code: '23514', constraint: 'complete_deferral_settlement' });
+      });
+    }
   });
 }
+
+test('an open withdrawal request blocks deferral approval', { tag: '@smoke' }, async ({ page }) => {
+  const { source, target, rider, requestUrl } = await requestDeferralForSettlement(page, 7);
+  const shown = await page.request.get(`/api/rider/order-entries/${source.entryId}/withdrawal`, { headers: rider });
+  expect(shown.status(), await shown.text()).toBe(200);
+  const preview = (await shown.json()).preview;
+  const asked = await page.request.post(`/api/rider/order-entries/${source.entryId}/withdrawal-requests`, {
+    headers: rider,
+    data: {
+      clientRequestId: `deferral-open-withdrawal-${source.entryId}`.slice(0, 64),
+      reason: 'Fictional change of plans',
+      expectedCategoryId: preview.categoryId,
+      expectedReturnAs: preview.entitlement?.returnAs ?? null,
+      expectedAmountCents: preview.entitlement?.amountCents ?? null,
+    },
+  });
+  expect(asked.status(), await asked.text()).toBe(201);
+  const restriction = 'The rider has an open withdrawal or transfer request for the original entry. Resolve it first.';
+  const review = await page.request.get(requestUrl);
+  expect(review.status(), await review.text()).toBe(200);
+  expect(await review.json()).toMatchObject({ approvalRestrictions: [restriction] });
+  const approval = await page.request.post(`${requestUrl}/approve`);
+  expect(approval.status(), await approval.text()).toBe(409);
+  expect((await approval.json()).error).toBe(restriction);
+  expect(await (await page.request.get(`/api/orders/${source.id}`, { headers: rider })).json()).toMatchObject({
+    entries: [{ id: source.entryId, status: 'confirmed' }],
+  });
+  expect(await (await page.request.get(`/api/events/${target.id}/orders`)).json()).toEqual([]);
+});
+
+test('a redeemed credit on the original purchase blocks deferral approval', async ({ page }) => {
+  const { source, target, rider, requestUrl, sourceUrl } = await requestDeferralForSettlement(page, 7);
+  const issued = await page.request.post(`${sourceUrl}/demo-credits`, {
+    data: {
+      requestId: `deferral-redeemed-${source.id}`.slice(0, 120),
+      recipientOrderId: source.id,
+      cents: 1000,
+      expiresAt: '2030-10-01T00:00:00Z',
+      reason: 'Fictional redeemed deferral credit',
+    },
+  });
+  expect(issued.status(), await issued.text()).toBe(201);
+  const creditId = (await issued.json()).id as string;
+  await withDb(async (client) => {
+    await client.query(`
+      INSERT INTO rider_credit_reservations (credit_id, entry_id, reserved_cents, reserved_at, expires_at)
+      VALUES ($1, $2, 1000, now(), now() + interval '2 days')
+    `, [creditId, source.entryId]);
+  });
+  const held = await page.request.get(requestUrl);
+  expect(held.status(), await held.text()).toBe(200);
+  expect(await held.json()).toMatchObject({ sourcePaymentChecksPassed: true, approvalRestrictions: [] });
+
+  await withDb(async (client) => {
+    await client.query(
+      'UPDATE rider_credit_reservations SET redeemed_at = reserved_at WHERE credit_id = $1 AND entry_id = $2',
+      [creditId, source.entryId],
+    );
+  });
+  const restriction = 'Reconcile the original payment before moving this entry.';
+  const review = await page.request.get(requestUrl);
+  expect(review.status(), await review.text()).toBe(200);
+  expect(await review.json()).toMatchObject({
+    sourcePaymentChecksPassed: false,
+    approvalRestrictions: [],
+  });
+  const approval = await page.request.post(`${requestUrl}/approve`);
+  expect(approval.status(), await approval.text()).toBe(409);
+  expect((await approval.json()).error).toBe(restriction);
+  expect(await (await page.request.get(`/api/orders/${source.id}`, { headers: rider })).json()).toMatchObject({
+    entries: [{ id: source.entryId, status: 'confirmed' }],
+  });
+  expect(await (await page.request.get(`/api/events/${target.id}/orders`)).json()).toEqual([]);
+});
 
 type PriceChange = { effectiveFrom: string; cents: number };
 type Category = {
