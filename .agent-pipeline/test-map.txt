@@ -45,6 +45,7 @@ src/server/orgTemplates.ts=e2e/org-templates.spec.ts
 src/server/registrationPace.ts=e2e/registration-pace-screen.spec.ts
 src/server/registrationPace.ts=e2e/registration-pace.spec.ts
 src/server/savedViews.ts=e2e/registration-filters.spec.ts
+src/server/simulatedPaymentEvidence.ts=e2e/deferral-preview.spec.ts
 src/server/startlists.ts=e2e/handoff.spec.ts
 src/server/startlists.ts=e2e/omnium-timer-export.spec.ts
 src/server/startlists.ts=e2e/time-trial-order.spec.ts
