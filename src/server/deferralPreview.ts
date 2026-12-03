@@ -151,7 +151,7 @@ export async function riderDemoDeferral(db: Db, accountId: string, entryId: stri
 type CheckedDestination = Awaited<ReturnType<typeof checkDestination>>;
 
 /** What this first local approval cannot move. Staff preflight shows the same list approval enforces. */
-async function approvalRestrictions(db: Db, source: CheckedDestination['source'], sourceConfig: CheckedDestination['sourceConfig'], entryCents: number) {
+async function approvalRestrictions(db: Db, sourceEntryId: string, source: CheckedDestination['source'], sourceConfig: CheckedDestination['sourceConfig'], entryCents: number) {
   const reasons: string[] = [];
   if (!sourceConfig.registration.directDeferralsEnabled || source.quote_json.lines.length !== 1 || source.quote_json.bundle
     || source.total_cents !== entryCents || source.original_category_id || !source.rider_json.email.toLowerCase().endsWith('.test')) {
@@ -159,6 +159,9 @@ async function approvalRestrictions(db: Db, source: CheckedDestination['source']
   }
   if (sourceConfig.registration.refundRules?.returnAs !== 'cash') reasons.push('This local approval needs an original cash refund policy.');
   if (await db.get('SELECT 1 FROM check_ins WHERE order_id = $1 LIMIT 1', [source.order_id])) reasons.push('The original entry has already been checked in.');
+  if (await db.get(`SELECT 1 FROM withdrawal_requests WHERE entry_id = $1 AND status = 'open'`, [sourceEntryId])) {
+    reasons.push('The rider has an open withdrawal or transfer request for the original entry. Resolve it first.');
+  }
   return reasons;
 }
 
@@ -196,7 +199,7 @@ export async function reviewDemoDeferral(db: Db, repo: Repo, orders: Orders, eve
     destinationChecksPassed: problems.length === 0,
     sourcePaymentChecksPassed,
     problems,
-    approvalRestrictions: await approvalRestrictions(db, source, sourceConfig, request.entry_cents),
+    approvalRestrictions: await approvalRestrictions(db, request.source_entry_id, source, sourceConfig, request.entry_cents),
     originalPurchaseRefundPolicy: {
       eventId: source.event_id,
       publishedVersion: source.published_version,
@@ -254,7 +257,7 @@ export async function approveDemoDeferral(db: Db, repo: Repo, orders: Orders, ev
     });
     if (!preview.destinationAvailable || preview.requiresGuardian || !preview.samePrice || preview.sourceEntryCents !== request.entry_cents
       || live.publishedVersion !== request.destination_version) throw new HttpError(409, 'The destination changed after the rider requested this move.');
-    const restrictions = await approvalRestrictions(db, source, sourceConfig, request.entry_cents);
+    const restrictions = await approvalRestrictions(db, request.source_entry_id, source, sourceConfig, request.entry_cents);
     if (restrictions.length) throw new HttpError(409, restrictions[0]);
     await db.lock(`refunds:${source.order_id}`);
     const evidence = await simulatedPaymentEvidence(db, source.order_id, source.total_cents);

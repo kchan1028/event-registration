@@ -381,3 +381,27 @@ it('keeps a zero-dollar withdrawal settlement when cancellation terms are reques
   expect((await refund('withdrawal')).json()).toEqual({ refundId: null });
   expect((await app.inject({ url: `/api/orders/${order.id}/refunds` })).json().refunds).toEqual([]);
 });
+
+it('refuses approval while the rider has an open withdrawal request for the original entry', async () => {
+  const { app, eventUrl, target, rider, order, input } = await preparedDeferral(REFUND_TEMPLATES.tiered.rules);
+  const entryId = order.entries[0].id;
+  const submitted = await app.inject({
+    method: 'POST', url: `/api/rider/order-entries/${entryId}/demo-deferral-requests`, headers: rider,
+    payload: { ...input, expectedEntryCents: 5000, waiver: {
+      version: target.config.registration.waiverVersion, read: true, agreed: true, signatureName: 'Fictional Rider', signerRole: 'rider',
+    } },
+  });
+  expect(submitted.statusCode, submitted.body).toBe(201);
+  const shown = (await app.inject({ url: `/api/rider/order-entries/${entryId}/withdrawal`, headers: rider })).json().preview;
+  const withdrawal = await app.inject({ method: 'POST', url: `/api/rider/order-entries/${entryId}/withdrawal-requests`, headers: rider, payload: {
+    clientRequestId: 'fictional-open-withdrawal', reason: 'Fictional change of plans', expectedCategoryId: shown.categoryId,
+    expectedReturnAs: shown.entitlement?.returnAs ?? null, expectedAmountCents: shown.entitlement?.amountCents ?? null,
+  } });
+  expect(withdrawal.statusCode, withdrawal.body).toBe(201);
+  const path = `${eventUrl}/demo-deferral-requests/${submitted.json().id}`;
+  const restriction = 'The rider has an open withdrawal or transfer request for the original entry. Resolve it first.';
+  expect((await app.inject({ url: path })).json()).toMatchObject({ approvalRestrictions: [restriction] });
+  const approval = await app.inject({ method: 'POST', url: `${path}/approve` });
+  expect(approval.statusCode).toBe(409);
+  expect(approval.json().error).toBe(restriction);
+});
