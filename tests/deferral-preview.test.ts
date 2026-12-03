@@ -125,6 +125,7 @@ it('previews a later same-organization destination and leaves the original entry
     destinationChecksPassed: true,
     sourcePaymentChecksPassed: true,
     problems: [],
+    approvalRestrictions: ['This local approval needs an original cash refund policy.'],
     originalPurchaseRefundPolicy: {
       eventId, publishedVersion: 1, rules: REFUND_TEMPLATES.credit_only.rules,
       notes: 'Original fictional purchase terms.',

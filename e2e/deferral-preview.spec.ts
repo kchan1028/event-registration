@@ -325,6 +325,7 @@ test('a same-price deferral request is refused until the purchased version allow
     destinationChecksPassed: true,
     sourcePaymentChecksPassed: true,
     problems: [],
+    approvalRestrictions: ['This local approval needs an original cash refund policy.'],
     originalPurchaseRefundPolicy: refundPolicy,
   });
   for (const secret of [riderEmail, '555-555-0180', 'Fictional Rider']) expect(clearedText).not.toContain(secret);
@@ -351,6 +352,7 @@ test('a same-price deferral request is refused until the purchased version allow
     },
     destinationChecksPassed: false,
     sourcePaymentChecksPassed: true,
+    approvalRestrictions: ['This local approval needs an original cash refund policy.'],
     problems: [
       'The destination was republished after the rider accepted it.',
       'The prices no longer match.',
@@ -510,6 +512,7 @@ test('staff review keeps the purchased refund terms and blocks a destination tha
     destinationChecksPassed: true,
     sourcePaymentChecksPassed: true,
     problems: [],
+    approvalRestrictions: ['This local approval needs an original cash refund policy.'],
     originalPurchaseRefundPolicy: refundPolicy,
   });
   expect(reviewText).not.toContain(destinationTerms);
@@ -574,6 +577,7 @@ test('staff review keeps the purchased refund terms and blocks a destination tha
     },
     destinationChecksPassed: false,
     sourcePaymentChecksPassed: true,
+    approvalRestrictions: ['This local approval needs an original cash refund policy.'],
     problems: [
       'This destination requires additional answers or terms. Direct deferral cannot collect them yet.',
       'The destination was republished after the rider accepted it.',
@@ -649,9 +653,9 @@ test('staff review flags an original payment with a recorded refund without expo
   const flaggedText = await flagged.text();
   expect(flagged.status(), flaggedText).toBe(200);
   const flaggedBody = JSON.parse(flaggedText);
-  expect(flaggedBody).toMatchObject({ destinationChecksPassed: true, sourcePaymentChecksPassed: false, problems: [] });
+  expect(flaggedBody).toMatchObject({ destinationChecksPassed: true, sourcePaymentChecksPassed: false, problems: [], approvalRestrictions: [] });
   expect(Object.keys(flaggedBody).sort()).toEqual(
-    ['destination', 'destinationChecksPassed', 'originalPurchaseRefundPolicy', 'problems', 'sourcePaymentChecksPassed'],
+    ['approvalRestrictions', 'destination', 'destinationChecksPassed', 'originalPurchaseRefundPolicy', 'problems', 'sourcePaymentChecksPassed'],
   );
   expect(flaggedText).not.toContain(refundReason);
   expect(flaggedText).not.toContain('deferral-payment-check-refund');
