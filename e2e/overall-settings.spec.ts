@@ -140,3 +140,44 @@ test('an organizer can save an explicit package category combination and restore
   await expect.poll(async () => (await (await page.request.get(eventUrl)).json()).config.registration.bundles[0].categoryCombinations)
     .toBeUndefined();
 });
+
+test('an organizer cannot add the same package combination twice and can remove one of several', async ({ page }) => {
+  const created = await page.request.post('/api/demo/berkeley-omnium');
+  expect(created.status()).toBe(201);
+  const { eventId } = await created.json() as { eventId: string };
+  const eventUrl = `/api/events/${eventId}`;
+  const { config } = await (await page.request.get(eventUrl)).json() as { config: EventConfig };
+  const byCode = (code: string) => config.categories.find((category) => category.timingCode === code)!;
+  const first = [byCode('RR-M35-34'), byCode('CR-M35-34')];
+  const second = [byCode('RR-M50-34'), byCode('CR-M50-34')];
+  const saved = async () => (await (await page.request.get(eventUrl)).json()).config.registration.bundles[0].categoryCombinations;
+
+  await page.goto(`/#/events/${eventId}/setup`);
+  const form = page.getByRole('group', { name: 'Package category combinations' });
+  await expect(form).toContainText('Any eligible category in each included race can use this package.');
+  const add = form.getByRole('button', { name: 'Add combination' });
+  const choose = async (pair: typeof first) => {
+    for (const category of pair) {
+      const race = config.races.find((candidate) => candidate.id === category.raceId)!;
+      const day = config.days.find((candidate) => candidate.id === race.dayId)!;
+      await form.getByRole('combobox', { name: `${race.name} (${day.label})` }).selectOption(category.id);
+    }
+  };
+
+  await choose(first);
+  await add.click();
+  await expect.poll(saved).toEqual([first.map((c) => c.id)]);
+  await expect(form).toContainText('The package applies to these combinations.');
+  await choose(first);
+  await expect(add).toBeDisabled();
+  await choose(second);
+  await expect(add).toBeEnabled();
+  await add.click();
+  await expect.poll(saved).toEqual([first.map((c) => c.id), second.map((c) => c.id)]);
+
+  await expect(form.getByRole('button', { name: 'Allow any category combination' })).toHaveCount(0);
+  await form.getByRole('button', { name: 'Remove combination 1' }).click();
+  await expect.poll(saved).toEqual([second.map((c) => c.id)]);
+  await expect(form.getByRole('listitem')).toHaveCount(1);
+  await expect(form.getByRole('listitem')).toContainText(second.map((c) => c.name).join(' · '));
+});

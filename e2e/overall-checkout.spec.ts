@@ -143,3 +143,44 @@ test('a rider can see allowed package combinations and keep unmatched entries as
   await next.click();
   await expect(page.getByLabel('First name (required)')).toBeVisible();
 });
+
+test('a rider whose entries match an allowed package combination gets the package discount', { tag: '@smoke' }, async ({ page }) => {
+  const created = await page.request.post('/api/demo/berkeley-omnium');
+  expect(created.status()).toBe(201);
+  const { eventId } = await created.json() as { eventId: string };
+  const eventUrl = `/api/events/${eventId}`;
+  const { config, revision } = await (await page.request.get(eventUrl)).json() as {
+    config: import('../src/shared/schema').EventConfig;
+    revision: number;
+  };
+  const byCode = (code: string) => config.categories.find((category) => category.timingCode === code)!;
+  const allowed = [byCode('RR-M35-34'), byCode('CR-M35-34')];
+  const other = [byCode('RR-M50-34'), byCode('CR-M50-34')];
+  config.registration.bundles[0].categoryCombinations = [other.map((c) => c.id), allowed.map((c) => c.id)];
+  const save = await page.request.put(`${eventUrl}/config`, { data: { config, revision } });
+  expect(save.status(), await save.text()).toBe(200);
+  expect((await publishReviewed(page.request, eventUrl, { acknowledgeWarnings: true })).status()).toBe(200);
+
+  await page.goto(`/#/register/${eventId}`);
+  const packageChoice = page.getByRole('checkbox', { name: /I want the.*omnium/i });
+  await packageChoice.check();
+  await page.getByText('Allowed category combinations', { exact: true }).click();
+  const listed = page.locator('details[open] li');
+  await expect(listed).toHaveText([other.map((c) => c.name).join(' · '), allowed.map((c) => c.name).join(' · ')]);
+  await chooseMastersPair(page);
+  await expect(packageChoice).toBeChecked();
+  await page.getByRole('button', { name: 'Continue to racer details' }).click();
+  await expect(page.getByText(/not an allowed combination/)).toHaveCount(0);
+  await expect(page.getByLabel('First name (required)')).toBeVisible();
+});
+
+test('a package without category combinations shows no combination list', async ({ page }) => {
+  const created = await page.request.post('/api/demo/berkeley-omnium');
+  expect(created.status()).toBe(201);
+  const { eventId } = await created.json() as { eventId: string };
+  const eventUrl = `/api/events/${eventId}`;
+  expect((await publishReviewed(page.request, eventUrl, { acknowledgeWarnings: true })).status()).toBe(200);
+  await page.goto(`/#/register/${eventId}`);
+  await expect(page.getByRole('checkbox', { name: /I want the.*omnium/i })).toBeVisible();
+  await expect(page.getByText('Allowed category combinations', { exact: true })).toHaveCount(0);
+});
