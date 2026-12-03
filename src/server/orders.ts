@@ -1,4 +1,5 @@
 import { recordEntryChangeNotice, recordRegistrationConfirmation, recordRegistrationReceipt } from './email';
+import { orderHasApprovedDeferral } from './deferralSettlement';
 import { isResearchExample, RESEARCH_REGISTRATION_MESSAGE } from '../shared/researchExamples';
 import { randomInt } from 'node:crypto';
 import { canAdmit, remainingForCategory, type LimitUsage } from '../shared/capacity';
@@ -689,9 +690,9 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
         }
         const row = await orderRow(orderId);
         if (!row) throw new HttpError(404, 'Order not found.');
-        // A deferral destination is funded by the original purchase; it never takes its own payment.
-        if (await db.get(`SELECT 1 FROM order_entries e JOIN direct_deferral_requests d ON d.destination_entry_id = e.id WHERE e.order_id = $1 LIMIT 1`, [orderId])) {
-          throw new HttpError(409, 'This entry was moved from an earlier purchase and needs no payment.');
+        // Both sides of an approved deferral settle through the original payment; neither takes a new one.
+        if (await orderHasApprovedDeferral(db, orderId)) {
+          throw new HttpError(409, 'This purchase is linked to an approved deferral and takes no new payment.');
         }
         const status = effectiveStatus(row);
         // A stale simulated payment click can display the staff release without recording an attempt.

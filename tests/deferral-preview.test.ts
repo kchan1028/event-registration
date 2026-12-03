@@ -256,6 +256,11 @@ it('moves a confirmed entry atomically when staff approve and records the origin
     payload: { attemptId: 'fictional-destination-payment', outcome: 'success' },
   });
   expect(latePayment.statusCode).toBe(409);
+  const sourcePayment = await app.inject({
+    method: 'POST', url: `/api/orders/${order.id}/payment`, headers: rider,
+    payload: { attemptId: 'fictional-second-source-payment', outcome: 'success' },
+  });
+  expect(sourcePayment.statusCode).toBe(409);
   const db = openDb(databaseUrl);
   try {
     expect(await db.get('SELECT 1 FROM payment_attempts WHERE order_id = $1', [destination[0].id])).toBeUndefined();
