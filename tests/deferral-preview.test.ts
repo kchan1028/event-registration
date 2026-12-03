@@ -349,16 +349,19 @@ async function approvedAfterCutoff() {
     } });
     expect(executed.statusCode, executed.body).toBe(200);
   };
-  return { ...prepared, refund, cancelDestination };
+  return { ...prepared, path, refund, cancelDestination };
 }
 
 it('applies the original organizer-cancellation terms only after a recorded destination cancellation', async () => {
-  const { app, order, refund, cancelDestination } = await approvedAfterCutoff();
+  const { app, order, path, refund, cancelDestination } = await approvedAfterCutoff();
   expect((await refund('goodwill')).statusCode).toBe(400);
   const uncancelled = await refund('organizer_cancellation');
   expect(uncancelled.statusCode).toBe(409);
   expect(uncancelled.json().error).toContain('recorded cancellation');
   await cancelDestination();
+  const unspecified = await app.inject({ method: 'POST', url: `${path}/refund` });
+  expect(unspecified.statusCode).toBe(409);
+  expect(unspecified.json().error).toContain('Choose withdrawal or organizer-cancellation terms');
   const cancelled = await refund('organizer_cancellation');
   expect(cancelled.statusCode, cancelled.body).toBe(200);
   expect((await refund('organizer_cancellation')).json()).toEqual(cancelled.json());
