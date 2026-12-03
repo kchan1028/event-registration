@@ -259,6 +259,7 @@ it('moves a confirmed entry atomically when staff approve and records the origin
   const db = openDb(databaseUrl);
   try {
     expect(await db.get('SELECT 1 FROM payment_attempts WHERE order_id = $1', [destination[0].id])).toBeUndefined();
+    expect(await db.all('SELECT kind FROM email_messages WHERE order_id = $1', [destination[0].id])).toEqual([{ kind: 'registration_confirmation' }]);
   } finally {
     await db.close();
   }

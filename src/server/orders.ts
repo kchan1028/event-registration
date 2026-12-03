@@ -654,6 +654,7 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
       `, [orderId, JSON.stringify(deferredQuote), checkInCode(), t, acceptedAt]);
       await db.run(`UPDATE order_entries SET status = 'confirmed', license_reviewed = false,
         license_review_note = NULL, license_reviewed_at = NULL WHERE order_id = $1`, [orderId]);
+      await recordRegistrationConfirmation(db, orderId, t, confirmationSender);
     },
 
     getOrder: view,
