@@ -65,6 +65,7 @@ async function checkDestination(db: Db, repo: Repo, orders: Orders, accountId: s
     problems.push('The destination waiver version was used for different waiver text.');
   }
   if (live.cancellation.categoryIds.includes(category.id)) problems.push('This destination category was cancelled.');
+  // The live snapshot reports 0 remaining whenever waitlistBlockers() finds riders waiting, the same rule createOrder applies.
   if (live.remaining[category.id] === 0) problems.push(fullCategoryGuidance(Boolean(live.waitlist[category.id])));
   const destinationQuote = quote(live.config, [category.id], live.today, null, rider);
   const preview = {
