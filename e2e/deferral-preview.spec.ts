@@ -891,6 +891,69 @@ async function withDb<T>(run: (client: pg.Client) => Promise<T>): Promise<T> {
   }
 }
 
+test('staff move a fictional rider and refund only the original purchase after withdrawal', async ({ page }) => {
+  const demo = await page.request.post('/api/demo');
+  expect(demo.status(), await demo.text()).toBe(201);
+  const { eventId } = await demo.json();
+  const sourceUrl = `/api/events/${eventId}`;
+  const { config, revision } = await (await page.request.get(sourceUrl)).json();
+  config.registration.directDeferralsEnabled = true;
+  config.registration.refundRules = { tiers: [{ daysBefore: 7, percent: 50 }], returnAs: 'cash', organizerCancellation: 'full_refund' };
+  const firstDay = config.days.map((day: { date: string }) => day.date).sort()[0];
+  const futureDay = addDays(new Date().toISOString().slice(0, 10), 40);
+  const shift = (Date.parse(futureDay) - Date.parse(firstDay)) / 86_400_000;
+  shiftDays(config, shift);
+  const saved = await page.request.put(`${sourceUrl}/config`, { data: { config, revision } });
+  expect(saved.status(), await saved.text()).toBe(200);
+  expect((await publishReviewed(page.request, sourceUrl, { acknowledgeWarnings: true })).status()).toBe(200);
+  const target = await publishCopy(page, sourceUrl, 'Fictional Deferral Refund Destination', (draft) => shiftDays(draft, 30));
+
+  const riderEmail = 'deferral-funded-rider@example.test';
+  const rider = { Authorization: `Bearer test:${riderEmail}` };
+  const source = await place(page.request, eventId, config, rider, riderEmail, 'linked-refund', true);
+  const sourceOrder = await (await page.request.get(`/api/orders/${source.id}`, { headers: rider })).json();
+  const submitted = await page.request.post(`/api/rider/order-entries/${source.entryId}/demo-deferral-requests`, {
+    headers: rider,
+    data: {
+      eventId: target.id, categoryId: category(target.config, 'RR-M35-34').id, racingAge: 40,
+      expectedEntryCents: sourceOrder.totalCents,
+      waiver: { version: target.config.registration.waiverVersion, read: true, agreed: true, signatureName: 'Fictional Rider', signerRole: 'rider' },
+    },
+  });
+  expect(submitted.status(), await submitted.text()).toBe(201);
+  const requestUrl = `${sourceUrl}/demo-deferral-requests/${(await submitted.json()).id}`;
+  const firstApproval = await page.request.post(`${requestUrl}/approve`);
+  expect(firstApproval.status(), await firstApproval.text()).toBe(200);
+  const approval = await firstApproval.json();
+  expect(await (await page.request.post(`${requestUrl}/approve`)).json()).toEqual(approval);
+  expect(await (await page.request.get(`/api/orders/${source.id}`, { headers: rider })).json()).toMatchObject({
+    totalCents: sourceOrder.totalCents,
+    entries: [{ id: source.entryId, status: 'withdrawn' }],
+  });
+  const destination = await (await page.request.get(`/api/events/${target.id}/orders`)).json();
+  expect(destination).toHaveLength(1);
+  expect(destination[0]).toMatchObject({
+    status: 'confirmed', totalCents: 0, entries: [{ id: approval.destinationEntryId, licenseReviewed: false }],
+  });
+  const status = await page.request.get(`/api/rider/order-entries/${source.entryId}/demo-deferral-requests`, { headers: rider });
+  expect(status.status()).toBe(200);
+  expect(await status.json()).toMatchObject({ status: 'approved', destinationOrderId: destination[0].id });
+  expect((await page.request.post(`${requestUrl}/refund`)).status()).toBe(409);
+  const withdrawal = await page.request.post(`/api/order-entries/${approval.destinationEntryId}/withdraw`, {
+    data: { reason: 'Fictional rider withdrew from the destination' },
+  });
+  expect(withdrawal.status(), await withdrawal.text()).toBe(200);
+  const response = await page.request.post(`${requestUrl}/refund`);
+  expect(response.status(), await response.text()).toBe(200);
+  const refund = await response.json();
+  expect(await (await page.request.post(`${requestUrl}/refund`)).json()).toEqual(refund);
+  const sourceFunds = await (await page.request.get(`/api/orders/${source.id}/refunds`)).json();
+  expect(sourceFunds.refunds).toEqual([expect.objectContaining({
+    id: refund.refundId, entryId: source.entryId, amountCents: Math.round(sourceOrder.totalCents / 2), status: 'succeeded',
+  })]);
+  expect(await (await page.request.get(`/api/orders/${destination[0].id}/refunds`)).json()).toEqual({ payments: [], refunds: [] });
+});
+
 type PriceChange = { effectiveFrom: string; cents: number };
 type Category = {
   id: string;

@@ -987,6 +987,15 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
       (eventId) => access.requireEventUntilSaved(account, eventId, 'entries.manage'));
   });
 
+  app.post('/api/events/:id/demo-deferral-requests/:requestId/refund', async (req, reply) => {
+    if (process.env.NODE_ENV === 'production' || payments.mode !== 'simulated') throw new HttpError(404, 'Deferral refunds are unavailable.');
+    const { id, requestId } = await onEvent(req, 'payments.refund', z.object({ id: idStr, requestId: idStr }));
+    const account = me(req);
+    reply.header('Cache-Control', 'no-store');
+    return refunds.refundDeferral(id, requestId, account.id,
+      (eventId) => access.requireEventUntilSaved(account, eventId, 'payments.refund'));
+  });
+
   app.post('/api/events/:id/demo-deferral-requests/:requestId/decline', async (req, reply) => {
     if (process.env.NODE_ENV === 'production' || payments.mode !== 'simulated') throw new HttpError(404, 'Deferral requests are unavailable.');
     const { id, requestId } = await onEvent(req, 'entries.manage', z.object({ id: idStr, requestId: idStr }));

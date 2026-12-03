@@ -8,8 +8,9 @@ import { testApp, testDatabaseUrl } from './support/db';
 import { publishReviewed } from './support/publish';
 
 async function preparedDeferral(refundRules = REFUND_TEMPLATES.credit_only.rules) {
+  let current = new Date('2027-03-01T18:00:00Z');
   const databaseUrl = await testDatabaseUrl();
-  const { app } = await testApp({ databaseUrl, now: () => new Date('2027-03-01T18:00:00Z') });
+  const { app } = await testApp({ databaseUrl, now: () => current });
   const loaded = await app.inject({ method: 'POST', url: '/api/demo' });
   const { eventId } = loaded.json<{ eventId: string }>();
   const eventUrl = `/api/events/${eventId}`;
@@ -57,7 +58,11 @@ async function preparedDeferral(refundRules = REFUND_TEMPLATES.credit_only.rules
   const preview = (payload = input, headers = rider) => app.inject({
     method: 'POST', url: `/api/rider/order-entries/${order.entries[0].id}/demo-deferral-preview`, headers, payload,
   });
-  return { app, databaseUrl, eventId, eventUrl, target, targetUrl, category, reserve, rider, other, order, input, preview };
+  const raceId = category(config).raceId;
+  const dayId = config.races.find((race) => race.id === raceId)!.dayId;
+  const originalDate = config.days.find((day) => day.id === dayId)!.date;
+  const setDate = (date: string) => { current = new Date(`${date}T18:00:00Z`); };
+  return { originalDate, setDate, app, databaseUrl, eventId, eventUrl, target, targetUrl, category, reserve, rider, other, order, input, preview };
 }
 
 it('previews a later same-organization destination and leaves the original entry intact', async () => {
@@ -270,5 +275,39 @@ it('moves a confirmed entry atomically when staff approve and records the origin
     expect(await db.all('SELECT kind FROM email_messages WHERE order_id = $1', [destination[0].id])).toEqual([{ kind: 'registration_confirmation' }]);
   } finally {
     await db.close();
+  }
+});
+
+it.each([[-10, 2500], [-3, 0]])('uses the original refund deadline for withdrawal %i days from the original race', async (offset, amountCents) => {
+  const { app, eventUrl, originalDate, setDate, target, rider, other, order, input } = await preparedDeferral(REFUND_TEMPLATES.tiered.rules);
+  const submitted = await app.inject({
+    method: 'POST', url: `/api/rider/order-entries/${order.entries[0].id}/demo-deferral-requests`, headers: rider,
+    payload: { ...input, expectedEntryCents: 5000, waiver: {
+      version: target.config.registration.waiverVersion, read: true, agreed: true, signatureName: 'Fictional Rider', signerRole: 'rider',
+    } },
+  });
+  expect(submitted.statusCode, submitted.body).toBe(201);
+  const path = `${eventUrl}/demo-deferral-requests/${submitted.json().id}`;
+  const approval = await app.inject({ method: 'POST', url: `${path}/approve` });
+  expect(approval.statusCode, approval.body).toBe(200);
+  const refund = (headers?: Record<string, string>) => app.inject({ method: 'POST', url: `${path}/refund`, headers });
+  expect((await refund(other)).statusCode).toBe(404);
+  expect((await refund()).statusCode).toBe(409);
+  setDate(addDays(originalDate, offset));
+  const withdrawal = await app.inject({ method: 'POST', url: `/api/order-entries/${approval.json().destinationEntryId}/withdraw`,
+    payload: { reason: 'Fictional destination withdrawal' } });
+  expect(withdrawal.statusCode, withdrawal.body).toBe(200);
+  // Processing after the cutoff must still honor the withdrawal timestamp.
+  setDate(addDays(originalDate, 1));
+  const results = await Promise.all([refund(), refund()]);
+  for (const result of results) expect(result.statusCode, result.body).toBe(200);
+  expect(results[1].json()).toEqual(results[0].json());
+  const recorded = (await app.inject({ url: `/api/orders/${order.id}/refunds` })).json().refunds;
+  if (amountCents === 0) {
+    expect(results[0].json()).toEqual({ refundId: null });
+    expect(recorded).toEqual([]);
+  } else {
+    expect(recorded).toHaveLength(1);
+    expect(recorded[0]).toMatchObject({ id: results[0].json().refundId, entryId: order.entries[0].id, amountCents, status: 'succeeded' });
   }
 });

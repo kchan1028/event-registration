@@ -8,7 +8,7 @@ import type { Db } from './db';
 import { paidLine } from './orders';
 import type { PaymentProvider, ProviderEvent, ProviderRefund } from './payments';
 import { recordRefundNotice } from './email';
-import { HttpError, type Repo } from './repo';
+import { eventLock, HttpError, type Repo } from './repo';
 
 /**
  * Refunds (ADR 0002, Phase 2). Simulated payments refund at once with no money moved. Stripe
@@ -139,6 +139,54 @@ export function createRefunds(db: Db, provider: PaymentProvider, clock: () => Da
     await apply(id, result);
   }
 
+  async function requestRefund(orderId: string, body: unknown, accountId: string, scope: 'ordinary' | 'deferral' = 'ordinary'): Promise<RefundRequestResult> {
+    const input = refundRequestSchema.parse(body);
+    const id = await db.transaction(async () => {
+      await db.lock(`refunds:${orderId}`);
+      const prior = await db.get<{ id: string; same_request: boolean }>(
+        `SELECT id, request_json = $3::jsonb AS same_request FROM refunds WHERE order_id = $1 AND request_json->>'clientRequestId' = $2`,
+        [orderId, input.clientRequestId, JSON.stringify(input)],
+      );
+      if (prior) {
+        if (!prior.same_request) throw new HttpError(409, 'This refund request was already used with different details. Recover the original request before starting another.');
+        return prior.id;
+      }
+      const order = await db.get<{ status: string; quote_json: Quote }>(`SELECT status, quote_json FROM orders WHERE id = $1`, [orderId]);
+      if (!order) throw new HttpError(404, 'Order not found.');
+      if (scope === 'ordinary' && await orderHasApprovedDeferral(db, orderId)) {
+        throw new HttpError(409, 'This purchase is linked to an approved deferral. Refund it through the linked deferral workflow.');
+      }
+      const payments = await paymentsOf(orderId);
+      if (payments.length === 0) throw new HttpError(409, 'No payment has arrived for this order, so there is nothing to refund.');
+      const pay = input.paymentRef === null ? (payments.find((p) => p.kind === 'order') ?? payments[0]) : payments.find((p) => p.ref === input.paymentRef);
+      if (!pay) throw new HttpError(404, 'That payment is not part of this order.');
+      if (scope === 'deferral' && pay.provider !== 'simulated') throw new HttpError(409, 'This deferral requires payment reconciliation.');
+      if (pay.provider === 'stripe_test' && provider.mode !== 'stripe_test') throw new HttpError(409, 'This payment was taken through Stripe, which is not connected to this build.');
+      if (input.amountCents > pay.remainingCents) throw new HttpError(409, `At most ${formatCents(pay.remainingCents)} of this payment can still be refunded.`);
+
+      if (input.entryId) {
+        if (pay.kind !== 'order' || order.status !== 'confirmed') throw new HttpError(409, 'Only the payment that confirmed this order can be refunded entry by entry.');
+        const entry = await db.get<{ category_id: string; original_category_id: string | null }>(`SELECT category_id, original_category_id FROM order_entries WHERE id = $1 AND order_id = $2`, [input.entryId, orderId]);
+        if (!entry) throw new HttpError(404, 'That entry is not part of this order.');
+        const paid = paidLine(order.quote_json, entry)?.totalCents ?? 0;
+        const used = await db.all<{ amount_cents: number; status: RefundStatus }>(`SELECT amount_cents, status FROM refunds WHERE entry_id = $1`, [input.entryId]);
+        const left = refundableCents(paid, used.map((u) => ({ amountCents: u.amount_cents, status: u.status })));
+        if (input.amountCents > left) throw new HttpError(409, `At most ${formatCents(left)} of this entry can still be refunded.`);
+      }
+
+      const refundId = newId('ref');
+      const t = nowIso();
+      await db.run(
+        `INSERT INTO refunds (id, order_id, entry_id, provider, payment_ref, amount_cents, reason, status, requested_by, created_at, updated_at, request_json) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, $11)`,
+        [refundId, orderId, input.entryId, pay.provider, pay.ref, input.amountCents, input.reason, pay.provider === 'simulated' ? 'succeeded' : 'requested', accountId, t, JSON.stringify(input)],
+      );
+      if (pay.provider === 'simulated') await recordRefundNotice(db, refundId, t, senderAddress);
+      return refundId;
+    });
+    await send(id);
+    return { refundId: id };
+  }
+
   return {
     /** Read-only whole-order policy preview. It neither reserves a refund nor authorizes a payment. */
     async policyPreview(orderId: string, reason: 'withdrawal' | 'organizer_cancellation'): Promise<RefundPolicyPreview> {
@@ -190,52 +238,42 @@ export function createRefunds(db: Db, provider: PaymentProvider, clock: () => Da
       return { payments, refunds };
     },
 
-    /** Saves a refund within its caps, then sends it to Stripe (or completes it, for a simulated payment). */
-    async request(orderId: string, body: unknown, accountId: string): Promise<RefundRequestResult> {
-      const input = refundRequestSchema.parse(body);
-      const id = await db.transaction(async () => {
-        await db.lock(`refunds:${orderId}`);
-        const prior = await db.get<{ id: string; same_request: boolean }>(
-          `SELECT id, request_json = $3::jsonb AS same_request FROM refunds WHERE order_id = $1 AND request_json->>'clientRequestId' = $2`,
-          [orderId, input.clientRequestId, JSON.stringify(input)],
-        );
-        if (prior) {
-          if (!prior.same_request) throw new HttpError(409, 'This refund request was already used with different details. Recover the original request before starting another.');
-          return prior.id;
-        }
-        const order = await db.get<{ status: string; quote_json: Quote }>(`SELECT status, quote_json FROM orders WHERE id = $1`, [orderId]);
-        if (!order) throw new HttpError(404, 'Order not found.');
-        if (await orderHasApprovedDeferral(db, orderId)) {
-          throw new HttpError(409, 'This purchase is linked to an approved deferral. Refund it through the linked deferral workflow.');
-        }
-        const payments = await paymentsOf(orderId);
-        if (payments.length === 0) throw new HttpError(409, 'No payment has arrived for this order, so there is nothing to refund.');
-        const pay = input.paymentRef === null ? (payments.find((p) => p.kind === 'order') ?? payments[0]) : payments.find((p) => p.ref === input.paymentRef);
-        if (!pay) throw new HttpError(404, 'That payment is not part of this order.');
-        if (pay.provider === 'stripe_test' && provider.mode !== 'stripe_test') throw new HttpError(409, 'This payment was taken through Stripe, which is not connected to this build.');
-        if (input.amountCents > pay.remainingCents) throw new HttpError(409, `At most ${formatCents(pay.remainingCents)} of this payment can still be refunded.`);
+    request: (orderId: string, body: unknown, accountId: string) => requestRefund(orderId, body, accountId),
 
-        if (input.entryId) {
-          if (pay.kind !== 'order' || order.status !== 'confirmed') throw new HttpError(409, 'Only the payment that confirmed this order can be refunded entry by entry.');
-          const entry = await db.get<{ category_id: string; original_category_id: string | null }>(`SELECT category_id, original_category_id FROM order_entries WHERE id = $1 AND order_id = $2`, [input.entryId, orderId]);
-          if (!entry) throw new HttpError(404, 'That entry is not part of this order.');
-          const paid = paidLine(order.quote_json, entry)?.totalCents ?? 0;
-          const used = await db.all<{ amount_cents: number; status: RefundStatus }>(`SELECT amount_cents, status FROM refunds WHERE entry_id = $1`, [input.entryId]);
-          const left = refundableCents(paid, used.map((u) => ({ amountCents: u.amount_cents, status: u.status })));
-          if (input.amountCents > left) throw new HttpError(409, `At most ${formatCents(left)} of this entry can still be refunded.`);
-        }
-
-        const refundId = newId('ref');
-        const t = nowIso();
-        await db.run(
-          `INSERT INTO refunds (id, order_id, entry_id, provider, payment_ref, amount_cents, reason, status, requested_by, created_at, updated_at, request_json) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, $11)`,
-          [refundId, orderId, input.entryId, pay.provider, pay.ref, input.amountCents, input.reason, pay.provider === 'simulated' ? 'succeeded' : 'requested', accountId, t, JSON.stringify(input)],
-        );
-        if (pay.provider === 'simulated') await recordRefundNotice(db, refundId, t, senderAddress);
-        return refundId;
+    async refundDeferral(eventId: string, requestId: string, accountId: string, authorize: (eventId: string) => Promise<unknown>) {
+      if (provider.mode !== 'simulated') throw new HttpError(404, 'Deferral refunds are unavailable.');
+      return db.transaction(async () => {
+        const linked = await db.get<{ destination_event_id: string }>(
+          'SELECT destination_event_id FROM direct_deferral_requests WHERE id = $1 AND source_event_id = $2 AND approved_at IS NOT NULL',
+          [requestId, eventId]);
+        if (!linked) throw new HttpError(404, 'Approved deferral not found.');
+        const eventIds = [eventId, linked.destination_event_id].sort();
+        for (const id of eventIds) await db.lock(eventLock(id));
+        for (const id of eventIds) await authorize(id);
+        const origin = await db.get<{
+          order_id: string; published_version: number; quote_json: Quote; source_entry_id: string;
+          category_id: string; original_category_id: string | null; entry_cents: number; withdrawn_at: string | null;
+        }>(`
+          SELECT o.id AS order_id, o.published_version, o.quote_json, d.source_entry_id,
+            source.category_id, source.original_category_id, d.entry_cents, destination.withdrawn_at
+          FROM direct_deferral_requests d JOIN order_entries source ON source.id = d.source_entry_id
+          JOIN orders o ON o.id = source.order_id JOIN order_entries destination ON destination.id = d.destination_entry_id
+          WHERE d.id = $1 AND d.source_event_id = $2 AND destination.status = 'withdrawn'
+        `, [requestId, eventId]);
+        if (!origin?.withdrawn_at) throw new HttpError(409, 'Withdraw the destination entry before applying the original refund policy.');
+        const config = await repo.getVersion(eventId, origin.published_version);
+        const line = paidLine(origin.quote_json, origin);
+        const raceDate = config.days.find((day) => day.id === line?.dayId)?.date;
+        if (!raceDate || line?.totalCents !== origin.entry_cents) throw new HttpError(409, 'Review the original purchase amount and race date.');
+        const withdrawnOn = todayIn(config.event.timeZone, new Date(origin.withdrawn_at));
+        const entitlement = refundPolicyEntitlement(config.registration.refundRules, raceDate, withdrawnOn, origin.entry_cents, 'withdrawal');
+        if (!entitlement || entitlement.returnAs !== 'cash') throw new HttpError(409, 'The original purchase requires a separate refund review.');
+        if (!entitlement.amountCents) return { refundId: null };
+        return requestRefund(origin.order_id, {
+          clientRequestId: `deferral-${requestId}`, entryId: origin.source_entry_id, amountCents: entitlement.amountCents,
+          reason: 'Withdrawal after an approved direct deferral',
+        }, accountId, 'deferral');
       });
-      await send(id);
-      return { refundId: id };
     },
 
     /** Sends a requested refund to Stripe again, with the same idempotency key. */
