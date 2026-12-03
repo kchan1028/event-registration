@@ -1,9 +1,14 @@
+// @covers src/server/app.ts
+// @covers src/server/orders.ts
+// @covers src/shared/eligibility.ts
+// @covers src/shared/checkout.ts
+// @covers src/shared/schema.ts
 import { addDays, newCategory } from '../src/shared/factory';
 import type { EventConfig } from '../src/shared/schema';
 import { expect, test } from './fixtures';
 import { publishReviewed } from './support/publish';
 
-test('ten dates can publish two independent five-day category and start blocks', async ({ page }) => {
+test('ten dates can publish two independent five-day category and start blocks', { tag: '@smoke' }, async ({ page }) => {
   const org = await page.request.post('/api/organizations', { data: { name: 'Fictional Two-Block Criterium' } });
   expect(org.status(), await org.text()).toBe(201);
   const created = await page.request.post(`/api/organizations/${(await org.json()).id}/events`, {
