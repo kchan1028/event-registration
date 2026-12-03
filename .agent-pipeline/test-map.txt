@@ -24,6 +24,7 @@ src/server/app.ts=e2e/two-category-blocks.spec.ts
 src/server/app.ts=e2e/withdrawal-requests-queue.spec.ts
 src/server/auth.ts=e2e/handoff.spec.ts
 src/server/auth.ts=e2e/organizer-mfa.spec.ts
+src/server/cancellationClosure.ts=e2e/deferral-preview.spec.ts
 src/server/cancellationFinancialPreflight.ts=e2e/deferral-preview.spec.ts
 src/server/checkin.ts=e2e/handoff.spec.ts
 src/server/checkin.ts=e2e/ten-day-bib-ranges.spec.ts
