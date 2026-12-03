@@ -84,7 +84,7 @@ Run `tests/lookup.test.ts` and the license and bib case in `e2e/checkout.spec.ts
 
 ### Local credit issuance storage
 
-Run `tests/migrations.test.ts` for the issuance record. Verify that the database enforces positive amounts and future expiry and accepts the same request ID only once per organization.
+Run `tests/migrations.test.ts` for the issuance record. Verify that the database enforces positive amounts and future expiry and accepts the same request ID only once per organization. Run `tests/credit-issuance.test.ts` for permission and identity checks, expired input, concurrent identical requests, and account isolation in the rider list. Verify concurrent credit holds across two events use one balance once. In `tests/credit-allocation.test.ts`, verify purchase discounts remain in the quote and fees remain payable with cash.
 
 ### Deferral preview and request
 
@@ -302,6 +302,8 @@ Run `tests/email.test.ts` for a mocked Resend refusal, timeout, network failure,
 
 `e2e/omnium-nominations.spec.ts` verifies that publishing requires explicit dual-scoring approval and that the daily classification and reviewed overall code use one start-list row and one place.
 
+In the package mapping checks in `tests/pricing.test.ts`, `tests/copy-event.test.ts`, and `e2e/omnium-timer-export.spec.ts`, verify rejection of missing or same-race references, fresh IDs in copies, exact category matches at checkout, and standalone purchases outside a mapping. In `e2e/overall-settings.spec.ts`, verify the organizer can save a complete combination, reload it, and explicitly restore race-level matching. In `e2e/overall-checkout.spec.ts`, verify that riders can see the listed combinations, learn why their selection does not qualify, and continue as standalone entries.
+
 The three-stage scenario in `e2e/omnium-timer-export.spec.ts` also checks that a junior rider can purchase two standalone entries and receives no time-trial entry when that stage is restricted to adults.
 
 The Berkeley case in the same spec creates its own fictional organization and event and checks the $130 package and separate Saturday and Sunday purchases. With a two-place limit for the shared criterium start, a full field must reject the whole next package and leave no hold. Transfer the first package's road entry without changing its paid amount. After both days, compare confirmed entries by day and check the simulated payment, partial refund and weekend total against the finance export. Hand the same event to a successor in a separate session. Check that they can read the same finance results and publish a new edition without inheriting orders or changing the original venue.
@@ -367,6 +369,10 @@ The desk shift in `e2e/handoff.spec.ts` uses separate fictional volunteer accoun
 ### Checkout-session concurrency and retry parameters
 
 `tests/payments.test.ts` drives the installed Stripe SDK through a fake HTTP transport, not a mocked `sessions.create`, for simultaneous requests and exhausted conflict retries. Force two requests to overlap; return `idempotency_key_in_use` while the first runs; verify one recorded session, the same request key/body and both redirects. Exhaust the configured retry budget, verify a retryable 503 and unchanged held order, advance the clock, then retry successfully with exactly the same key/body and reuse the saved session. Verify signed expiry/late-success ordering and duplicate-charge refund handling. Two paid notifications for one order that arrive together leave one confirmed payment and one `duplicate_charge`. A paid notification that arrives while another transaction holds the event lock waits, then classifies from the rows that transaction committed. A paid notification saved before its session row exists is applied when that row is recorded, and a later delivery changes nothing. A resend that is still waiting while that recording holds the session lock reports a duplicate and leaves the one payment. A saved notification that names another order, or a paid notification that is not usd, stays unknown until a later delivery and does not confirm the order when the session is recorded. A cancellation that commits while the provider is opening the page saves that session and returns the hold-ended refusal instead of a redirect. These checks do not replace a real-provider sandbox rehearsal. Apply the payment risk-table regressions above.
+
+### Two five-day category blocks
+
+Run `e2e/two-category-blocks.spec.ts` for the fictional ten-date program. Publish two five-day blocks, change the second block, and compare the first block to the original publication. Check that a Category 3 rider can buy the eligible standalone day and cannot buy a Category 2-only day.
 
 ### Registration correction and reservation recovery
 

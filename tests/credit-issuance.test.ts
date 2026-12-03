@@ -1,0 +1,81 @@
+import { expect, it } from 'vitest';
+import type { EventConfig } from '../src/shared/schema';
+import { as } from './support/auth';
+import { testApp, testDatabaseUrl } from './support/db';
+import { openDb } from '../src/server/db';
+import { reserveDemoCredit } from '../src/server/creditReservations';
+import { publishReviewed } from './support/publish';
+
+it('issues one fictional credit to a confirmed self-registering rider and refuses other callers', async () => {
+  const now = new Date('2027-03-01T18:00:00Z');
+  const databaseUrl = await testDatabaseUrl();
+  const { app } = await testApp({ databaseUrl, now: () => now });
+  const demo = await app.inject({ method: 'POST', url: '/api/demo' });
+  const { eventId, organizationId } = demo.json<{ eventId: string; organizationId: string }>();
+  const event = `/api/events/${eventId}`;
+  const { config } = (await app.inject({ url: event })).json<{ config: EventConfig }>();
+  expect((await publishReviewed(app, event, { acknowledgeWarnings: true })).statusCode).toBe(200);
+  const headers = as('credit-recipient@example.test');
+  const person = {
+    firstName: 'Fictional', lastName: 'Rider', email: 'credit-recipient@example.test',
+    team: '', racingAge: 40, licenseCategory: '3', licenseType: 'annual', competitionClass: 'men',
+    collegiateDivision: null, guardian: null, emergencyContact: { name: 'Fictional Contact', phone: '555-555-0180' },
+  };
+  const hold = (clientRequestId: string, targetEventId = eventId, target = config) => app.inject({
+    method: 'POST', url: `/api/rider/events/${targetEventId}/orders`, headers,
+    payload: {
+      clientRequestId, selfRegistrationConfirmed: true,
+      categoryIds: [target.categories.find((category) => category.timingCode === 'RR-M35-34')!.id], rider: person,
+      waiver: { version: target.registration.waiverVersion, read: true, agreed: true, signatureName: 'Fictional Rider', signerRole: 'rider' },
+    },
+  });
+  const order = await hold('fictional-credit-order');
+  expect(order.statusCode, order.body).toBe(201);
+  const orderId = order.json().id;
+  const payload = { requestId: 'issue-demo-a', recipientOrderId: orderId, cents: 5000, expiresAt: '2027-10-01T00:00:00Z', reason: 'Fictional club credit' };
+  const issue = (body = payload, caller?: Record<string, string>) => app.inject({ method: 'POST', url: `${event}/demo-credits`, headers: caller, payload: body });
+  expect((await issue()).statusCode).toBe(404);
+  const paid = await app.inject({ method: 'POST', url: `/api/orders/${orderId}/payment`, headers, payload: { attemptId: 'pay-fictional-credit', outcome: 'success' } });
+  expect(paid.statusCode, paid.body).toBe(200);
+  expect((await issue(payload, headers)).statusCode).toBe(404);
+  const grant = await app.inject({ method: 'POST', url: `/api/organizations/${organizationId}/members`, payload: { email: 'fictional-finance@example.test', role: 'finance' } });
+  expect(grant.statusCode).toBeLessThan(300);
+  const finance = as('fictional-finance@example.test');
+  expect((await issue({ ...payload, expiresAt: '2027-02-01T00:00:00Z' }, finance)).statusCode).toBe(422);
+
+  const concurrent = await Promise.all([issue(payload, finance), issue(payload, finance)]);
+  expect(concurrent.map((response) => response.statusCode).sort()).toEqual([200, 201]);
+  expect(concurrent[0].json().id).toBe(concurrent[1].json().id);
+  expect(concurrent[0].json()).toMatchObject({ issuedCents: 5000, expiresAt: '2027-10-01T00:00:00.000Z' });
+  expect(concurrent[0].json()).not.toHaveProperty('riderAccountId');
+  expect((await issue({ ...payload, cents: 6000 }, finance)).statusCode).toBe(409);
+  const visible = await app.inject({ url: '/api/rider/demo-credits', headers });
+  expect(visible.statusCode).toBe(200);
+  expect(visible.headers['cache-control']).toBe('no-store');
+  expect(visible.json()).toEqual([expect.objectContaining({ id: concurrent[0].json().id, issuedCents: 5000, expired: false })]);
+  expect(visible.json()[0]).not.toHaveProperty('reason');
+  expect((await app.inject({ url: '/api/rider/demo-credits', headers: finance })).json()).toEqual([]);
+
+  const copied = await app.inject({ method: 'POST', url: `${event}/copy`, payload: { name: 'Second Fictional Credit Event' } });
+  expect(copied.statusCode, copied.body).toBe(201);
+  const otherEvent = copied.json<{ id: string; config: EventConfig }>();
+  expect((await publishReviewed(app, `/api/events/${otherEvent.id}`, { acknowledgeWarnings: true, acknowledgeCopiedReview: true })).statusCode).toBe(200);
+  const eventIds = [eventId, otherEvent.id];
+  const pending = await Promise.all([hold('credit-hold-one'), hold('credit-hold-two', otherEvent.id, otherEvent.config)]);
+  for (const response of pending) expect(response.statusCode, response.body).toBe(201);
+  const creditId = concurrent[0].json().id as string;
+  const orderIds = pending.map((response) => response.json().id as string);
+  const db = openDb(databaseUrl);
+  try {
+    const outcomes = await Promise.allSettled(orderIds.map((id, index) => reserveDemoCredit(db, eventIds[index], id, creditId, now)));
+    expect(outcomes.map((result) => result.status).sort()).toEqual(['fulfilled', 'rejected']);
+    const winner = outcomes.findIndex((result) => result.status === 'fulfilled');
+    expect(await reserveDemoCredit(db, eventIds[winner], orderIds[winner], creditId, now)).toMatchObject({ creditCents: 5000 });
+    const rows = await db.all<{ reserved_cents: number }>(
+      'SELECT reserved_cents FROM rider_credit_reservations WHERE credit_id = $1', [creditId],
+    );
+    expect(rows).toEqual([{ reserved_cents: 5000 }]);
+  } finally {
+    await db.close();
+  }
+});

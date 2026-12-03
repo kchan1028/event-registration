@@ -618,6 +618,9 @@ function ChooseRaces({ ev, draft, update, kiosk }: { ev: PublicEvent; draft: Dra
   const intent = config.registration.bundles.find((b) => b.id === draft.bundleIntent) ?? null;
   const unavailableIntent = !!draft.bundleIntent && !intent;
   const intentMissing = intent ? missingBundleRaces(config, draft.selected, intent) : [];
+  const intentCombinationMismatch = intent?.categoryCombinations?.every(
+    (combination) => !combination.every((categoryId) => draft.selected.includes(categoryId)),
+  ) ?? false;
 
   const applyDemoRider = (id: string) => {
     const r = DEMO_RIDERS.find((x) => x.id === id);
@@ -671,7 +674,9 @@ function ChooseRaces({ ev, draft, update, kiosk }: { ev: PublicEvent; draft: Dra
       errs.push({ id: 'tray-title', message: `The ${intent.name} needs an entry in every included race. Add an entry in ${intentMissing.map((r) => config.races.find((x) => x.id === r)?.name).join(' and ')}.` });
     }
     if (intent && !unavailableBundleIds.includes(intent.id) && !intentMissing.length && q.bundle?.id !== intent.id) {
-      errs.push({ id: 'tray-title', message: 'The selected package does not apply to these entries at their current prices. Change your entries or uncheck the package.' });
+      errs.push({ id: 'tray-title', message: intentCombinationMismatch
+        ? 'These categories are not an allowed combination for the selected package. Choose a listed combination or uncheck the package.'
+        : 'The selected package does not apply to these entries at their current prices. Change your entries or uncheck the package.' });
     }
     if (q.coupon?.unappliedReason) errs.push({ id: 'f-coupon', message: `${q.coupon.unappliedReason} Remove the code or change your races.` });
     setErrors(errs);
@@ -881,6 +886,16 @@ function ChooseRaces({ ev, draft, update, kiosk }: { ev: PublicEvent; draft: Dra
                   {b.omnium && <>. Request overall participation for {b.omnium.label}.</>}
                 </span>
               </label>
+              {b.categoryCombinations && (
+                <details className="small">
+                  <summary>Allowed category combinations</summary>
+                  <ul>
+                    {b.categoryCombinations.map((combination, index) => (
+                      <li key={index}>{combination.map((id) => config.categories.find((category) => category.id === id)?.name).join(' · ')}</li>
+                    ))}
+                  </ul>
+                </details>
+              )}
               {unavailableBundleIds.includes(b.id) && <p className="small text-warn">This package includes a cancelled race and is unavailable for a new registration. Uncheck it if it was previously selected.</p>}
               {draft.bundleIntent === b.id && !unavailableBundleIds.includes(b.id) && intentMissing.length > 0 && (
                 <p className="small text-warn">Choose one eligible race in {intentMissing.map((r) => config.races.find((x) => x.id === r)?.name).join(' and ')}.</p>

@@ -1050,7 +1050,22 @@ export const MIGRATIONS: string[] = [
       num_nonnulls(declined_by, declined_at, decline_reason) IN (0, 3)
       AND (decline_reason IS NULL OR char_length(decline_reason) BETWEEN 3 AND 300)
     );`,
-  // 71: an approved deferral links one destination entry to the original purchase.
+  // 71: credit reserved against individual held entries.
+  `
+  CREATE TABLE rider_credit_reservations (
+    credit_id text NOT NULL REFERENCES rider_credits(id),
+    entry_id text NOT NULL REFERENCES order_entries(id),
+    reserved_cents integer NOT NULL CHECK (reserved_cents > 0),
+    reserved_at timestamptz NOT NULL,
+    expires_at timestamptz NOT NULL CHECK (expires_at > reserved_at),
+    redeemed_at timestamptz CHECK (redeemed_at >= reserved_at AND redeemed_at < expires_at),
+    released_at timestamptz CHECK (released_at >= reserved_at),
+    PRIMARY KEY (credit_id, entry_id),
+    CHECK (redeemed_at IS NULL OR released_at IS NULL)
+  );
+  CREATE INDEX rider_credit_reservations_by_entry ON rider_credit_reservations (entry_id);
+  `,
+  // 72: an approved deferral links one destination entry to the original purchase.
   `ALTER TABLE direct_deferral_requests
     ADD COLUMN destination_entry_id text UNIQUE REFERENCES order_entries(id),
     ADD COLUMN approved_by text REFERENCES accounts(id),

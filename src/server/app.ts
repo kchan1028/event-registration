@@ -1,4 +1,5 @@
 import { declineDemoDeferral, previewDemoDeferral, requestDemoDeferral, reviewDemoDeferral } from './deferralPreview';
+import { issueDemoCredit, listDemoCredits } from './creditIssuance';
 import { entryMatchesFilter, filterToParams, matchesRegistrationFilter, REGISTRATION_SORT_KEYS, sortRegistrations, type RegistrationFilter } from '../shared/registrationFilters';
 import { isResearchExample } from '../shared/researchExamples';
 import fastifyStatic from '@fastify/static';
@@ -731,6 +732,23 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
   app.post('/api/events/:id/cancellation-allocation-preview', async (req) => {
     const { id } = await onEvent(req, 'payments.refund');
     return cancellationAllocations.preview(id, cancellationSelectionSchema.parse(req.body));
+  });
+
+  app.post('/api/events/:id/demo-credits', async (req, reply) => {
+    const { id } = await onEvent(req, 'payments.refund');
+    const event = await repo.getEvent(id);
+    const { config } = await repo.getPublished(id);
+    if (process.env.NODE_ENV === 'production' || payments.mode !== 'simulated' || !config.event.isDemo) {
+      throw new HttpError(409, 'Credit issuance is available only for published fictional events using simulated payments.');
+    }
+    const result = await issueDemoCredit(db, { id, organizationId: event.organizationId }, me(req).id, req.body, clock());
+    return reply.code(result.reused ? 200 : 201).send(result);
+  });
+
+  app.get('/api/rider/demo-credits', async (req, reply) => {
+    if (process.env.NODE_ENV === 'production' || payments.mode !== 'simulated') throw new HttpError(404, 'Credit is unavailable.');
+    reply.header('Cache-Control', 'no-store');
+    return listDemoCredits(db, me(req).id, clock());
   });
 
   // Refunds: money back to the rider from one payment, optionally for one entry. Owner or finance role.
