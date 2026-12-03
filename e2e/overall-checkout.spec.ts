@@ -169,9 +169,13 @@ test('a rider whose entries match an allowed package combination gets the packag
   await expect(listed).toHaveText([other.map((c) => c.name).join(' · '), allowed.map((c) => c.name).join(' · ')]);
   await chooseMastersPair(page);
   await expect(packageChoice).toBeChecked();
-  await page.getByRole('button', { name: 'Continue to racer details' }).click();
-  await expect(page.getByText(/not an allowed combination/)).toHaveCount(0);
-  await expect(page.getByLabel('First name (required)')).toBeVisible();
+  await payFor(page, 'Parker', 'matching-package@example.test');
+  const orders = await (await page.request.get(`${eventUrl}/orders`)).json() as PaidOrder[];
+  expect(orders).toHaveLength(1);
+  expect(orders[0]).toMatchObject({
+    status: 'confirmed', totalCents: 13000,
+    quote: { subtotalCents: 14000, discountCents: 1000, bundle: { discountCents: 1000 } },
+  });
 });
 
 test('a package without category combinations shows no combination list', async ({ page }) => {
