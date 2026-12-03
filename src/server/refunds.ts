@@ -1,3 +1,4 @@
+import { orderHasApprovedDeferral } from './deferralSettlement';
 import { newId } from '../shared/factory';
 import { formatCents } from '../shared/format';
 import { todayIn, type Quote } from '../shared/pricing';
@@ -204,6 +205,9 @@ export function createRefunds(db: Db, provider: PaymentProvider, clock: () => Da
         }
         const order = await db.get<{ status: string; quote_json: Quote }>(`SELECT status, quote_json FROM orders WHERE id = $1`, [orderId]);
         if (!order) throw new HttpError(404, 'Order not found.');
+        if (await orderHasApprovedDeferral(db, orderId)) {
+          throw new HttpError(409, 'This purchase is linked to an approved deferral. Refund it through the linked deferral workflow.');
+        }
         const payments = await paymentsOf(orderId);
         if (payments.length === 0) throw new HttpError(409, 'No payment has arrived for this order, so there is nothing to refund.');
         const pay = input.paymentRef === null ? (payments.find((p) => p.kind === 'order') ?? payments[0]) : payments.find((p) => p.ref === input.paymentRef);

@@ -84,6 +84,7 @@ This describes the database the local build uses today. It covers tables, relati
 | 69 | `direct_deferral_requests` stores pending requests and the accepted destination waiver |
 | 70 | `direct_deferral_requests` records the staff account, timestamp and reason for a decline |
 | 71 | `rider_credit_reservations`: allocated entry amounts on a held demo order |
+| 72 | `direct_deferral_requests` can link an approved request to a unique destination entry |
 | 66 | `omnium_nomination_reviews`: an organizer's accept or decline, with a reason, of an order's omnium nomination; append-only |
 | 65 | `organization_templates`: an organization's saved event setups, frozen snapshots of a published version, versioned by name |
 
@@ -390,7 +391,7 @@ The working draft of an event and a pointer to its current published version.
 
 ### direct_deferral_requests
 
-A pending request links one confirmed source entry to a destination event, category and published version. The unique source entry allows one request. The row also stores the requesting account, the racing age declared for the destination, the matched discounted entry amount, the accepted destination waiver and the request timestamp. It reserves no place and carries no payment. A decline fills in the staff account, timestamp and reason together. An open request has all three fields empty.
+A pending request links one confirmed source entry to a destination event, category and published version. The unique source entry allows one request. The row also stores the requesting account, the racing age declared for the destination, the matched discounted entry amount, the accepted destination waiver and the request timestamp. It reserves no place and carries no payment. A decline fills in the staff account, timestamp and reason together. An approval records the staff account, timestamp and destination entry together. The request cannot hold both decisions. The source entry still identifies the original order and its accepted purchase terms.
 
 
 ### event_versions

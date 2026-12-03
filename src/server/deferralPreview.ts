@@ -132,7 +132,7 @@ export async function reviewDemoDeferral(db: Db, repo: Repo, orders: Orders, eve
   }>(`
     SELECT source_entry_id, requested_by, destination_event_id, destination_category_id,
       destination_version, racing_age, entry_cents
-    FROM direct_deferral_requests WHERE source_event_id = $1 AND id = $2 AND declined_at IS NULL
+    FROM direct_deferral_requests WHERE source_event_id = $1 AND id = $2 AND declined_at IS NULL AND approved_at IS NULL
   `, [eventId, requestId]);
   if (!request) throw new HttpError(404, 'Deferral request not found.');
   await authorizeDestination(request.destination_event_id);
@@ -167,10 +167,11 @@ export async function declineDemoDeferral(db: Db, eventId: string, requestId: st
   return db.transaction(async () => {
     await db.lock(eventLock(eventId));
     await authorize();
-    const request = await db.get<{ declined_by: string | null; decline_reason: string | null }>(`
-      SELECT declined_by, decline_reason FROM direct_deferral_requests WHERE source_event_id = $1 AND id = $2
+    const request = await db.get<{ declined_by: string | null; decline_reason: string | null; approved_at: string | null }>(`
+      SELECT declined_by, decline_reason, approved_at FROM direct_deferral_requests WHERE source_event_id = $1 AND id = $2
     `, [eventId, requestId]);
     if (!request) throw new HttpError(404, 'Deferral request not found.');
+    if (request.approved_at) throw new HttpError(409, 'This request was already approved.');
     if (request.declined_by) {
       if (request.declined_by !== accountId || request.decline_reason !== reason) {
         throw new HttpError(409, 'This request has already been declined.');

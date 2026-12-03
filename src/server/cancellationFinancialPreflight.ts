@@ -1,3 +1,4 @@
+import { orderHasApprovedDeferral } from './deferralSettlement';
 import type { CancellationFinancialPreflight } from '../shared/cancellations';
 import type { createCancellationConfirmations } from './cancellationConfirmations';
 import type { Db } from './db';
@@ -33,6 +34,7 @@ export function createCancellationFinancialPreflight(db: Db, confirmations: Retu
         for (const orderId of orderIds) {
           const order = await db.get<{ status: string; total_cents: number }>('SELECT status,total_cents FROM orders WHERE id=$1 AND event_id=$2', [orderId, eventId]);
           if (!order || order.status !== 'confirmed' || current.preview.entries.some((e) => e.orderId === orderId && e.entryStatus !== 'confirmed')) blockers.push({ code: 'unsettled_order', orderId });
+          if (await orderHasApprovedDeferral(db, orderId)) blockers.push({ code: 'allocation_review', orderId });
           const evidence = await simulatedPaymentEvidence(db, orderId, order?.total_cents ?? 0);
           if (evidence.providerEvidence) blockers.push({ code: 'provider_payment', orderId });
           if (!order || !evidence.recordedTotal) blockers.push({ code: 'payment_reconciliation', orderId });
