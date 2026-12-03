@@ -270,6 +270,11 @@ it('moves a confirmed entry atomically when staff approve and records the origin
   const riderWithdrawal = await app.inject({ url: `/api/rider/order-entries/${approved.destinationEntryId}/withdrawal`, headers: rider });
   expect(riderWithdrawal.statusCode).toBe(409);
   expect(riderWithdrawal.json().error).toContain('original refund terms');
+  const otherCategory = target.config.categories.find((c: { id: string }) => c.id !== input.categoryId)!;
+  const staffTransfer = await app.inject({ method: 'POST', url: `/api/order-entries/${approved.destinationEntryId}/transfer`,
+    payload: { toCategoryId: otherCategory.id, reason: 'Fictional staff category change' } });
+  expect(staffTransfer.statusCode).toBe(409);
+  expect(staffTransfer.json().error).toContain('linked deferral');
   const db = openDb(databaseUrl);
   try {
     expect(await db.get('SELECT 1 FROM payment_attempts WHERE order_id = $1', [destination[0].id])).toBeUndefined();

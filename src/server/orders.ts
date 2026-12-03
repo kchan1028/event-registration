@@ -446,6 +446,8 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
     if (!e) throw new HttpError(404, 'Entry not found.');
     const row = (await orderRow(e.order_id))!;
     if (effectiveStatus(row) !== 'confirmed' || e.status !== 'confirmed') throw new HttpError(409, 'Only a paid, active entry can be transferred.');
+    // The original purchase funds a deferred entry, so this order's zeroed quote cannot price a transfer.
+    if (await orderHasApprovedDeferral(db, e.order_id)) throw new HttpError(409, 'This entry was moved from an earlier purchase. Withdraw it and settle it through the linked deferral instead.');
     if (e.category_id === toCategoryId) throw new HttpError(422, 'Choose a different category.');
     const { config } = await repo.getPublished(e.event_id);
     await requireCancellationOpen(db, e.event_id, config, [toCategoryId]);
