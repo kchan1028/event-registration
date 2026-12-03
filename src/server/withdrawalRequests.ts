@@ -6,6 +6,7 @@ import type { Quote } from '../shared/pricing';
 import type { Db } from './db';
 import { recordWithdrawalDeclineNotice } from './email';
 import { paidLine, type Orders } from './orders';
+import { orderHasApprovedDeferral } from './deferralSettlement';
 import { eventLock, HttpError, type Repo } from './repo';
 
 /**
@@ -103,6 +104,10 @@ export function createWithdrawalRequests(db: Db, repo: Repo, orders: Orders, clo
   async function preview(entryId: string): Promise<WithdrawalPolicyPreview> {
     const e = await facts(entryId);
     if (e.order_status !== 'confirmed' || e.entry_status !== 'confirmed') throw new HttpError(409, 'Only a paid, active entry can be withdrawn.');
+    // A deferred entry's refund terms come from the original purchase; the organizer settles it through the linked workflow.
+    if (await orderHasApprovedDeferral(db, e.order_id)) {
+      throw new HttpError(409, 'This entry was moved from an earlier purchase. Ask the organizer to withdraw it under your original refund terms.');
+    }
     const config = await repo.getVersion(e.event_id, e.published_version);
     const amountPaidCents = paidLine(e.quote_json, e)?.totalCents ?? 0;
     const onDate = todayIn(config.event.timeZone, clock());

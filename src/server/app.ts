@@ -1,4 +1,4 @@
-import { declineDemoDeferral, previewDemoDeferral, requestDemoDeferral, reviewDemoDeferral } from './deferralPreview';
+import { approveDemoDeferral, declineDemoDeferral, previewDemoDeferral, requestDemoDeferral, reviewDemoDeferral, riderDemoDeferral } from './deferralPreview';
 import { issueDemoCredit, listDemoCredits } from './creditIssuance';
 import { entryMatchesFilter, filterToParams, matchesRegistrationFilter, REGISTRATION_SORT_KEYS, sortRegistrations, type RegistrationFilter } from '../shared/registrationFilters';
 import { isResearchExample } from '../shared/researchExamples';
@@ -944,10 +944,21 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
       eventId: idStr, categoryId: idStr, racingAge: z.number().int().min(19).max(120),
       expectedEntryCents: z.number().int().nonnegative(), waiver: waiverAcceptanceSchema,
     }).strict().parse(req.body);
-    const result = await requestDemoDeferral(db, repo, orders, account.id, id, target);
+    const result = await requestDemoDeferral(db, repo, orders, account.id, id, target, clock().toISOString());
     reply.code(201).header('Cache-Control', 'no-store');
     return result;
   });
+  app.get('/api/rider/order-entries/:id/demo-deferral-requests', async (req, reply) => {
+    const { id } = idParam.parse(req.params);
+    const account = me(req);
+    if (process.env.NODE_ENV === 'production' || payments.mode !== 'simulated' || !account.email.toLowerCase().endsWith('.test')) {
+      throw new HttpError(404, 'Deferral requests are unavailable.');
+    }
+    await access.requireOrderAccess(account, { entryId: id }, { rider: true });
+    reply.header('Cache-Control', 'no-store');
+    return riderDemoDeferral(db, account.id, id);
+  });
+
   app.get('/api/events/:id/demo-deferral-requests', async (req, reply) => {
     if (process.env.NODE_ENV === 'production' || payments.mode !== 'simulated') throw new HttpError(404, 'Deferral requests are unavailable.');
     const { id } = await onEvent(req, 'entries.manage');
@@ -965,6 +976,25 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
     reply.header('Cache-Control', 'no-store');
     return reviewDemoDeferral(db, repo, orders, id, requestId,
       (destinationId) => access.requireEvent(me(req), destinationId, 'entries.manage'));
+  });
+
+  app.post('/api/events/:id/demo-deferral-requests/:requestId/approve', async (req, reply) => {
+    if (process.env.NODE_ENV === 'production' || payments.mode !== 'simulated') throw new HttpError(404, 'Deferral requests are unavailable.');
+    const { id, requestId } = await onEvent(req, 'entries.manage', z.object({ id: idStr, requestId: idStr }));
+    const account = me(req);
+    reply.header('Cache-Control', 'no-store');
+    return approveDemoDeferral(db, repo, orders, id, requestId, account.id, clock().toISOString(),
+      (eventId) => access.requireEventUntilSaved(account, eventId, 'entries.manage'));
+  });
+
+  app.post('/api/events/:id/demo-deferral-requests/:requestId/refund', async (req, reply) => {
+    if (process.env.NODE_ENV === 'production' || payments.mode !== 'simulated') throw new HttpError(404, 'Deferral refunds are unavailable.');
+    const { id, requestId } = await onEvent(req, 'payments.refund', z.object({ id: idStr, requestId: idStr }));
+    const { reason } = z.object({ reason: z.enum(['withdrawal', 'organizer_cancellation']).optional() }).strict().parse(req.body ?? {});
+    const account = me(req);
+    reply.header('Cache-Control', 'no-store');
+    return refunds.refundDeferral(id, requestId, account.id,
+      (eventId) => access.requireEventUntilSaved(account, eventId, 'payments.refund'), reason);
   });
 
   app.post('/api/events/:id/demo-deferral-requests/:requestId/decline', async (req, reply) => {

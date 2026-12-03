@@ -1,4 +1,5 @@
 import { recordEntryChangeNotice, recordRegistrationConfirmation, recordRegistrationReceipt } from './email';
+import { orderHasApprovedDeferral } from './deferralSettlement';
 import { isResearchExample, RESEARCH_REGISTRATION_MESSAGE } from '../shared/researchExamples';
 import { randomInt } from 'node:crypto';
 import { canAdmit, remainingForCategory, type LimitUsage } from '../shared/capacity';
@@ -445,6 +446,8 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
     if (!e) throw new HttpError(404, 'Entry not found.');
     const row = (await orderRow(e.order_id))!;
     if (effectiveStatus(row) !== 'confirmed' || e.status !== 'confirmed') throw new HttpError(409, 'Only a paid, active entry can be transferred.');
+    // The original purchase funds a deferred entry, so this order's zeroed quote cannot price a transfer.
+    if (await orderHasApprovedDeferral(db, e.order_id)) throw new HttpError(409, 'This entry was moved from an earlier purchase. Withdraw it and settle it through the linked deferral instead.');
     if (e.category_id === toCategoryId) throw new HttpError(422, 'Choose a different category.');
     const { config } = await repo.getPublished(e.event_id);
     await requireCancellationOpen(db, e.event_id, config, [toCategoryId]);
@@ -636,6 +639,27 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
       });
     },
 
+    /** Finalizes a hold inside the caller's deferral transaction without initiating a payment. */
+    async confirmDeferredHold(orderId: string, acceptedAt: string) {
+      const row = await orderRow(orderId);
+      if (!row || row.status !== 'held') throw new HttpError(409, 'The destination hold is no longer available.');
+      const t = nowIso();
+      const deferredQuote: Quote = {
+        ...row.quote_json,
+        lines: row.quote_json.lines.map((line) => ({ ...line, priceCents: 0, discountCents: 0, totalCents: 0 })),
+        subtotalCents: 0, discountCents: 0, entriesTotalCents: 0, totalCents: 0,
+      };
+      await db.run(`
+        UPDATE orders SET status = 'confirmed', quote_json = $2, total_cents = 0, check_in_code = $3,
+          confirmed_at = $4, updated_at = $4,
+          waiver_evidence_json = jsonb_set(waiver_evidence_json, '{acceptedAt}', to_jsonb($5::text))
+        WHERE id = $1
+      `, [orderId, JSON.stringify(deferredQuote), checkInCode(), t, acceptedAt]);
+      await db.run(`UPDATE order_entries SET status = 'confirmed', license_reviewed = false,
+        license_review_note = NULL, license_reviewed_at = NULL WHERE order_id = $1`, [orderId]);
+      await recordRegistrationConfirmation(db, orderId, t, confirmationSender);
+    },
+
     getOrder: view,
 
     /** Several orders in one batch of queries, keyed by order ID. An unknown ID is left out. */
@@ -668,6 +692,10 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
         }
         const row = await orderRow(orderId);
         if (!row) throw new HttpError(404, 'Order not found.');
+        // Both sides of an approved deferral settle through the original payment; neither takes a new one.
+        if (await orderHasApprovedDeferral(db, orderId)) {
+          throw new HttpError(409, 'This purchase is linked to an approved deferral and takes no new payment.');
+        }
         const status = effectiveStatus(row);
         // A stale simulated payment click can display the staff release without recording an attempt.
         if (status === 'cancelled' && row.staff_released_at && source.provider === 'simulated') return view(orderId);
