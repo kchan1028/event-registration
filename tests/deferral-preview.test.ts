@@ -371,12 +371,13 @@ it('applies the original organizer-cancellation terms only after a recorded dest
 });
 
 it('keeps a zero-dollar withdrawal settlement when cancellation terms are requested later', async () => {
-  const { app, order, refund, cancelDestination } = await approvedAfterCutoff();
+  const { app, order, path, refund, cancelDestination } = await approvedAfterCutoff();
   const settled = await refund('withdrawal');
   expect(settled.statusCode, settled.body).toBe(200);
   expect(settled.json()).toEqual({ refundId: null });
   await cancelDestination();
   expect((await refund('organizer_cancellation')).statusCode).toBe(409);
+  expect((await app.inject({ method: 'POST', url: `${path}/refund` })).statusCode).toBe(409);
   expect((await refund('withdrawal')).json()).toEqual({ refundId: null });
   expect((await app.inject({ url: `/api/orders/${order.id}/refunds` })).json().refunds).toEqual([]);
 });

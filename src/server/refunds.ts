@@ -268,11 +268,6 @@ export function createRefunds(db: Db, provider: PaymentProvider, clock: () => Da
         `, [requestId, eventId]);
         if (!origin?.withdrawn_at) throw new HttpError(409, 'Withdraw the destination entry before applying the original refund policy.');
         const clientRequestId = `deferral-${requestId}`;
-        if (origin.settlement_terms) {
-          if (origin.settlement_terms !== reason) throw new HttpError(409, 'This deferral was already settled under different terms.');
-          const prior = await db.get<{ id: string }>(`SELECT id FROM refunds WHERE order_id = $1 AND request_json->>'clientRequestId' = $2`, [origin.order_id, clientRequestId]);
-          return { refundId: prior?.id ?? null };
-        }
         const destination = await repo.getPublished(linked.destination_event_id);
         const cancelled = await cancellationClosed(db, linked.destination_event_id, destination.config, [origin.destination_category_id]);
         if (reason === 'organizer_cancellation' && !cancelled) {
@@ -280,6 +275,11 @@ export function createRefunds(db: Db, provider: PaymentProvider, clock: () => Da
         }
         // After a cancellation, staff must say which terms apply; the default must not settle a cancelled entry as a withdrawal.
         if (cancelled && !requestedTerms) throw new HttpError(409, 'The destination race was cancelled. Choose withdrawal or organizer-cancellation terms.');
+        if (origin.settlement_terms) {
+          if (origin.settlement_terms !== reason) throw new HttpError(409, 'This deferral was already settled under different terms.');
+          const prior = await db.get<{ id: string }>(`SELECT id FROM refunds WHERE order_id = $1 AND request_json->>'clientRequestId' = $2`, [origin.order_id, clientRequestId]);
+          return { refundId: prior?.id ?? null };
+        }
         const config = await repo.getVersion(eventId, origin.published_version);
         const line = paidLine(origin.quote_json, origin);
         const raceDate = config.days.find((day) => day.id === line?.dayId)?.date;
