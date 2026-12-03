@@ -561,7 +561,7 @@ The organizer can select ten races for one package. Simulated checkout verifies 
 
 Local exit gate: Verify the listed technical deliverables and the scripted successor handoff. The Berkeley rehearsal and the [scripted successor handoff](docs/testing/phase5-successor-rehearsal-2026-12-01.md) have passed. Stage-race setup, participant workflows, reporting, credits and remaining template checks stay open.
 
-Local credit storage records the organization, recipient, source, issued amount, expiry, and restrictions. Issuing through the app, reservations, redemption, restores, and deferrals remain open.
+Local credit storage records the organization, recipient, source, issued amount, expiry, and restrictions. The protected demo API can issue a standalone credit. Refund-linked issuance, reservations, redemption, restores, and deferrals remain open.
 
 The local deferral preview checks a fictional rider’s eligibility and the available capacity of a later event. The demo API stores same-price requests with a fresh destination waiver and lists them for authorized staff. Staff can recheck the destination and the original simulated payment before approval. Staff can close a request with a recorded reason. Recording the approval, funding and execution remain open.
 
