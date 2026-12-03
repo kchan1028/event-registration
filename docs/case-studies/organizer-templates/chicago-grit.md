@@ -27,6 +27,8 @@ For the paper exercise, choose the final-day shared Masters 50/60+ row. Create t
 
 A series needs date-specific category availability and classification mappings. Repeating a daily template is useful only when overrides are visible. A limited multi-day program and a full-series product can coexist without requiring a complete schedule template for each combination.
 
+The [fictional ten-date test](../../../e2e/two-category-blocks.spec.ts) publishes two five-day category blocks, revises a second-block price and start, and verifies that the first block stays as published. It checks one qualifying standalone purchase using fictional eligibility and prices.
+
 ## Acceptance exercise
 
 Set up ten dates, omit a five-day category outside its block, and preview a ten-pack only for an eligible full-series category. Preserve separate shared-start classifications and show that a rider buying one day can still follow the published overall-participation rule where allowed. Changing the second block must not rewrite the first. See T03, T04, T09, and T10 in the [case index](README.md#proposed-validation-exercises).

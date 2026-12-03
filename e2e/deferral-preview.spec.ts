@@ -1,4 +1,5 @@
 // @covers src/server/deferralPreview.ts
+// @covers src/server/simulatedPaymentEvidence.ts
 // @covers src/server/app.ts
 // @covers src/server/db.ts
 // @covers src/shared/schema.ts
@@ -314,6 +315,7 @@ test('a same-price deferral request is refused until the purchased version allow
       date: raceDate(later.config, laterCategory.id),
     },
     destinationChecksPassed: true,
+    sourcePaymentChecksPassed: true,
     problems: [],
     originalPurchaseRefundPolicy: refundPolicy,
   });
@@ -340,6 +342,7 @@ test('a same-price deferral request is refused until the purchased version allow
       date: raceDate(later.config, laterCategory.id),
     },
     destinationChecksPassed: false,
+    sourcePaymentChecksPassed: true,
     problems: [
       'The destination was republished after the rider accepted it.',
       'The prices no longer match.',
@@ -479,6 +482,7 @@ test('staff review keeps the purchased refund terms and blocks a destination tha
       date: raceDate(later.config, laterCategory.id),
     },
     destinationChecksPassed: true,
+    sourcePaymentChecksPassed: true,
     problems: [],
     originalPurchaseRefundPolicy: refundPolicy,
   });
@@ -543,6 +547,7 @@ test('staff review keeps the purchased refund terms and blocks a destination tha
       date: raceDate(later.config, laterCategory.id),
     },
     destinationChecksPassed: false,
+    sourcePaymentChecksPassed: true,
     problems: [
       'This destination requires additional answers or terms. Direct deferral cannot collect them yet.',
       'The destination was republished after the rider accepted it.',
@@ -559,6 +564,67 @@ test('staff review keeps the purchased refund terms and blocks a destination tha
 
   const original = await (await page.request.get(`/api/orders/${paid.id}`, { headers: rider })).json();
   expect(original).toMatchObject({ status: 'confirmed', entries: [{ id: paid.entryId, status: 'confirmed' }] });
+});
+
+test('staff review flags an original payment with a recorded refund without exposing refund records', { tag: '@smoke' }, async ({ page }) => {
+  test.setTimeout(90_000);
+  const riderEmail = 'deferral-payment-rider@example.test';
+  const rider = { Authorization: `Bearer test:${riderEmail}` };
+  const demo = await page.request.post('/api/demo');
+  expect(demo.status()).toBe(201);
+  const { eventId } = await demo.json();
+  const eventUrl = `/api/events/${eventId}`;
+  const sourceDraft = await (await page.request.get(eventUrl)).json();
+  sourceDraft.config.registration.directDeferralsEnabled = true;
+  expect((await page.request.put(`${eventUrl}/config`, {
+    data: { config: sourceDraft.config, revision: sourceDraft.revision },
+  })).status()).toBe(200);
+  expect((await publishReviewed(page.request, eventUrl, { acknowledgeWarnings: true })).status()).toBe(200);
+  const sourceLive = await (await page.request.get(`/api/public/events/${eventId}`)).json();
+  const sourceConfig = sourceLive.config as EventConfig;
+  const today = sourceLive.today as string;
+  const sourceFirst = sourceConfig.days.map((day) => day.date).sort()[0];
+  const laterShift = (Date.parse(addDays(sourceFirst > today ? sourceFirst : today, 30)) - Date.parse(sourceFirst)) / 86_400_000;
+  const later = await publishCopy(page, eventUrl, 'Fictional Payment Check Destination', (config) => shiftDays(config, laterShift));
+  const laterCategory = category(later.config, 'RR-M35-34');
+  const paid = await place(page.request, eventId, sourceConfig, rider, riderEmail, 'payment-check', true);
+
+  const preview = await previewOf(page.request, paid.entryId, { eventId: later.id, categoryId: laterCategory.id, racingAge: 40 }, rider);
+  const previewText = await preview.text();
+  expect(preview.status(), previewText).toBe(200);
+  const submission = await page.request.post(`/api/rider/order-entries/${paid.entryId}/demo-deferral-requests`, {
+    headers: rider,
+    data: {
+      eventId: later.id, categoryId: laterCategory.id, racingAge: 40,
+      expectedEntryCents: JSON.parse(previewText).sourceEntryCents,
+      waiver: { version: later.config.registration.waiverVersion, read: true, agreed: true, signatureName: 'Fictional Rider', signerRole: 'rider' },
+    },
+  });
+  expect(submission.status(), await submission.text()).toBe(201);
+  const reviewUrl = `${eventUrl}/demo-deferral-requests/${(await submission.json()).id}`;
+
+  const clean = await page.request.get(reviewUrl);
+  const cleanText = await clean.text();
+  expect(clean.status(), cleanText).toBe(200);
+  expect(JSON.parse(cleanText)).toMatchObject({ destinationChecksPassed: true, sourcePaymentChecksPassed: true, problems: [] });
+
+  const refundReason = 'Fictional deferral payment check refund';
+  const refund = await page.request.post(`/api/orders/${paid.id}/refunds`, {
+    data: { clientRequestId: 'deferral-payment-check-refund', entryId: paid.entryId, amountCents: 100, reason: refundReason },
+  });
+  expect(refund.status(), await refund.text()).toBe(200);
+
+  const flagged = await page.request.get(reviewUrl);
+  const flaggedText = await flagged.text();
+  expect(flagged.status(), flaggedText).toBe(200);
+  const flaggedBody = JSON.parse(flaggedText);
+  expect(flaggedBody).toMatchObject({ destinationChecksPassed: true, sourcePaymentChecksPassed: false, problems: [] });
+  expect(Object.keys(flaggedBody).sort()).toEqual(
+    ['destination', 'destinationChecksPassed', 'originalPurchaseRefundPolicy', 'problems', 'sourcePaymentChecksPassed'],
+  );
+  expect(flaggedText).not.toContain(refundReason);
+  expect(flaggedText).not.toContain('deferral-payment-check-refund');
+  expect(flaggedText).not.toContain(riderEmail);
 });
 
 type PriceChange = { effectiveFrom: string; cents: number };

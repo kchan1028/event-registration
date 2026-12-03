@@ -2,6 +2,7 @@ import type { CancellationFinancialPreflight } from '../shared/cancellations';
 import type { createCancellationConfirmations } from './cancellationConfirmations';
 import type { Db } from './db';
 import { eventLock, HttpError } from './repo';
+import { simulatedPaymentEvidence } from './simulatedPaymentEvidence';
 
 /** A standalone result authorizes nothing; the executor must obtain fresh checks inside its transaction. */
 export function createCancellationFinancialPreflight(db: Db, confirmations: ReturnType<typeof createCancellationConfirmations>, clock: () => Date) {
@@ -32,17 +33,10 @@ export function createCancellationFinancialPreflight(db: Db, confirmations: Retu
         for (const orderId of orderIds) {
           const order = await db.get<{ status: string; total_cents: number }>('SELECT status,total_cents FROM orders WHERE id=$1 AND event_id=$2', [orderId, eventId]);
           if (!order || order.status !== 'confirmed' || current.preview.entries.some((e) => e.orderId === orderId && e.entryStatus !== 'confirmed')) blockers.push({ code: 'unsettled_order', orderId });
-          const attempts = await db.all<{ provider: string; outcome: string; result_status: string; amount_cents: number | null; provider_ref: string | null }>('SELECT provider,outcome,result_status,amount_cents,provider_ref FROM payment_attempts WHERE order_id=$1', [orderId]);
-          const providerEvidence = attempts.some((p) => p.provider !== 'simulated' || p.provider_ref !== null)
-            || !!await db.get('SELECT 1 FROM payment_sessions WHERE order_id=$1 LIMIT 1', [orderId])
-            || !!await db.get('SELECT 1 FROM provider_events WHERE order_id=$1 LIMIT 1', [orderId]);
-          if (providerEvidence) blockers.push({ code: 'provider_payment', orderId });
-          // Simulation records a null amount for the order total; repeated notifications are one payment.
-          const settled = attempts.filter((p) => p.outcome === 'success' && p.result_status === 'confirmed');
-          if (!order || !settled.length || settled.some((p) => p.amount_cents !== null && p.amount_cents !== order.total_cents)
-            || attempts.some((p) => p.outcome === 'mismatch' || p.result_status === 'needs_attention')) blockers.push({ code: 'payment_reconciliation', orderId });
-          // Failed refunds also need explicit reconciliation; this endpoint does not allocate prior returns.
-          if (await db.get('SELECT 1 FROM refunds WHERE order_id=$1 LIMIT 1', [orderId])) blockers.push({ code: 'refund_history', orderId });
+          const evidence = await simulatedPaymentEvidence(db, orderId, order?.total_cents ?? 0);
+          if (evidence.providerEvidence) blockers.push({ code: 'provider_payment', orderId });
+          if (!order || !evidence.recordedTotal) blockers.push({ code: 'payment_reconciliation', orderId });
+          if (evidence.hasRefundHistory) blockers.push({ code: 'refund_history', orderId });
           const nominal = result.entries.filter((e) => e.orderId === orderId).reduce((sum, e) => sum + (e.nominalCashCents ?? 0), 0);
           if (order && nominal > order.total_cents && !blockers.some((b) => b.code === 'payment_reconciliation' && b.orderId === orderId)) blockers.push({ code: 'payment_reconciliation', orderId });
         }

@@ -188,7 +188,7 @@ Concurrent requests use the existing order-scoped provider key and fixed request
 
 ## Direct deferral requests
 
-The simulated, non-production rider endpoint requires the original fictional adult self-registration account and a published demo destination in the same organization. The staff queue requires `entries.manage` on the source event and omits the waiver signature from its response. The staff preflight also requires that permission on the destination event. Submission creates a pending request and does not move an entry or change financial records. Decline rechecks source event permission under the event lock and records the staff account, time and reason.
+The simulated, non-production rider endpoint requires the original fictional adult self-registration account and a published demo destination in the same organization. The staff queue requires `entries.manage` on the source event and omits the waiver signature from its response. The staff preflight also requires that permission on the destination event. It reports whether the original simulated payment passes its checks without returning individual payment or refund records. Submission creates a pending request and does not move an entry or change financial records. Decline rechecks source event permission under the event lock and records the staff account, time and reason.
 
 ## Rider withdrawal requests (Implemented locally)
 

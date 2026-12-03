@@ -555,7 +555,7 @@ Deliverables:
 
 Copied setups and saved-template drafts require checklist acknowledgement on first publication. The server checks the saved revision and preserves the recorded source on draft saves. Broader stage-race and template case-study coverage remains open.
 
-The [three-stage package check](e2e/omnium-timer-export.spec.ts) verifies the $160 time trial, road race, and criterium package locally with fictional riders. It covers standalone prices, rejection of the whole package when the time trial is full, 30-second time trial starts, and the reviewed overall code on each stage’s timer export. The test configures one category per stage through the organizer API. Event setup now offers controls for the overall participation name and timer code. Checkout requires an explicit package selection to request overall participation. Cross-day category mapping remains open.
+The [three-stage package check](e2e/omnium-timer-export.spec.ts) verifies the $160 time trial, road race, and criterium package locally with fictional riders. It covers standalone prices, rejection of the whole package when the time trial is full, 30-second time trial starts, and the reviewed overall code on each stage’s timer export. The test configures one category per stage through the organizer API. Event setup now offers controls for the overall participation name and timer code. Checkout requires an explicit package selection to request overall participation. The draft API can store and validate cross-day category combinations and checkout applies them. The organizer controls and rider guidance remain open.
 
 The organizer can select ten races for one package. Simulated checkout verifies all ten are reserved and fulfilled together.
 
@@ -563,7 +563,7 @@ Local exit gate: Verify the listed technical deliverables and the scripted succe
 
 Local credit storage records the organization, recipient, source, issued amount, expiry, and restrictions. The protected demo API can issue a standalone credit. Refund-linked issuance, reservations, redemption, restores, and deferrals remain open.
 
-The local deferral preview checks a fictional rider’s eligibility and the available capacity of a later event. The demo API stores same-price requests with a fresh destination waiver and lists them for authorized staff. Staff can recheck the destination before approval. Staff can close a request with a recorded reason. Recording the approval, funding and execution remain open.
+The local deferral preview checks a fictional rider’s eligibility and the available capacity of a later event. The demo API stores same-price requests with a fresh destination waiver and lists them for authorized staff. Staff can recheck the destination and the original simulated payment before approval. Staff can close a request with a recorded reason. Recording the approval, funding and execution remain open.
 
 Manual resolution of multiple approved junior claims is closed for the current local scope. The [existing safeguard](product.md#duplicate-junior-claim-resolution) leaves access intact and skips the history link until the claims can be resolved under an approved policy.
 
