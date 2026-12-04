@@ -1710,8 +1710,10 @@ function Review({ orderId, eventId, goTo, paymentMode, onKioskOrder }: {
       )}
       {creditEnded && !cancelled ? (
         <p className="note note--error" role="alert">
-          {order.status === 'payment_failed' && order.creditCheckoutEnded
-            ? 'The simulated payment was declined and your credit was returned to your balance.'
+          {order.status === 'payment_failed'
+            ? (order.creditAllocation?.reservedCents
+              ? 'The simulated payment was declined. Your credit is still set aside for this order: change your entries to cancel it and return the credit to your balance.'
+              : 'The simulated payment was declined and your credit was returned to your balance.')
             : 'The time to use your credit on this order ran out.'} This order can no longer be paid. Change your entries to start checkout again.
         </p>
       ) : order.status === 'payment_failed' && !expired && (
