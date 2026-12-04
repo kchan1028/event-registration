@@ -15,6 +15,8 @@ export function TransferAccept({ token }: { token: string }) {
   const session = useSession();
   const [view, setView] = useState<TransferOfferView | null>(null);
   const [config, setConfig] = useState<EventConfig | null>(null);
+  // The publication whose waiver, questions and addenda this page shows; acceptance names it.
+  const [shownVersion, setShownVersion] = useState<number | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -37,6 +39,14 @@ export function TransferAccept({ token }: { token: string }) {
         if (!active) return;
         setView(offer);
         setConfig(event?.config ?? null);
+        setShownVersion((previous) => {
+          // New terms need a fresh signature: consent given to other text does not carry over.
+          if (previous !== null && event && event.publishedVersion !== previous) {
+            setForm((f) => ({ ...f, agreed: false, signatureName: '' }));
+            setAddenda([]);
+          }
+          return event?.publishedVersion ?? null;
+        });
       })
       .catch((e: ApiError) => { if (active) setLoadError(e.message); });
     return () => { active = false; };
@@ -75,7 +85,7 @@ export function TransferAccept({ token }: { token: string }) {
         waiver: { version: config.registration.waiverVersion, read: true, agreed: form.agreed, signatureName: form.signatureName, signerRole: 'rider' },
         extras: { answers, addenda, acceptedTerms },
         categoryIds: view.categories.map((c) => c.id),
-        reviewedVersion: view.publishedVersion,
+        reviewedVersion: shownVersion,
       });
       navigate({ page: 'order', orderId: done.orderId });
     } catch (e) {
