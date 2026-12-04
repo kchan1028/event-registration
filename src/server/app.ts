@@ -456,6 +456,8 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
         const n = impact.categories.length;
         if (!body.acknowledgeImpact) throw new HttpError(422, `Review who the ${n} changed ${n === 1 ? 'category' : 'categories'} with entries affect before publishing.`, impact);
         // Entries keep arriving during review: an acknowledgement covers only the categories it names (#370).
+        // No entry can arrive between this check and the publish: orders.createOrder, the only writer of
+        // order_entries, takes the same exclusive event lock this transaction holds.
         const reviewed = new Set(Array.isArray(body.acknowledgeImpact) ? body.acknowledgeImpact : []);
         if (impact.categories.some((c) => !reviewed.has(c.categoryId))) {
           throw new HttpError(409, 'Riders entered a changed category after your review. Review who the changes affect again before publishing.', impact);
