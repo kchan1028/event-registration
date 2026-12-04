@@ -27,6 +27,23 @@ export async function reconciliationCsv(db: Db, eventId: string, generatedAt: st
       SELECT o.id,o.status,o.total_cents,'refund',r.id,r.provider,r.provider_refund_id,
         r.payment_ref,NULL::text,r.entry_id,r.amount_cents,NULL::text,r.status,r.created_at,r.updated_at
       FROM event_orders o JOIN refunds r ON r.order_id=o.id
+      -- Credit is value too: redemptions that paid entries, returns of redeemed credit, and credit issued for a withdrawal.
+      UNION ALL
+      -- One credit can pay several entries; each (credit, entry) redemption gets its own stable ID.
+      SELECT o.id,o.status,o.total_cents,'credit_redemption','redeem_'||left(md5(c.credit_id||':'||c.entry_id),16),'local_credit',NULL::text,
+        NULL::text,NULL::text,c.entry_id,c.reserved_cents,NULL::text,'redeemed',c.redeemed_at,NULL::timestamptz
+      FROM event_orders o JOIN order_entries e ON e.order_id=o.id
+      JOIN rider_credit_reservations c ON c.entry_id=e.id WHERE c.redeemed_at IS NOT NULL
+      UNION ALL
+      -- An opaque, stable ID: the client's request ID is not exported.
+      SELECT o.id,o.status,o.total_cents,'credit_restoration','restore_'||left(md5(t.credit_id||':'||t.request_id),16),'local_credit',NULL::text,
+        NULL::text,NULL::text,t.entry_id,t.restored_cents,NULL::text,'restored',t.restored_at,NULL::timestamptz
+      FROM event_orders o JOIN order_entries e ON e.order_id=o.id
+      JOIN rider_credit_restorations t ON t.entry_id=e.id
+      UNION ALL
+      SELECT o.id,o.status,o.total_cents,'credit_issued',k.id,'local_credit',NULL::text,
+        NULL::text,NULL::text,k.source_entry_id,k.issued_cents,NULL::text,'issued',k.issued_at,NULL::timestamptz
+      FROM event_orders o JOIN rider_credits k ON k.source_order_id=o.id
     ) SELECT * FROM records ORDER BY recorded_at,record_kind,record_id`, [eventId]);
   return writeCsv([COLUMNS, ...rows.map((r) => COLUMNS.map((c) => c === 'generated_at' ? generatedAt : c === 'basis' ? 'local_record_not_provider_settlement' : c === 'order_number' ? formatOrderNumber(r.order_id, isDemo) : r[c]))]);
 }
