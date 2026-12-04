@@ -257,6 +257,14 @@ it('moves a confirmed entry atomically when staff approve and records the origin
   });
   expect((await app.inject({ url: `${eventUrl}/summary` })).json()).toMatchObject({ money: { receivedCents: 5000 } });
   expect((await app.inject({ url: `${targetUrl}/summary` })).json()).toMatchObject({ money: { receivedCents: 0 } });
+  // A deferred place is settled through its linked orders, so it cannot be handed to another rider.
+  const targetNow = (await app.inject({ url: targetUrl })).json<{ config: EventConfig; revision: number }>();
+  targetNow.config.registration.riderTransfersEnabled = true;
+  expect((await app.inject({ method: 'PUT', url: `${targetUrl}/config`, payload: { config: targetNow.config, revision: targetNow.revision } })).statusCode).toBe(200);
+  expect((await publishReviewed(app, targetUrl, { acknowledgeWarnings: true, acknowledgeImpact: true })).statusCode).toBe(200);
+  const transfer = await app.inject({ method: 'POST', url: `/api/rider/orders/${destination[0].id}/transfer`, headers: rider, payload: { recipientEmail: 'next.rider@example.test', acknowledgeHandover: true } });
+  expect(transfer.statusCode).toBe(409);
+  expect(transfer.json().error).toContain('part of a deferral');
   const latePayment = await app.inject({
     method: 'POST', url: `/api/orders/${destination[0].id}/payment`, headers: rider,
     payload: { attemptId: 'fictional-destination-payment', outcome: 'success' },

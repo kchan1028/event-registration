@@ -92,6 +92,7 @@ This describes the database the local build uses today. It covers tables, relati
 | 77 | `rider_credits`: at most one credit per source entry |
 | 78 | `credit_deferral_requests`: a rider's credit-only deferral request, its acknowledgement and the staff decision |
 | 79 | `saved_registration_views`: a view can belong to an organization instead of one event |
+| 80 | `rider_transfers`: a rider's offer to hand a paid order to another person, and on acceptance the replaced rider details |
 | 66 | `omnium_nomination_reviews`: an organizer's accept or decline, with a reason, of an order's omnium nomination; append-only |
 | 65 | `organization_templates`: an organization's saved event setups, frozen snapshots of a published version, versioned by name |
 
@@ -463,6 +464,19 @@ A row records the portion of one credit reserved for one entry. A reservation ex
 ### credit_deferral_requests
 
 One row per source entry (unique). It records the requesting account, the accepted entry charge, the time the rider ticked the credit-only acknowledgement, and the request time. A decline fills in the staff account, time and reason together; an approval fills in the staff account, time and issued credit together, never both. The credit names the entry as its source, so migration 77 also limits the entry to one credit.
+
+### rider_transfers
+
+A rider's offer to hand a whole paid order to another person (product.md, Rider transfer to another person). At most one open offer per order (`rider_transfers_one_open`: not cancelled and not accepted). An offer counts as open in the app only until `expires_at`, seven days after `offered_at`; making a new offer closes an expired one first.
+
+| Column | Notes |
+| --- | --- |
+| `event_id`, `order_id` | The order being handed over |
+| `offered_by` | Account that managed the order and made the offer; null if that account is deleted |
+| `recipient_email` | Lowercased email the recipient must sign in with |
+| `token` | Unique private link token |
+| `offered_at`, `expires_at`, `cancelled_at` | Offer lifetime. Cancelled and accepted are never both set |
+| `accepted_at`, `accepted_by`, `previous_json` | Set together on acceptance (Planned in the next change): the recipient account and the rider, waiver, waiver evidence, answers and managing account the order had before |
 
 ### rider_credit_restorations
 
@@ -954,7 +968,7 @@ Resolution items for paid entries affected by a published change (migration 12).
 |---|---|
 | `event` | Name, time zone, venue, demo flag and notice |
 | `ruleSet` | Rule source and season |
-| `registration` | Bundles, discounts, fees, and related settings, including `refundRules` (refund and credit steps, how withdrawals are paid back, and what riders get when the organizer cancels; null when none are set) and `refundPolicy` (extra notes). Orders keep the rules of the version they were sold under because they point at that version |
+| `registration` | Bundles, discounts, fees, and related settings, including `refundRules` (refund and credit steps, how withdrawals are paid back, and what riders get when the organizer cancels; null when none are set) and `refundPolicy` (extra notes), `directDeferralsEnabled` and `riderTransfersEnabled` (riders may hand a paid order to another person; off when absent). Orders keep the rules of the version they were sold under because they point at that version |
 | `days` | 1 to 10 race days |
 | `races` | Up to 20 races, each on a day: road race, criterium, or individual time trial (`time_trial`, November 29, 2026) |
 | `displayGroups` | Up to 40 headers that group categories for display; they never set limits |

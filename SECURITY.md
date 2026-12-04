@@ -194,6 +194,10 @@ The simulated, non-production rider endpoint requires the original fictional adu
 
 `GET /api/rider/order-entries/:id/withdrawal` and `POST /api/rider/order-entries/:id/withdrawal-requests` require a signed-in account that manages the order (the placing adult, an active guardian or an approved claimed rider). Any other account gets 404, and an organizer member who is not that rider gets 403. Listing, approving and declining under `/api/events/:id/withdrawal-requests` require `entries.manage` (owner or registration manager). Approval runs the existing organizer withdrawal under the event lock and never refunds; a decline needs a reason. `GET /api/rider/order-entries/:id/transfer-options` and `POST /api/rider/order-entries/:id/transfer-requests` use the same rider access check; approving a transfer request runs the existing organizer transfer and never charges or refunds. The decline email's status and retry, under `/api/events/:id/withdrawal-requests/:recordId/notice-delivery`, need `entries.manage`; finance gets 403 and an account outside the organization gets 404. The response omits the recipient, the message and the provider reference.
 
+## Rider transfer offers (Implemented locally)
+
+`GET`, `POST /api/rider/orders/:id/transfer` and `POST /api/rider/orders/:id/transfer/:offerId/cancel` use the same rider access check as withdrawal requests: only an account that manages the order, otherwise 404 (403 for an organizer member who is not that rider). The event must turn transfers on. The offer stores the recipient's email and a random private link token; the token is shown only to the managing rider. Nothing about the order, its rider details or its payment changes until the recipient accepts (Planned in the next change). Junior registrations cannot be offered.
+
 ## Check-in camera
 
 The check-in QR scanner processes camera frames on the device. Stopping the scanner or leaving its view releases the camera stream, including a stream returned after the view closes while permission is pending.

@@ -1146,6 +1146,25 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE saved_registration_views ADD COLUMN organization_id text REFERENCES organizations(id) ON DELETE CASCADE;
   ALTER TABLE saved_registration_views ADD CONSTRAINT saved_registration_views_one_scope CHECK ((event_id IS NULL) <> (organization_id IS NULL));
   CREATE UNIQUE INDEX saved_registration_views_org_name ON saved_registration_views(organization_id, account_id, lower(name)) WHERE organization_id IS NOT NULL;`,
+  // 80: a rider's offer to hand a paid order to another person. Acceptance records the replaced rider details.
+  `CREATE TABLE rider_transfers (
+    id text PRIMARY KEY,
+    event_id text NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+    order_id text NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    offered_by text REFERENCES accounts(id) ON DELETE SET NULL,
+    recipient_email text NOT NULL CHECK (recipient_email = lower(recipient_email) AND length(recipient_email) BETWEEN 3 AND 254),
+    token text NOT NULL UNIQUE,
+    offered_at timestamptz NOT NULL,
+    expires_at timestamptz NOT NULL CHECK (expires_at > offered_at),
+    cancelled_at timestamptz,
+    accepted_at timestamptz,
+    accepted_by text REFERENCES accounts(id) ON DELETE SET NULL,
+    previous_json jsonb,
+    CHECK (cancelled_at IS NULL OR accepted_at IS NULL),
+    CHECK ((accepted_at IS NULL) = (previous_json IS NULL))
+  );
+  CREATE UNIQUE INDEX rider_transfers_one_open ON rider_transfers (order_id) WHERE cancelled_at IS NULL AND accepted_at IS NULL;
+  CREATE INDEX rider_transfers_event ON rider_transfers (event_id, offered_at);`,
 ];
 
 /** timestamptz values come back as ISO 8601 UTC strings instead of Date objects. */

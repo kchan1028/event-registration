@@ -47,6 +47,7 @@ import { createOrders, isLiveOrder, type Orders } from './orders';
 import { createPayments, paymentsFromEnv, publicAppUrl, type PaymentProvider } from './payments';
 import { createRefunds } from './refunds';
 import { createWaitlist, type Waitlist } from './waitlist';
+import { createRiderTransfers } from './riderTransfers';
 import { createRepo, eventLock, HttpError, liveEntrySql, type Repo } from './repo';
 import { type OrganizerRiderEmailKind, checkedWebhookSecret, createMailer, emailFromEnv, emailWebhookSecretFromEnv, recordResendDelivery, ResendWebhookRejected, type EmailSender } from './email';
 import { createJuniors } from './juniors';
@@ -146,6 +147,7 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
   // Senders need a public URL for the invitation sign-in link.
   const access = createAccess(db, provider, clock, mailer, emailAppUrl);
   const automaticBibs = createAutomaticBibs(db, repo, checkIn, access, clock);
+  const riderTransfers = createRiderTransfers(db, repo, clock);
   const cancellationAllocations = createCancellationAllocations(db, repo, clock);
   const cancellationImpact = createCancellationImpact(db, repo, cancellationAllocations, clock);
   const cancellationConfirmations = createCancellationConfirmations(db, cancellationImpact, clock);
@@ -1020,6 +1022,26 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
     await access.requireOrderAccess(account, { entryId: id }, { rider: true });
     reply.header('Cache-Control', 'no-store');
     return riderDemoDeferral(db, account.id, id);
+  });
+
+  // Rider transfer to another person (owner decisions, December 4, 2026): offer and cancel; src/server/riderTransfers.ts.
+  app.get('/api/rider/orders/:id/transfer', async (req, reply) => {
+    const { id } = idParam.parse(req.params);
+    await access.requireOrderAccess(me(req), { orderId: id }, { rider: true });
+    reply.header('Cache-Control', 'no-store');
+    return riderTransfers.status(id);
+  });
+  app.post('/api/rider/orders/:id/transfer', async (req, reply) => {
+    const { id } = idParam.parse(req.params);
+    const account = me(req);
+    await access.requireOrderAccess(account, { orderId: id }, { rider: true });
+    reply.code(201).header('Cache-Control', 'no-store');
+    return riderTransfers.offer(id, account, req.body);
+  });
+  app.post('/api/rider/orders/:id/transfer/:offerId/cancel', async (req) => {
+    const { id, offerId } = z.object({ id: idStr, offerId: idStr }).parse(req.params);
+    await access.requireOrderAccess(me(req), { orderId: id }, { rider: true });
+    return riderTransfers.cancel(id, offerId);
   });
 
   // Credit-based deferral (owner decision, December 4, 2026): rider acknowledges credit-only, staff approve, credit expires in 12 months.
