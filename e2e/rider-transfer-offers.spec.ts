@@ -918,14 +918,27 @@ test('a withdrawal or category-change retry answers only the account that sent i
   const declinedMove = await api.post(`${eventUrl}/withdrawal-requests/${(await askedMove.json()).id}/decline`, { data: { reason: 'Private move note' } });
   expect(declinedMove.status(), await declinedMove.text()).toBe(200);
 
+  // Before the handover, the sender's exact retries answer with the existing requests.
+  const askedId = (await asked.json()).id as string;
+  const askedMoveId = (await askedMove.json()).id as string;
+  const senderRetry = await api.post(`/api/rider/order-entries/${entryId}/withdrawal-requests`, { headers: sender, data: withdrawal });
+  expect(senderRetry.ok(), await senderRetry.text()).toBe(true);
+  expect((await senderRetry.json()).id).toBe(askedId);
+  const senderMoveRetry = await api.post(`/api/rider/order-entries/${entryId}/transfer-requests`, { headers: sender, data: move });
+  expect(senderMoveRetry.ok(), await senderMoveRetry.text()).toBe(true);
+  expect((await senderMoveRetry.json()).id).toBe(askedMoveId);
+
   const offer = (await (await offerTransfer(api, order.id, sender)).json()) as OfferView;
   const done = await acceptTransfer(api, offer.token, config, [road.id]);
   expect(done.status(), await done.text()).toBe(200);
+  // After it, the same retries from the new owner are refused for that reason, and reveal nothing.
   const replay = await api.post(`/api/rider/order-entries/${entryId}/withdrawal-requests`, { headers: recipient, data: withdrawal });
   expect(replay.status()).toBe(409);
+  expect((await replay.json()).error).toContain('request ID was already used');
   expect(await replay.text()).not.toContain('Private organizer note');
   const replayMove = await api.post(`/api/rider/order-entries/${entryId}/transfer-requests`, { headers: recipient, data: move });
   expect(replayMove.status()).toBe(409);
+  expect((await replayMove.json()).error).toContain('request ID was already used');
   expect(await replayMove.text()).not.toContain('Private move note');
 });
 
