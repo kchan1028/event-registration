@@ -194,6 +194,7 @@ src/web/StartLists.tsx=e2e/time-trial-order.spec.ts
 src/web/Team.tsx=e2e/handoff.spec.ts
 src/web/WithdrawalRequest.tsx=e2e/rider-withdrawal.spec.ts
 src/web/api.ts=e2e/copy-event.spec.ts
+src/web/api.ts=e2e/credit-deferral-screen.spec.ts
 src/web/api.ts=e2e/credit-return-labels.spec.ts
 src/web/api.ts=e2e/decline-notice-delivery.spec.ts
 src/web/api.ts=e2e/handoff.spec.ts
