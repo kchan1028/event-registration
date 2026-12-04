@@ -8,7 +8,8 @@
 // @covers src/shared/exports.ts
 import type { APIRequestContext } from '@playwright/test';
 import { parseCsv } from '../src/shared/csv';
-import { REFUND_TEMPLATES, type RefundRules } from '../src/shared/refundPolicy';
+import { REFUND_TEMPLATES } from '../src/shared/refundPolicy';
+import type { RefundRules } from '../src/shared/schema';
 import { openDb } from '../src/server/db';
 import { restoreDemoCredit } from '../src/server/creditRestoration';
 import { expect, test, type Page } from './fixtures';
