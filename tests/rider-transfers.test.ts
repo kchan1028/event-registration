@@ -101,6 +101,12 @@ describe('rider transfer offers', () => {
       await db.run(`INSERT INTO rider_links (order_id, event_id, rider_key, linked_at) VALUES ($1, $2, $1, '2027-03-01T18:00:00Z')`, [s.orderId, s.eventId]);
       expect(await s.status()).toMatchObject({ canOffer: false, reasons: [expect.stringContaining('same rider')] });
       await db.run('DELETE FROM rider_links WHERE order_id = $1', [s.orderId]);
+      // An order bought with a discount code stays with its buyer.
+      await db.run(`INSERT INTO coupons (id, event_id, code, kind, percent, category_ids, created_at, updated_at)
+        VALUES ('cp_transfer_test', $1, 'FICTIONTRANSFER', 'percent', 10, '[]', now(), now())`, [s.eventId]);
+      await db.run(`UPDATE orders SET coupon_id = 'cp_transfer_test' WHERE id = $1`, [s.orderId]);
+      expect(await s.status()).toMatchObject({ canOffer: false, reasons: [expect.stringContaining('discount code')] });
+      await db.run('UPDATE orders SET coupon_id = NULL WHERE id = $1', [s.orderId]);
     } finally {
       await db.close();
     }

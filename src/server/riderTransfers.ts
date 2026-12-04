@@ -25,7 +25,7 @@ const offerBody = z.object({
   acknowledgeHandover: z.literal(true, { message: 'Confirm that the other rider takes over this registration.' }),
 }).strict();
 
-type OrderRow = { id: string; event_id: string; status: string; account_id: string | null; junior_profile_id: string | null; has_guardian: boolean };
+type OrderRow = { id: string; event_id: string; status: string; account_id: string | null; coupon_id: string | null; junior_profile_id: string | null; has_guardian: boolean };
 
 type OfferRow = { id: string; recipient_email: string; token: string; offered_at: string; expires_at: string };
 
@@ -87,6 +87,8 @@ export function createRiderTransfers(db: Db, repo: Repo, clock: () => Date) {
     const categories = entries.map((e) => config.categories.find((c) => c.id === e.category_id));
     if (categories.some((c) => !c || windowState(c, nowLocal) !== 'open')) reasons.push('Registration has closed for a category on this registration, so it can no longer be transferred.');
     if (await db.get('SELECT 1 FROM check_ins WHERE order_id = $1 LIMIT 1', [order.id])) reasons.push('The rider has already checked in.');
+    // A coupon's per-rider limit counts this order as the buyer's redemption; a new rider would take that over.
+    if (order.coupon_id) reasons.push('This registration used a discount code, so it cannot be transferred. Contact the organizer.');
     // Staff linked this order to another as the same rider (bibs, check-in, capacity); a new rider would inherit that.
     if (await db.get('SELECT 1 FROM rider_links WHERE order_id = $1 OR rider_key = $1 LIMIT 1', [order.id])) {
       reasons.push('The organizer linked this registration to another one for the same rider. Contact the organizer.');
@@ -107,7 +109,7 @@ export function createRiderTransfers(db: Db, repo: Repo, clock: () => Date) {
   }
 
   const orderRow = (orderId: string) =>
-    db.get<OrderRow>(`SELECT id, event_id, status, account_id, junior_profile_id, coalesce(jsonb_typeof(rider_json -> 'guardian') = 'object', false) AS has_guardian FROM orders WHERE id = $1`, [orderId]);
+    db.get<OrderRow>(`SELECT id, event_id, status, account_id, coupon_id, junior_profile_id, coalesce(jsonb_typeof(rider_json -> 'guardian') = 'object', false) AS has_guardian FROM orders WHERE id = $1`, [orderId]);
 
   const view = (offer: OfferRow | null | undefined) =>
     offer ? { id: offer.id, recipientEmail: offer.recipient_email, token: offer.token, offeredAt: offer.offered_at, expiresAt: offer.expires_at } : null;
