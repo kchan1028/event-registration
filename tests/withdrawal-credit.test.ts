@@ -4,6 +4,7 @@ import { as } from './support/auth';
 import { testApp, testDatabaseUrl } from './support/db';
 import { REFUND_TEMPLATES } from '../src/shared/refundPolicy';
 import { publishReviewed } from './support/publish';
+import { openDb } from '../src/server/db';
 
 it('returns a withdrawn cash-paid entry as credit once and never also as cash', async () => {
   const now = new Date('2027-03-01T18:00:00Z');
@@ -77,6 +78,17 @@ it('returns a withdrawn cash-paid entry as credit once and never also as cash', 
   const second = await buy('withdrawal-cash-first', 'CR-M35-34');
   const secondEntryId = second.entries[0].id;
   expect((await app.inject({ method: 'POST', url: `/api/order-entries/${secondEntryId}/withdraw`, payload: { reason: 'Fictional withdrawal' } })).statusCode).toBe(200);
+  // Credit replaces only a recorded simulated cash payment, never one with provider evidence.
+  const db = openDb(databaseUrl);
+  try {
+    await db.run(`UPDATE payment_attempts SET provider_ref = 'fictional-provider-ref' WHERE order_id = $1`, [second.id]);
+    const providerPaid = await issue({ ...payload, requestId: 'withdrawal-credit-d', entryId: secondEntryId });
+    expect(providerPaid.statusCode).toBe(409);
+    expect(providerPaid.json().error).toContain('Reconcile the original payment');
+    await db.run(`UPDATE payment_attempts SET provider_ref = NULL WHERE order_id = $1`, [second.id]);
+  } finally {
+    await db.close();
+  }
   const cashFirst = await app.inject({
     method: 'POST', url: `/api/orders/${second.id}/refunds`,
     payload: { entryId: secondEntryId, paymentRef: null, amountCents: 500, reason: 'Fictional cash return', clientRequestId: 'cash-before-credit' },

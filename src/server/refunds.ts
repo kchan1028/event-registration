@@ -161,10 +161,6 @@ export function createRefunds(db: Db, provider: PaymentProvider, clock: () => Da
       const order = await db.get<{ status: string; quote_json: Quote }>(`SELECT status, quote_json FROM orders WHERE id = $1`, [orderId]);
       if (!order) throw new HttpError(404, 'Order not found.');
       if (await hasOrderCredit(db, orderId, true)) throw new HttpError(409, 'This order used credit. Cash and credit must be reconciled before a return.');
-      // Never return the same value as both credit and cash.
-      if (await db.get('SELECT 1 FROM rider_credits WHERE source_order_id = $1 AND ($2::text IS NULL OR source_entry_id = $2 OR source_entry_id IS NULL) LIMIT 1', [orderId, input.entryId])) {
-        throw new HttpError(409, 'This purchase was already returned as credit. It cannot also be refunded in cash.');
-      }
       if (scope === 'ordinary' && await orderHasApprovedDeferral(db, orderId)) {
         throw new HttpError(409, 'This purchase is linked to an approved deferral. Refund it through the linked deferral workflow.');
       }
@@ -172,6 +168,10 @@ export function createRefunds(db: Db, provider: PaymentProvider, clock: () => Da
       if (payments.length === 0) throw new HttpError(409, 'No payment has arrived for this order, so there is nothing to refund.');
       const pay = input.paymentRef === null ? (payments.find((p) => p.kind === 'order') ?? payments[0]) : payments.find((p) => p.ref === input.paymentRef);
       if (!pay) throw new HttpError(404, 'That payment is not part of this order.');
+      // Never return the same value as both credit and cash. A separate duplicate charge is not that value.
+      if (pay.kind === 'order' && await db.get('SELECT 1 FROM rider_credits WHERE source_order_id = $1 AND ($2::text IS NULL OR source_entry_id = $2 OR source_entry_id IS NULL) LIMIT 1', [orderId, input.entryId])) {
+        throw new HttpError(409, 'This purchase was already returned as credit. It cannot also be refunded in cash.');
+      }
       if (scope === 'deferral' && pay.provider !== 'simulated') throw new HttpError(409, 'This deferral requires payment reconciliation.');
       if (pay.provider === 'stripe_test' && provider.mode !== 'stripe_test') throw new HttpError(409, 'This payment was taken through Stripe, which is not connected to this build.');
       if (input.amountCents > pay.remainingCents) throw new HttpError(409, `At most ${formatCents(pay.remainingCents)} of this payment can still be refunded.`);

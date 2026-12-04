@@ -7,6 +7,7 @@ import { ACTIVE_REFUND_STATUSES } from '../shared/refunds';
 import { availableCreditCentsSql } from './creditBalance';
 import { hasOrderCredit } from './creditReservations';
 import { orderHasApprovedDeferral } from './deferralSettlement';
+import { simulatedPaymentEvidence } from './simulatedPaymentEvidence';
 import type { Db } from './db';
 import { eventLock, HttpError, type Repo } from './repo';
 
@@ -77,9 +78,9 @@ export async function issueWithdrawalCredit(db: Db, repo: Repo, event: { id: str
     await db.lock(eventLock(event.id));
     const entry = await db.get<{
       order_id: string; category_id: string; original_category_id: string | null; withdrawn_at: string | null;
-      published_version: number; quote_json: Quote; account_id: string;
+      published_version: number; quote_json: Quote; account_id: string; total_cents: number;
     }>(`
-      SELECT e.order_id, e.category_id, e.original_category_id, e.withdrawn_at, o.published_version, o.quote_json, a.id AS account_id
+      SELECT e.order_id, e.category_id, e.original_category_id, e.withdrawn_at, o.published_version, o.quote_json, a.id AS account_id, o.total_cents
       FROM order_entries e
       JOIN orders o ON o.id = e.order_id
       JOIN accounts a ON a.id = o.self_registration_account_id
@@ -108,6 +109,9 @@ export async function issueWithdrawalCredit(db: Db, repo: Repo, event: { id: str
       [entry.order_id, input.entryId, ACTIVE_REFUND_STATUSES])) {
       throw new HttpError(409, 'Cash was already returned for this entry. It cannot also be returned as credit.');
     }
+    // Credit replaces cash only for a recorded, simulated cash payment of the whole order.
+    const evidence = await simulatedPaymentEvidence(db, entry.order_id, entry.total_cents);
+    if (!evidence.recordedTotal || evidence.providerEvidence) throw new HttpError(409, 'Reconcile the original payment before returning it as credit.');
     const config = await repo.getVersion(event.id, entry.published_version);
     const line = paidLine(entry.quote_json, entry);
     if (!line) throw new HttpError(409, 'Review the original purchase amount.');
