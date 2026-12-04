@@ -54,7 +54,7 @@ Links in the table identify local browser coverage. The remaining exercises are 
 | [T06](../../../e2e/csv.spec.ts) | Import fictional rows that disagree on the time and limit for one shared start | The preview shows both values and holds all conflicting rows for review. Conflicting source date labels remain a separate research case. |
 | [T07](../../../e2e/template-screens.spec.ts) | Copy a fictional series event and adjust its junior field to rehearse the Roger Millikan scenario | The copy publishes the revised junior category name, fee, duration, and start time while the source retains its original values |
 | [T08, registration boundary](../../../e2e/public-program-boundary.spec.ts) | Put a fictional invitational draft beside a published public criterium in the same organization | Checkout refuses the draft and rejects a mixed order. A confirmed criterium purchase leaves the draft empty. Team selection and the professional itinerary remain research work. |
-| T09 | Associate a series award or pass with only approved component races | Buying more/fewer races cannot silently change award eligibility; missing cross-day mappings require review |
+| [T09](../../../e2e/award-components.spec.ts) | Associate a series award or pass with only approved component races | Buying more/fewer races cannot silently change award eligibility; missing cross-day mappings require review |
 | [T10](../../../e2e/org-templates.spec.ts) | Create a next-edition draft from a saved weekend template | Fresh IDs, remapped references, no copied orders, and [checklist acknowledgement before first publication](../../../e2e/template-screens.spec.ts) |
 
 Source-download checks and visual review notes: [source notes](source-notes.md).
