@@ -59,7 +59,7 @@ async function payCategories(page: Page, eventId: string, config: DemoConfig, la
   return { email, headers, orderId, order };
 }
 
-async function openRider(browser: Browser, baseURL: string, email: string, headers: Record<string, string>) {
+async function openRider(browser: Browser, baseURL: string | undefined, email: string, headers: Record<string, string>) {
   const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 900 }, extraHTTPHeaders: headers });
   await context.addInitScript((account) => sessionStorage.setItem('cyclereg.test-session', account), email);
   return { context, rider: await context.newPage() };
@@ -292,9 +292,14 @@ test('a failed status read before any request hides the credit deferral control'
     await route.continue();
   });
   try {
+    // Wait for the intercepted status read to come back 503 before checking that the control stays hidden.
+    const failedRead = rider.waitForResponse((res) => res.request().method() === 'GET' && res.url().includes('/demo-credit-deferral-requests') && res.status() === 503);
     await rider.goto(`/#/orders/${orderId}`);
+    await failedRead;
     await expect(rider.getByRole('heading', { name: 'Demo receipt' })).toBeVisible();
     await expect(rider.getByText(category.name).first()).toBeVisible();
+    // The withdrawal control on the same entry renders after its own load, so the page has processed this entry's reads.
+    await expect(rider.getByRole('button', { name: `Ask to withdraw from ${category.name}` })).toBeVisible();
     await expect(rider.getByRole('button', { name: `Ask to defer ${category.name} as credit` })).toHaveCount(0);
   } finally {
     await context.close();
