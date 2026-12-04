@@ -235,8 +235,9 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
         )
       ).map((r) => [r.order_id, r.provider]),
     );
-    const orderCredits = new Map((await db.all<{ order_id: string; reserved: string; redeemed: string }>(`
+    const orderCredits = new Map((await db.all<{ order_id: string; reserved: string; redeemed: string; reserved_until: string | null }>(`
       SELECT e.order_id,
+        MIN(r.expires_at) FILTER (WHERE r.released_at IS NULL AND r.redeemed_at IS NULL AND r.expires_at > $2) AS reserved_until,
         COALESCE(SUM(r.reserved_cents) FILTER (WHERE r.released_at IS NULL AND r.redeemed_at IS NULL AND r.expires_at > $2), 0)::text AS reserved,
         COALESCE(SUM(r.reserved_cents) FILTER (WHERE r.released_at IS NULL AND r.redeemed_at IS NOT NULL), 0)::text AS redeemed
       FROM rider_credit_reservations r
@@ -286,6 +287,8 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
         reservedCents: Number(appliedCredit.reserved),
         redeemedCents: Number(appliedCredit.redeemed),
         cashPortionCents: row.total_cents - Number(appliedCredit.reserved) - Number(appliedCredit.redeemed),
+        // The reservation can end before the hold when the credit itself expires first.
+        ...(appliedCredit.reserved_until && { reservedUntil: appliedCredit.reserved_until }),
       } : undefined;
       return { ...buildView(row, config, latest, entries.get(row.id) ?? [], changes.get(row.id) ?? [], corrections.get(row.id) ?? [], lockedStarts, lockedRaces), paidWith: paidWith.get(row.id) ?? null,
         ...(creditAllocation && { creditAllocation }),

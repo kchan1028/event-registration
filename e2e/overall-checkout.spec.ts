@@ -197,7 +197,7 @@ test('a package without category combinations shows no combination list', async 
   await expect(page.getByText('Allowed category combinations', { exact: true })).toHaveCount(0);
 });
 
-async function issuedCredit(page: Page) {
+async function issuedCredit(page: Page, expiresAt = '2099-01-01T00:00:00Z') {
   const created = await page.request.post('/api/demo/berkeley-omnium');
   expect(created.status(), await created.text()).toBe(201);
   const { eventId } = await created.json() as { eventId: string };
@@ -220,7 +220,7 @@ async function issuedCredit(page: Page) {
     data: { attemptId: `fictional-credit-pay-${eventId}`.slice(0, 64), outcome: 'success' },
   })).status()).toBe(200);
   const credit = await page.request.post(`${eventUrl}/demo-credits`, { data: {
-    requestId: `demo-ui-credit-${eventId}`.slice(0, 120), recipientOrderId, cents: 3000, expiresAt: '2099-01-01T00:00:00Z', reason: 'Fictional test credit',
+    requestId: `demo-ui-credit-${eventId}`.slice(0, 120), recipientOrderId, cents: 3000, expiresAt, reason: 'Fictional test credit',
   } });
   expect(credit.status(), await credit.text()).toBe(201);
   const { id: creditId } = await credit.json() as { id: string };
@@ -257,5 +257,17 @@ test('a credit hold that runs out while the review page is open disables payment
   await expect(page.getByRole('button', { name: 'Complete simulated payment ($100)', exact: true })).toBeEnabled();
   await page.clock.fastForward('11:00');
   await expect(page.getByRole('alert').first()).toContainText('Start a new registration to pay');
+  await expect(page.getByRole('button', { name: /Complete simulated payment/ })).toBeDisabled();
+});
+
+test('credit that expires before the hold disables payment while the review page is open', async ({ page }) => {
+  const { eventId, creditId } = await issuedCredit(page, new Date(Date.now() + 3 * 60_000).toISOString());
+  await page.clock.install();
+  await page.goto(`/#/register/${eventId}`);
+  await chooseMastersPair(page);
+  await reviewOrder(page, 'Parker', 'organizer@example.test', creditId);
+  await expect(page.getByRole('button', { name: 'Complete simulated payment ($100)', exact: true })).toBeEnabled();
+  await page.clock.fastForward('04:00');
+  await expect(page.getByRole('alert')).toContainText('The time to use your credit on this order ran out');
   await expect(page.getByRole('button', { name: /Complete simulated payment/ })).toBeDisabled();
 });

@@ -1626,6 +1626,7 @@ function Review({ orderId, eventId, goTo, paymentMode, onKioskOrder }: {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const left = useCountdown(order?.holdExpiresAt ?? null);
+  const creditLeft = useCountdown(order?.creditAllocation?.reservedUntil ?? null);
   useEffect(() => {
     api.order(orderId).then(setOrder).catch((e: ApiError) => setErr(e.message));
   }, [orderId]);
@@ -1645,7 +1646,8 @@ function Review({ orderId, eventId, goTo, paymentMode, onKioskOrder }: {
   const cancelled = order.status === 'cancelled';
   const expired = cancelled || order.status === 'expired' || (left === 0 && (order.status === 'held' || order.status === 'payment_failed'));
   // A credit order cannot be paid once its credit is released or its hold runs out, even before the page reloads.
-  const creditEnded = Boolean(order.creditCheckoutEnded || (expired && order.creditAllocation));
+  const creditEnded = Boolean(order.creditCheckoutEnded || (expired && order.creditAllocation)
+    || (order.creditAllocation?.reservedUntil && creditLeft === 0));
   const pay = async (outcome: 'success' | 'failure') => {
     setBusy(true);
     setErr(null);
@@ -1653,6 +1655,8 @@ function Review({ orderId, eventId, goTo, paymentMode, onKioskOrder }: {
       setOrder(await api.pay(order.id, crypto.randomUUID(), outcome));
     } catch (e) {
       setErr((e as ApiError).message);
+      // A refused payment may mean the hold or credit ended; refresh so the controls match the server.
+      if ((e as ApiError).status === 409) setOrder(await api.order(order.id).catch(() => order));
     } finally {
       setBusy(false);
     }

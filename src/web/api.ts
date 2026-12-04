@@ -130,7 +130,7 @@ export interface OrganizerRefundView {
 export interface OrderView {
   /** How the order was paid: the simulated button or Stripe test mode. Null until paid. */
   paidWith: PaymentMode | null;
-  creditAllocation?: { reservedCents: number; redeemedCents: number; cashPortionCents: number };
+  creditAllocation?: { reservedCents: number; redeemedCents: number; cashPortionCents: number; reservedUntil?: string };
   /** The credit this order used was released or expired, so it cannot be paid; start checkout again. */
   creditCheckoutEnded?: boolean;
   /** Refunds, oldest first (no reason: riders see this too). */

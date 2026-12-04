@@ -76,7 +76,7 @@ it('issues one fictional credit to a confirmed self-registering rider and refuse
       .toEqual({ count: 1 });
     expect(await reserveDemoCredit(db, eventIds[winner], confirmedOrderId, creditId, now)).toMatchObject({ creditCents: 5000 });
     const heldView = await app.inject({ url: `/api/orders/${confirmedOrderId}`, headers });
-    expect(heldView.json().creditAllocation).toEqual({ reservedCents: 5000, redeemedCents: 0, cashPortionCents: 0 });
+    expect(heldView.json().creditAllocation).toEqual({ reservedCents: 5000, redeemedCents: 0, cashPortionCents: 0, reservedUntil: heldView.json().holdExpiresAt });
     const rows = await db.all<{ reserved_cents: number; entry_id: string }>(
       'SELECT reserved_cents, entry_id FROM rider_credit_reservations WHERE credit_id = $1', [creditId],
     );
@@ -139,6 +139,7 @@ it('issues one fictional credit to a confirmed self-registering rider and refuse
     expect(thirdIssue.statusCode, thirdIssue.body).toBe(201);
     const lapsing = await hold('credit-hold-lapses', eventId, config, thirdIssue.json().id);
     expect(lapsing.statusCode, lapsing.body).toBe(201);
+    expect(lapsing.json().creditAllocation).toMatchObject({ reservedCents: 1000, reservedUntil: lapsing.json().holdExpiresAt });
     now = new Date(now.getTime() + 11 * 60_000);
     const lapsed = await app.inject({ url: `/api/orders/${lapsing.json().id}`, headers });
     expect(lapsed.json()).toMatchObject({ creditCheckoutEnded: true });
