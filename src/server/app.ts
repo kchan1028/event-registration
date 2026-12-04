@@ -714,14 +714,17 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
    * (which takes the same lock) changes who may see the order, so the check and the answer cannot straddle one.
    * The functions called here take the event lock first themselves, so the lock order is unchanged.
    */
-  async function asOrderRider<T>(account: Account, orderId: string, run: () => Promise<T>, opts: { readOnly?: boolean } = {}): Promise<T> {
-    const row = await db.get<{ event_id: string }>('SELECT event_id FROM orders WHERE id = $1', [orderId]);
-    if (!row) throw new HttpError(404, 'Order not found.');
+  async function asOrderRider<T>(account: Account, target: string | { orderId: string } | { entryId: string }, run: () => Promise<T>, opts: { readOnly?: boolean } = {}): Promise<T> {
+    const ref = typeof target === 'string' ? { orderId: target } : target;
+    const row = 'entryId' in ref
+      ? await db.get<{ event_id: string }>('SELECT event_id FROM order_entries WHERE id = $1', [ref.entryId])
+      : await db.get<{ event_id: string }>('SELECT event_id FROM orders WHERE id = $1', [ref.orderId]);
+    if (!row) throw new HttpError(404, 'entryId' in ref ? 'Entry not found.' : 'Order not found.');
     return db.transaction(async () => {
       // A read takes the shared lock; it must not then call code that takes the exclusive one.
       if (opts.readOnly) await db.lockShared(eventLock(row.event_id));
       else await db.lock(eventLock(row.event_id));
-      await access.requireOrderAccess(account, { orderId }, { rider: true });
+      await access.requireOrderAccess(account, ref, { rider: true });
       return run();
     });
   }
@@ -743,8 +746,9 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
   // Stripe hosted Checkout (test mode): opens or reuses the order's payment page.
   app.post('/api/orders/:id/checkout-session', async (req) => {
     const { id } = idParam.parse(req.params);
-    await access.requireOrderAccess(me(req), { orderId: id }, { rider: true });
-    return payments.startCheckout(id);
+    return asOrderRider(me(req), { orderId: id }, async () => {
+      return payments.startCheckout(id);
+    });
   });
 
   app.post('/api/events/:id/cancellation-confirmation-preview', async (req) => {
@@ -996,23 +1000,25 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
   // Rider-requested withdrawal: the rider sees the policy effect and asks; an organizer decides. No refund happens here.
   app.get('/api/rider/order-entries/:id/withdrawal', async (req) => {
     const { id } = idParam.parse(req.params);
-    await access.requireOrderAccess(me(req), { entryId: id }, { rider: true });
-    return { preview: await withdrawalRequests.preview(id), openRequest: await withdrawalRequests.openFor(id) };
+    return asOrderRider(me(req), { entryId: id }, async () => {
+      return { preview: await withdrawalRequests.preview(id), openRequest: await withdrawalRequests.openFor(id) };
+    });
   });
   app.post('/api/rider/order-entries/:id/withdrawal-requests', async (req, reply) => {
     const { id } = idParam.parse(req.params);
     const account = me(req);
-    await access.requireOrderAccess(account, { entryId: id }, { rider: true });
-    const body = z.object({
-      clientRequestId: z.string().min(8).max(128),
-      reason: z.string().trim().min(3, 'Write why you want to withdraw.').max(300),
-      // What the rider was shown; a changed category or policy amount is refused so they can review it.
-      expectedCategoryId: z.string().min(1).max(64),
-      expectedReturnAs: z.enum(['cash', 'credit', 'rider_choice']).nullable(),
-      expectedAmountCents: z.number().int().nonnegative().nullable(),
-    }).parse(req.body);
-    reply.code(201);
-    return withdrawalRequests.request(id, account.id, body);
+    return asOrderRider(account, { entryId: id }, async () => {
+      const body = z.object({
+        clientRequestId: z.string().min(8).max(128),
+        reason: z.string().trim().min(3, 'Write why you want to withdraw.').max(300),
+        // What the rider was shown; a changed category or policy amount is refused so they can review it.
+        expectedCategoryId: z.string().min(1).max(64),
+        expectedReturnAs: z.enum(['cash', 'credit', 'rider_choice']).nullable(),
+        expectedAmountCents: z.number().int().nonnegative().nullable(),
+      }).parse(req.body);
+      reply.code(201);
+      return withdrawalRequests.request(id, account.id, body);
+    });
   });
   app.post('/api/rider/order-entries/:id/demo-deferral-preview', async (req, reply) => {
     const { id } = idParam.parse(req.params);
@@ -1020,10 +1026,11 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
     if (process.env.NODE_ENV === 'production' || payments.mode !== 'simulated' || !account.email.toLowerCase().endsWith('.test')) {
       throw new HttpError(404, 'Deferral preview is unavailable.');
     }
-    await access.requireOrderAccess(account, { entryId: id }, { rider: true });
-    const target = z.object({ eventId: idStr, categoryId: idStr, racingAge: z.number().int().min(1).max(120) }).strict().parse(req.body);
-    reply.header('Cache-Control', 'no-store');
-    return previewDemoDeferral(db, repo, orders, account.id, id, target);
+    return asOrderRider(account, { entryId: id }, async () => {
+      const target = z.object({ eventId: idStr, categoryId: idStr, racingAge: z.number().int().min(1).max(120) }).strict().parse(req.body);
+      reply.header('Cache-Control', 'no-store');
+      return previewDemoDeferral(db, repo, orders, account.id, id, target);
+    });
   });
 
   app.post('/api/rider/order-entries/:id/demo-deferral-requests', async (req, reply) => {
@@ -1032,14 +1039,15 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
     if (process.env.NODE_ENV === 'production' || payments.mode !== 'simulated' || !account.email.toLowerCase().endsWith('.test')) {
       throw new HttpError(404, 'Deferral requests are unavailable.');
     }
-    await access.requireOrderAccess(account, { entryId: id }, { rider: true });
-    const target = z.object({
-      eventId: idStr, categoryId: idStr, racingAge: z.number().int().min(19).max(120),
-      expectedEntryCents: z.number().int().nonnegative(), waiver: waiverAcceptanceSchema,
-    }).strict().parse(req.body);
-    const result = await requestDemoDeferral(db, repo, orders, account.id, id, target, clock().toISOString());
-    reply.code(201).header('Cache-Control', 'no-store');
-    return result;
+    return asOrderRider(account, { entryId: id }, async () => {
+      const target = z.object({
+        eventId: idStr, categoryId: idStr, racingAge: z.number().int().min(19).max(120),
+        expectedEntryCents: z.number().int().nonnegative(), waiver: waiverAcceptanceSchema,
+      }).strict().parse(req.body);
+      const result = await requestDemoDeferral(db, repo, orders, account.id, id, target, clock().toISOString());
+      reply.code(201).header('Cache-Control', 'no-store');
+      return result;
+    });
   });
   app.get('/api/rider/order-entries/:id/demo-deferral-requests', async (req, reply) => {
     const { id } = idParam.parse(req.params);
@@ -1047,9 +1055,10 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
     if (process.env.NODE_ENV === 'production' || payments.mode !== 'simulated' || !account.email.toLowerCase().endsWith('.test')) {
       throw new HttpError(404, 'Deferral requests are unavailable.');
     }
-    await access.requireOrderAccess(account, { entryId: id }, { rider: true });
-    reply.header('Cache-Control', 'no-store');
-    return riderDemoDeferral(db, account.id, id);
+    return asOrderRider(account, { entryId: id }, async () => {
+      reply.header('Cache-Control', 'no-store');
+      return riderDemoDeferral(db, account.id, id);
+    });
   });
 
   // Rider transfer to another person (owner decisions, December 4, 2026): offer and cancel; src/server/riderTransfers.ts.
@@ -1062,9 +1071,10 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
   app.post('/api/rider/orders/:id/transfer', async (req, reply) => {
     const { id } = idParam.parse(req.params);
     const account = me(req);
-    await access.requireOrderAccess(account, { orderId: id }, { rider: true });
-    reply.code(201).header('Cache-Control', 'no-store');
-    return riderTransfers.offer(id, account, req.body);
+    return asOrderRider(account, { orderId: id }, async () => {
+      reply.code(201).header('Cache-Control', 'no-store');
+      return riderTransfers.offer(id, account, req.body);
+    });
   });
   app.post('/api/rider/orders/:id/transfer/:offerId/cancel', async (req) => {
     const { id, offerId } = z.object({ id: idStr, offerId: idStr }).parse(req.params);
@@ -1088,17 +1098,19 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
     const { id } = idParam.parse(req.params);
     const account = me(req);
     if (creditDeferralsOff() || !account.email.toLowerCase().endsWith('.test')) throw new HttpError(404, 'Credit deferral is unavailable.');
-    await access.requireOrderAccess(account, { entryId: id }, { rider: true });
-    reply.code(201).header('Cache-Control', 'no-store');
-    return requestCreditDeferral(db, account.id, id, req.body, clock());
+    return asOrderRider(account, { entryId: id }, async () => {
+      reply.code(201).header('Cache-Control', 'no-store');
+      return requestCreditDeferral(db, account.id, id, req.body, clock());
+    });
   });
   app.get('/api/rider/order-entries/:id/demo-credit-deferral-requests', async (req, reply) => {
     const { id } = idParam.parse(req.params);
     const account = me(req);
     if (creditDeferralsOff() || !account.email.toLowerCase().endsWith('.test')) throw new HttpError(404, 'Credit deferral is unavailable.');
-    await access.requireOrderAccess(account, { entryId: id }, { rider: true });
-    reply.header('Cache-Control', 'no-store');
-    return riderCreditDeferral(db, account.id, id);
+    return asOrderRider(account, { entryId: id }, async () => {
+      reply.header('Cache-Control', 'no-store');
+      return riderCreditDeferral(db, account.id, id);
+    });
   });
   app.get('/api/events/:id/demo-credit-deferral-requests', async (req, reply) => {
     if (creditDeferralsOff()) throw new HttpError(404, 'Credit deferral is unavailable.');
@@ -1175,23 +1187,25 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
 
   app.get('/api/rider/order-entries/:id/transfer-options', async (req) => {
     const { id } = idParam.parse(req.params);
-    await access.requireOrderAccess(me(req), { entryId: id }, { rider: true });
-    return withdrawalRequests.transferOptions(id);
+    return asOrderRider(me(req), { entryId: id }, async () => {
+      return withdrawalRequests.transferOptions(id);
+    });
   });
   app.post('/api/rider/order-entries/:id/transfer-requests', async (req, reply) => {
     const { id } = idParam.parse(req.params);
     const account = me(req);
-    await access.requireOrderAccess(account, { entryId: id }, { rider: true });
-    const body = z.object({
-      clientRequestId: z.string().min(8).max(128),
-      reason: z.string().trim().min(3, 'Write why you want to move to another category.').max(300),
-      toCategoryId: idStr,
-      // What the rider was shown; a changed category or price is refused so they can review it.
-      expectedCategoryId: z.string().min(1).max(64),
-      expectedNewPriceCents: z.number().int().nonnegative(),
-    }).parse(req.body);
-    reply.code(201);
-    return withdrawalRequests.requestTransfer(id, account.id, body);
+    return asOrderRider(account, { entryId: id }, async () => {
+      const body = z.object({
+        clientRequestId: z.string().min(8).max(128),
+        reason: z.string().trim().min(3, 'Write why you want to move to another category.').max(300),
+        toCategoryId: idStr,
+        // What the rider was shown; a changed category or price is refused so they can review it.
+        expectedCategoryId: z.string().min(1).max(64),
+        expectedNewPriceCents: z.number().int().nonnegative(),
+      }).parse(req.body);
+      reply.code(201);
+      return withdrawalRequests.requestTransfer(id, account.id, body);
+    });
   });
   // Named Registrations views, private to the caller; access to the event is checked on every request.
   app.get('/api/events/:id/saved-views', async (req) => savedViews.list((await onEvent(req, 'orders.view')).id, me(req).id));
