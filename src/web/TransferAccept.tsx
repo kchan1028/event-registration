@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { formatDate } from '../shared/format';
 import { COLLEGIATE_DIVISIONS, COMPETITION_CLASSES, LICENSE_CATEGORIES, LICENSE_TYPES, type EventConfig } from '../shared/schema';
 import { api, ApiError, type TransferOfferView, type TransferStatus } from './api';
@@ -180,22 +180,25 @@ export function TransferOfferControl({ orderId }: { orderId: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [readFailed, setReadFailed] = useState(false);
-  const refresh = () => api.transferStatus(orderId)
-    .then((s) => { setStatus(s); setReadFailed(false); })
-    .catch(() => setReadFailed(true));
+  // Each read and each action takes a number; only the newest one may change what is shown.
+  const latest = useRef(0);
+  const refresh = () => {
+    const mine = ++latest.current;
+    return api.transferStatus(orderId)
+      .then((s) => { if (mine === latest.current) { setStatus(s); setReadFailed(false); } })
+      .catch(() => { if (mine === latest.current) setReadFailed(true); });
+  };
+  const retry = readFailed ? (
+    <p className="small" role="alert">
+      Could not check this registration's transfer status.{' '}
+      <button type="button" className="btn btn--ghost btn--small" onClick={() => void refresh()}>Try again</button>
+    </p>
+  ) : null;
+  const withRetry = (body: ReactNode) => <>{body}{retry}</>;
   useEffect(() => { void refresh(); }, [orderId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // A failed first read offers a retry instead of a button that may be wrong. After a create or withdraw, the state
-  // that action returned stays on screen even if the confirming read fails.
-  if (readFailed && !status) {
-    return (
-      <p className="note small" role="alert">
-        Could not check this registration's transfer status.{' '}
-        <button type="button" className="btn btn--ghost btn--small" onClick={() => void refresh()}>Try again</button>
-      </p>
-    );
-  }
-  if (!status) return null;
+  // A failed read always offers a retry; the state the last action returned stays on screen beside it.
+  if (!status) return retry;
   if (status.offer) {
     const link = `${window.location.origin}${window.location.pathname}${href({ page: 'transfer', token: status.offer.token })}`;
     const cancel = async () => {
@@ -203,12 +206,13 @@ export function TransferOfferControl({ orderId }: { orderId: string }) {
       setError(null);
       try {
         await api.cancelTransfer(orderId, status.offer!.id);
-        // Withdrawn: stop showing the link at once, then read whether a new offer can be made.
+        // Withdrawn: stop showing the link at once (overriding any read still in flight), then read whether a new offer can be made.
+        latest.current++;
         setStatus({ ...status, offer: null, canOffer: false });
         void refresh();
       } catch (e) { setError((e as ApiError).message); } finally { setBusy(false); }
     };
-    return (
+    return withRetry(
       <div className="note small" role="group" aria-label="Transfer offer">
         <p>
           You offered this registration to <strong>{status.offer.recipientEmail}</strong> until {formatDate(status.offer.expiresAt.slice(0, 10))} UTC.
@@ -217,17 +221,18 @@ export function TransferOfferControl({ orderId }: { orderId: string }) {
         <p><input className="input" readOnly aria-label="Private transfer link" value={link} onFocus={(e) => e.currentTarget.select()} /></p>
         {error && <p className="text-error" role="alert">{error}</p>}
         <button type="button" className="btn btn--ghost btn--small" disabled={busy} onClick={() => void cancel()}>Withdraw offer</button>
-      </div>
+      </div>,
     );
   }
-  if (!status.canOffer) return <span hidden data-rider-transfer="unavailable" />;
+  if (!status.canOffer) return withRetry(<span hidden data-rider-transfer="unavailable" />);
   if (!open) return <button type="button" className="btn btn--ghost btn--small" onClick={() => { setConfirmed(false); setError(null); setOpen(true); }}>Transfer to another rider</button>;
   const send = async () => {
     setBusy(true);
     setError(null);
     try {
       const offer = await api.offerTransfer(orderId, email);
-      // Show the saved offer and its link from this response; a later read only confirms it.
+      // Show the saved offer and its link from this response; a read still in flight cannot replace it.
+      latest.current++;
       setStatus({ offer, canOffer: false, reasons: [] });
       setOpen(false);
       setConfirmed(false);
