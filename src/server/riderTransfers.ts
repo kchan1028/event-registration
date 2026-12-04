@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { localNow, windowState } from '../shared/checkout';
 import { newId } from '../shared/factory';
 import type { Db } from './db';
+import { orderHasApprovedDeferral } from './deferralSettlement';
 import { eventLock, HttpError, type Repo } from './repo';
 
 /**
@@ -37,6 +38,8 @@ export function createRiderTransfers(db: Db, repo: Repo, clock: () => Date) {
     if (!config.registration.riderTransfersEnabled) return ['This event does not allow transfers to another rider. Contact the organizer.'];
     const reasons: string[] = [];
     if (order.status !== 'confirmed') reasons.push('Only a paid registration can be transferred.');
+    // A deferred place (either side of an approved direct deferral) is settled through its linked orders, not handed on.
+    if (await orderHasApprovedDeferral(db, order.id)) reasons.push('This registration is part of a deferral. Contact the organizer.');
     // A junior's registration belongs to a guardian-managed profile; handing it over needs the organizer.
     if (order.junior_profile_id || order.has_guardian) reasons.push('A junior registration cannot be transferred here. Contact the organizer.');
     const entries = await db.all<{ id: string; category_id: string }>(`SELECT id, category_id FROM order_entries WHERE order_id = $1 AND status = 'confirmed'`, [order.id]);
