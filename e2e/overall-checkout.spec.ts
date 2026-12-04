@@ -247,3 +247,15 @@ test('a declined credit payment returns the credit and sends the rider back to s
   await expect(page.getByRole('button', { name: /Complete simulated payment/ })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Simulate a declined payment' })).toBeDisabled();
 });
+
+test('a credit hold that runs out while the review page is open disables payment', async ({ page }) => {
+  const { eventId, creditId } = await issuedCredit(page);
+  await page.clock.install();
+  await page.goto(`/#/register/${eventId}`);
+  await chooseMastersPair(page);
+  await reviewOrder(page, 'Parker', 'organizer@example.test', creditId);
+  await expect(page.getByRole('button', { name: 'Complete simulated payment ($100)', exact: true })).toBeEnabled();
+  await page.clock.fastForward('11:00');
+  await expect(page.getByRole('alert').first()).toContainText('Start a new registration to pay');
+  await expect(page.getByRole('button', { name: /Complete simulated payment/ })).toBeDisabled();
+});

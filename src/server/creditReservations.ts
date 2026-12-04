@@ -14,11 +14,12 @@ type HeldOrder = {
 
 type Credit = { available_cents: string; expires_at: string };
 
-export async function reserveDemoCredit(db: Db, eventId: string, orderId: string, creditId: string, now: Date) {
-  const timestamp = now.toISOString();
+export async function reserveDemoCredit(db: Db, eventId: string, orderId: string, creditId: string, now: Date | (() => Date)) {
   return db.transaction(async () => {
     await db.lock(eventLock(eventId));
     await db.lock(`credit:${creditId}`);
+    // Read the time after the credit lock, so a request that waited past expiry cannot reserve unusable credit.
+    const timestamp = (typeof now === 'function' ? now() : now).toISOString();
     const order = await db.get<HeldOrder>(`
       SELECT e.organization_id, o.self_registration_account_id, o.status, o.hold_expires_at, o.quote_json
       FROM orders o

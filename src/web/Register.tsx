@@ -1644,6 +1644,8 @@ function Review({ orderId, eventId, goTo, paymentMode, onKioskOrder }: {
 
   const cancelled = order.status === 'cancelled';
   const expired = cancelled || order.status === 'expired' || (left === 0 && (order.status === 'held' || order.status === 'payment_failed'));
+  // A credit order cannot be paid once its credit is released or its hold runs out, even before the page reloads.
+  const creditEnded = Boolean(order.creditCheckoutEnded || (expired && order.creditAllocation));
   const pay = async (outcome: 'success' | 'failure') => {
     setBusy(true);
     setErr(null);
@@ -1684,7 +1686,7 @@ function Review({ orderId, eventId, goTo, paymentMode, onKioskOrder }: {
         <p className="note note--warn" role="alert">
           {cancelled ? (order.releasedByStaff
             ? 'The organizer released your hold. Change your entries to start again.'
-            : 'Your reservation was cancelled. Change your entries to start again.') : stripe
+            : 'Your reservation was cancelled. Change your entries to start again.') : stripe || creditEnded
             ? 'Your hold has ended and the places were released. Start a new registration to pay.'
             : 'Your hold has ended and the places were released. You can still complete the simulated payment: if every place is still free, your entry is confirmed. Otherwise nothing is charged and the organizer is told.'}
         </p>
@@ -1700,9 +1702,9 @@ function Review({ orderId, eventId, goTo, paymentMode, onKioskOrder }: {
           <RefundLines lines={order.refundPolicy} />
         </details>
       )}
-      {order.creditCheckoutEnded && !cancelled ? (
+      {creditEnded && !cancelled ? (
         <p className="note note--error" role="alert">
-          {order.status === 'payment_failed'
+          {order.status === 'payment_failed' && order.creditCheckoutEnded
             ? 'The simulated payment was declined and your credit was returned to your balance.'
             : 'The time to use your credit on this order ran out.'} This order can no longer be paid. Change your entries to start checkout again.
         </p>
@@ -1721,7 +1723,7 @@ function Review({ orderId, eventId, goTo, paymentMode, onKioskOrder }: {
           <p className="paybox__title">Pay on Stripe (test mode)</p>
           <p className="muted small">You will pay on Stripe’s page and come back here. Card details never reach CycleReg. This is test mode: only Stripe test cards work and no real money moves.</p>
           <div className="form-actions">
-            <button className="btn btn--primary" disabled={busy || expired || order.creditCheckoutEnded} onClick={payWithStripe}>
+            <button className="btn btn--primary" disabled={busy || expired || creditEnded} onClick={payWithStripe}>
               {busy ? 'Opening Stripe…' : `Pay ${formatCents(order.totalCents)} on Stripe`}
             </button>
           </div>
@@ -1732,10 +1734,10 @@ function Review({ orderId, eventId, goTo, paymentMode, onKioskOrder }: {
         <p className="muted small">A real event would open the payment provider’s page here. This simulated payment asks for no card details and contacts no provider.</p>
         <PaymentNote mode="simulated" />
         <div className="form-actions">
-          <button className="btn btn--primary" disabled={busy || cancelled || order.creditCheckoutEnded} onClick={() => pay('success')}>
+          <button className="btn btn--primary" disabled={busy || cancelled || creditEnded} onClick={() => pay('success')}>
             {busy ? 'Processing…' : `Complete simulated payment (${formatCents(order.creditAllocation?.cashPortionCents ?? order.totalCents)})`}
           </button>
-          <button className="btn btn--secondary" disabled={busy || cancelled || order.creditCheckoutEnded} onClick={() => pay('failure')}>
+          <button className="btn btn--secondary" disabled={busy || cancelled || creditEnded} onClick={() => pay('failure')}>
             Simulate a declined payment
           </button>
         </div>

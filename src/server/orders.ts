@@ -655,7 +655,7 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
             [newId('oe'), id, eventId, categoryId, riderRef, simulatedValid, simulatedValid ? 'Simulated license check: valid (demo fixture)' : null, simulatedValid ? t : null],
           );
         }
-        if (input.creditId) await reserveDemoCredit(db, eventId, id, input.creditId, new Date(t));
+        if (input.creditId) await reserveDemoCredit(db, eventId, id, input.creditId, clock);
         if (offer) await db.run(`UPDATE waitlist_entries SET order_id = $1, updated_at = $2 WHERE id = $3`, [id, t, offer.id]);
         return checkoutView(id, selfRegistrationAccountId);
       });

@@ -126,6 +126,7 @@ test('redeems confirmed fictional credit and releases it after a final failed pa
     expect(cancelled.status(), await cancelled.text()).toBe(200);
     expect(await cancelled.json()).toMatchObject({ status: 'cancelled' });
     expect(await reservationOf(secondCreditId, cancelledOrder.id)).toMatchObject({ redeemed_at: null, released_at: expect.any(String) });
+    await expect(settleDemoCredit(db, eventId, cancelledOrder.id, 'redeem', () => now)).rejects.toMatchObject({ status: 409 });
     const retry = await heldOrder(page.request, eventId, config, riderEmail, `settle-after-release-${eventId}`.slice(0, 64));
     expect(await reserveDemoCredit(db, eventId, retry.id, secondCreditId, now)).toEqual({
       creditCents: 2000, cashCents: retry.totalCents - 2000,
