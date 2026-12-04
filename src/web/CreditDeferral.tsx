@@ -28,7 +28,7 @@ export function CreditDeferralControl({ entryId, categoryName, amountPaidCents, 
   if (status.status !== 'none') {
     return (
       <p className="note small" role="status">
-        {status.status === 'requested' && <>You asked to defer {categoryName} as credit. The organizer has not decided yet, and this entry still races until they do.</>}
+        {status.status === 'requested' && <>You asked to defer {categoryName} as credit. The organizer has not decided yet{canRequest ? ', and this entry still races until they do' : ''}.</>}
         {status.status === 'approved' && <>Deferred as credit: {formatDollars(status.entryCents)} toward a later event by this organizer{status.creditExpiresAt ? `, usable until ${formatDate(status.creditExpiresAt)}` : ''}.</>}
         {status.status === 'declined' && <>The organizer declined your request to defer {categoryName} as credit.</>}
       </p>
