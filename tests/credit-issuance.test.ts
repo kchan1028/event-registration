@@ -113,7 +113,8 @@ it('issues one fictional credit to a confirmed self-registering rider and refuse
       method: 'POST', url: `/api/orders/${mixedOrderId}/payment`, headers,
       payload: { attemptId: 'decline-demo-credit-test', outcome: 'failure' },
     });
-    expect(declined.json()).toMatchObject({ status: 'payment_failed' });
+    expect(declined.json()).toMatchObject({ status: 'cancelled' });
+    expect(declined.json().entries.every((entry: { status: string }) => entry.status === 'released')).toBe(true);
     expect(declined.json()).not.toHaveProperty('creditAllocation');
     expect(declined.json()).toMatchObject({ creditCheckoutEnded: true });
     // Releasing on failure is safe only because a failed credit order can never be paid again.
@@ -133,6 +134,14 @@ it('issues one fictional credit to a confirmed self-registering rider and refuse
     expect(mixedPaid.json()).toMatchObject({ status: 'confirmed', creditAllocation: { redeemedCents: 2000, cashPortionCents: 3000 } });
     expect(await db.get('SELECT amount_cents FROM payment_attempts WHERE id = $1', ['confirm-demo-mixed-credit']))
       .toEqual({ amount_cents: 3000 });
+
+    // A failed credit order saved before declines cancelled it still holds its credit; it must read as closed.
+    const legacyIssue = await issue({ ...payload, requestId: 'legacy-failed-credit', cents: 700 }, finance);
+    expect(legacyIssue.statusCode, legacyIssue.body).toBe(201);
+    const legacy = await hold('credit-legacy-failed', eventId, config, legacyIssue.json().id);
+    expect(legacy.statusCode, legacy.body).toBe(201);
+    await db.run(`UPDATE orders SET status = 'payment_failed' WHERE id = $1`, [legacy.json().id]);
+    expect((await app.inject({ url: `/api/orders/${legacy.json().id}`, headers })).json()).toMatchObject({ creditCheckoutEnded: true });
 
     // When the hold (and so the credit reservation) runs out, the order reads as ended and cannot be paid.
     const thirdIssue = await issue({ ...payload, requestId: 'third-demo-credit', cents: 1000 }, finance);

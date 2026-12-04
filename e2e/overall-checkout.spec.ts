@@ -243,7 +243,7 @@ test('a declined credit payment returns the credit and sends the rider back to s
   await chooseMastersPair(page);
   await reviewOrder(page, 'Parker', 'organizer@example.test', creditId);
   await page.getByRole('button', { name: 'Simulate a declined payment' }).click();
-  await expect(page.getByRole('alert')).toContainText('your credit was returned to your balance');
+  await expect(page.getByRole('alert')).toContainText('any credit it used was returned to your balance');
   await expect(page.getByRole('button', { name: /Complete simulated payment/ })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Simulate a declined payment' })).toBeDisabled();
 });

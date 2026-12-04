@@ -103,7 +103,7 @@ test('redeems confirmed fictional credit and releases it after a final failed pa
       headers: failedOrder.headers, data: { attemptId: `settle-fail-pay-${failedOrder.id}`, outcome: 'failure' },
     });
     expect(declined.status(), await declined.text()).toBe(200);
-    expect(await declined.json()).toMatchObject({ status: 'payment_failed' });
+    expect(await declined.json()).toMatchObject({ status: 'cancelled' });
     // A failed credit payment is final: checkout releases the credit and refuses a later payment on that order.
     const latePayment = await page.request.post(`/api/orders/${failedOrder.id}/payment`, {
       headers: failedOrder.headers, data: { attemptId: `settle-late-pay-${failedOrder.id}`, outcome: 'success' },

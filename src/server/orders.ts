@@ -293,7 +293,8 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
       return { ...buildView(row, config, latest, entries.get(row.id) ?? [], changes.get(row.id) ?? [], corrections.get(row.id) ?? [], lockedStarts, lockedRaces), paidWith: paidWith.get(row.id) ?? null,
         ...(creditAllocation && { creditAllocation }),
         // A credit order whose credit was released or expired takes no further payment (see pay()); the rider starts again.
-        ...(appliedCredit && !activeCredit && row.status !== 'confirmed' && { creditCheckoutEnded: true }),
+        // Includes failed credit orders saved before a decline cancelled them: pay() refuses any credit order not held.
+        ...(appliedCredit && row.status !== 'confirmed' && (!activeCredit || row.status !== 'held') && { creditCheckoutEnded: true }),
         refunds: (refunds.get(row.id) ?? []).map((r) => ({ id: r.id, entryId: r.entry_id, amountCents: r.amount_cents, status: r.status, at: r.created_at, duplicateCharge: r.duplicate_charge })),
         bibs: [...new Set((activeBibs.get(row.id) ?? []).map((b) => b.bib))],
       };
@@ -783,9 +784,12 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
             await recordRegistrationConfirmation(db, orderId, t, confirmationSender);
             await recordRegistrationReceipt(db, orderId, t, confirmationSender);
             await db.run(`UPDATE waitlist_entries SET status = 'accepted', updated_at = $1 WHERE order_id = $2 AND status = 'offered'`, [t, orderId]);
+          } else if (usesCredit && next === 'payment_failed') {
+            // A declined credit payment is final: cancel now so the places and the credit are both free for a new checkout.
+            await releaseHeldPlaces(row.event_id, orderId);
+            next = 'cancelled';
           } else {
             await db.run(`UPDATE orders SET status = $1, updated_at = $2 WHERE id = $3`, [next, t, orderId]);
-            if (usesCredit && next === 'payment_failed') await settleDemoCredit(db, row.event_id, orderId, 'release', clock);
             if (next === 'needs_attention') await db.run(`UPDATE order_entries SET status = 'released' WHERE order_id = $1`, [orderId]);
           }
         }

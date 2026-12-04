@@ -444,7 +444,7 @@ Local credit issuance records (migration 68). Each row records an issued amount.
 
 ### rider_credit_reservations
 
-A row records the portion of one credit reserved for one entry. A reservation expires at the earlier of the order hold deadline and the original credit expiry. An active reservation uses the credit balance. A released or expired unredeemed reservation frees it. A redeemed reservation consumes the value until a separate restoration is recorded. Simulated checkout redeems the reservation when the order is confirmed. It releases the reservation when the order is cancelled or its payment fails; a credit order takes no further payment once it leaves the held state, so the rider starts checkout again. An expired hold keeps its reservation row, which stops counting against the balance when the hold time passes. Checkout integration is still planned.
+A row records the portion of one credit reserved for one entry. A reservation expires at the earlier of the order hold deadline and the original credit expiry. An active reservation uses the credit balance. A released or expired unredeemed reservation frees it. A redeemed reservation consumes the value until a separate restoration is recorded. Simulated checkout redeems the reservation when the order is confirmed. A declined credit payment cancels the order, which releases its places and its reservation; a credit order takes no further payment once it leaves the held state, so the rider starts checkout again. An expired hold keeps its reservation row, which stops counting against the balance when the hold time passes. Checkout integration is still planned.
 
 | Column | Notes |
 | --- | --- |
