@@ -127,7 +127,7 @@ test('a rider defers a paid entry as credit only after ticking the no-place ackn
     const approved = await page.request.post(`${eventUrl}/demo-credit-deferral-requests/${request.id}/approve`, { data: { confirmNoSuitablePlace: true } });
     expect(approved.status(), await approved.text()).toBe(200);
     await rider.reload();
-    await expect(rider.getByText(`Deferred as credit: $${(amount / 100).toFixed(0)}`)).toBeVisible();
+    await expect(rider.getByText(`Deferred as credit: ${formatDollars(amount)} toward a later event by this organizer`, { exact: false })).toBeVisible();
     await expect(rider.getByRole('status').filter({ hasText: 'Deferred as credit' })).toContainText('usable until');
   } finally {
     await context.close();
