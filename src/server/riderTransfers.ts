@@ -7,6 +7,7 @@ import type { Db } from './db';
 import { cancellationClosed } from './cancellationClosure';
 import { orderHasApprovedDeferral } from './deferralSettlement';
 import { omitStaffEmergencyContact } from './emergencyContacts';
+import { FAMILY_LOCK } from './juniors';
 import { checkInCode } from './orders';
 import { eventLock, HttpError, liveEntrySql, type Repo } from './repo';
 
@@ -223,9 +224,14 @@ export function createRiderTransfers(db: Db, repo: Repo, clock: () => Date) {
         // Category-change and withdrawal reasons so far may name the previous rider too; order views blank them, so keep them here.
         const entryChanges = await db.all(`SELECT id, entry_id, kind, reason, created_at FROM entry_changes x WHERE order_id = $1 AND ${archived('entryChanges')} ORDER BY created_at, seq`, [row.order_id]);
         const evidence: WaiverEvidence = { signerAccountId: account.id, riderRacingAge: rider.racingAge, acceptedAt: at };
+        // As at checkout: an adult self-registration joins the rider's history through their one approved claim, if any.
+        await db.lock(FAMILY_LOCK);
+        const claims = await db.all<{ id: string }>(`SELECT c.id FROM junior_profile_claims c JOIN junior_profiles j ON j.id = c.junior_profile_id
+          WHERE c.rider_account_id = $1 AND j.merged_into_id IS NULL LIMIT 2`, [account.id]);
+        const historyClaimId = claims.length === 1 ? claims[0].id : null;
         await db.run(`UPDATE orders SET rider_json = $2, waiver_json = $3, waiver_evidence_json = $4, extras_json = $5, account_id = $6,
-            self_registration_account_id = $6, adult_history_claim_id = NULL, check_in_code = $7, updated_at = $8 WHERE id = $1`,
-          [row.order_id, JSON.stringify(rider), JSON.stringify(waiver), JSON.stringify(evidence), JSON.stringify(pruneExtras(config, categoryIds, submitted)), account.id, checkInCode(), at]);
+            self_registration_account_id = $6, adult_history_claim_id = $9, check_in_code = $7, updated_at = $8 WHERE id = $1`,
+          [row.order_id, JSON.stringify(rider), JSON.stringify(waiver), JSON.stringify(evidence), JSON.stringify(pruneExtras(config, categoryIds, submitted)), account.id, checkInCode(), at, historyClaimId]);
         // The organizer's license review was of the previous rider.
         await db.run(`UPDATE order_entries SET license_reviewed = false, license_review_note = NULL, license_reviewed_at = NULL WHERE order_id = $1`, [row.order_id]);
         // The order keeps the publication it was sold under (price and refund rules), so the waiver and addenda the
