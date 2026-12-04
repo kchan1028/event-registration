@@ -1082,6 +1082,19 @@ export const MIGRATIONS: string[] = [
     ADD CONSTRAINT complete_deferral_settlement CHECK (
       num_nonnulls(settlement_terms, settled_at) IN (0, 2) AND (settled_at IS NULL OR approved_at IS NOT NULL)
     );`,
+  // 74: restore redeemed credit against its original allocation.
+  `
+  CREATE TABLE rider_credit_restorations (
+    credit_id text NOT NULL,
+    entry_id text NOT NULL,
+    request_id text NOT NULL CHECK (length(request_id) BETWEEN 1 AND 120),
+    restored_cents integer NOT NULL CHECK (restored_cents > 0),
+    restored_at timestamptz NOT NULL,
+    PRIMARY KEY (credit_id, request_id),
+    FOREIGN KEY (credit_id, entry_id) REFERENCES rider_credit_reservations (credit_id, entry_id)
+  );
+  CREATE INDEX rider_credit_restorations_by_entry ON rider_credit_restorations (credit_id, entry_id);
+  `,
 ];
 
 /** timestamptz values come back as ISO 8601 UTC strings instead of Date objects. */

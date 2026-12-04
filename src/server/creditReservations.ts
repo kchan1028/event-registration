@@ -47,9 +47,11 @@ export async function reserveDemoCredit(db: Db, eventId: string, orderId: string
     }
 
     const reserved = await db.get<{ cents: string }>(`
-      SELECT COALESCE(SUM(reserved_cents), 0)::text AS cents
-      FROM rider_credit_reservations
-      WHERE credit_id = $1 AND released_at IS NULL AND (redeemed_at IS NOT NULL OR expires_at > $2)
+      SELECT (
+        COALESCE((SELECT SUM(reserved_cents) FROM rider_credit_reservations
+          WHERE credit_id = $1 AND released_at IS NULL AND (redeemed_at IS NOT NULL OR expires_at > $2)), 0)
+        - COALESCE((SELECT SUM(restored_cents) FROM rider_credit_restorations WHERE credit_id = $1), 0)
+      )::text AS cents
     `, [creditId, timestamp]);
     const entries = await db.all<{ id: string; category_id: string }>(`
       SELECT id, category_id FROM order_entries WHERE order_id = $1 AND status = 'held'
@@ -76,4 +78,50 @@ export async function hasOrderCredit(db: Db, orderId: string, redeemedOnly = fal
     WHERE e.order_id = $1 AND (NOT $2::boolean OR r.redeemed_at IS NOT NULL)
     LIMIT 1
   `, [orderId, redeemedOnly]));
+}
+
+/** Call inside the transaction that confirms or cancels the order. */
+export async function settleDemoCredit(db: Db, eventId: string, orderId: string, action: 'redeem' | 'release', clock: () => Date) {
+  return db.transaction(async () => {
+    await db.lock(eventLock(eventId));
+    const order = await db.get<{ status: string }>('SELECT status FROM orders WHERE id = $1 AND event_id = $2', [orderId, eventId]);
+    if (!order) throw new HttpError(404, 'Order not found.');
+    // Release only once the order can never be confirmed. A failed or expired hold can still be paid and confirmed,
+    // and its reservation already stops counting against the balance when the hold time passes.
+    if (action === 'redeem' ? order.status !== 'confirmed' : order.status !== 'cancelled') {
+      throw new HttpError(409, 'This order cannot settle a credit reservation in its current state.');
+    }
+    const credits = await db.all<{ credit_id: string }>(`
+      SELECT DISTINCT r.credit_id
+      FROM rider_credit_reservations r
+      JOIN order_entries e ON e.id = r.entry_id
+      WHERE e.order_id = $1
+      ORDER BY r.credit_id
+    `, [orderId]);
+    for (const { credit_id: creditId } of credits) await db.lock(`credit:${creditId}`);
+    // Read the time only after the credit locks, so a stalled redemption cannot use a reservation that has since expired.
+    const timestamp = clock().toISOString();
+    const rows = await db.all<{ reserved_cents: number; expires_at: string; redeemed_at: string | null; released_at: string | null }>(`
+      SELECT r.reserved_cents, r.expires_at, r.redeemed_at, r.released_at
+      FROM rider_credit_reservations r
+      JOIN order_entries e ON e.id = r.entry_id
+      WHERE e.order_id = $1
+    `, [orderId]);
+    if (action === 'redeem') {
+      if (rows.some((row) => row.released_at !== null || (row.redeemed_at === null && row.expires_at <= timestamp))) {
+        throw new HttpError(409, 'The credit reservation is no longer active.');
+      }
+      await db.run(`
+        UPDATE rider_credit_reservations r SET redeemed_at = $2
+        FROM order_entries e WHERE e.id = r.entry_id AND e.order_id = $1 AND r.redeemed_at IS NULL
+      `, [orderId, timestamp]);
+    } else {
+      if (rows.some((row) => row.redeemed_at !== null)) throw new HttpError(409, 'Redeemed credit requires restoration.');
+      await db.run(`
+        UPDATE rider_credit_reservations r SET released_at = $2
+        FROM order_entries e WHERE e.id = r.entry_id AND e.order_id = $1 AND r.released_at IS NULL
+      `, [orderId, timestamp]);
+    }
+    return rows.reduce((sum, row) => sum + row.reserved_cents, 0);
+  });
 }
