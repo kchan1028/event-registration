@@ -428,7 +428,8 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
     const body = z
       .object({
         acknowledgeWarnings: z.boolean().default(false),
-        acknowledgeImpact: z.boolean().default(false),
+        // The changed categories with entries that the organizer reviewed. A bare `true` names none, so it covers no category.
+        acknowledgeImpact: z.union([z.boolean(), z.array(z.string().max(200)).max(2000)]).default(false),
         acknowledgeCopiedReview: z.boolean().default(false),
         // Missing or malformed (an out-of-date page, say) counts as no review, so it gets the same 409 as a stale one.
         reviewed: z.object({ revision: z.number().int(), publishedVersion: z.number().int().nullable() }).optional().catch(undefined),
@@ -451,9 +452,14 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
       }
       // A change that touches riders who already entered must be reviewed, like warnings.
       const { impact } = await impactFor(id);
-      if (impact && impact.categories.length > 0 && !body.acknowledgeImpact) {
+      if (impact && impact.categories.length > 0) {
         const n = impact.categories.length;
-        throw new HttpError(422, `Review who the ${n} changed ${n === 1 ? 'category' : 'categories'} with entries affect before publishing.`, impact);
+        if (!body.acknowledgeImpact) throw new HttpError(422, `Review who the ${n} changed ${n === 1 ? 'category' : 'categories'} with entries affect before publishing.`, impact);
+        // Entries keep arriving during review: an acknowledgement covers only the categories it names (#370).
+        const reviewed = new Set(Array.isArray(body.acknowledgeImpact) ? body.acknowledgeImpact : []);
+        if (impact.categories.some((c) => !reviewed.has(c.categoryId))) {
+          throw new HttpError(409, 'Riders entered a changed category after your review. Review who the changes affect again before publishing.', impact);
+        }
       }
       const result = await repo.publish(id, body.acknowledgeWarnings, { publishedBy: me(req).id, waiverChangeReason: body.waiverChangeReason });
       // Paid entries the change touches each get an item in the resolution workflow.

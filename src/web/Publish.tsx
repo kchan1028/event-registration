@@ -82,7 +82,7 @@ export function Publish({ draft, onOpenIssue }: { draft: Draft; onOpenIssue: (i:
     setBusy(true);
     setMsg(null);
     try {
-      const v = await draft.publish({ revision: draft.savedRevision, publishedVersion: data.publishedVersion }, ack, impactAck, needsReason ? reason : undefined, needsCopiedReview && copiedReviewAccepted);
+      const v = await draft.publish({ revision: draft.savedRevision, publishedVersion: data.publishedVersion }, ack, impactAck && shownImpact ? shownImpact.categories.map((c) => c.categoryId) : false, needsReason ? reason : undefined, needsCopiedReview && copiedReviewAccepted);
       setMsg({ tone: 'ok', text: `Published as version ${v}. The published version is frozen; later edits stay in the draft until you publish again.` });
       setAck(false);
       setImpactAck(false);
