@@ -1,3 +1,6 @@
+// @covers src/web/RiderTransferRecipient.tsx
+// @covers src/web/App.tsx
+// @covers src/web/api.ts
 // @covers src/server/riderTransfers.ts
 // @covers src/server/app.ts
 // @covers src/server/db.ts
@@ -1107,3 +1110,83 @@ async function findOrderId(api: APIRequestContext, eventId: string, email: strin
 async function eventBodyVersion(api: APIRequestContext, eventUrl: string) {
   return ((await (await api.get(eventUrl)).json()) as { publishedVersion: number }).publishedVersion;
 }
+
+test('the named recipient opens the transfer link and accepts on a phone', async ({ baseURL, browser, page }) => {
+  const { eventId, eventUrl } = await publishedDemo(page.request);
+  await publishChange(page.request, eventUrl, (config) => {
+    config.registration.riderTransfersEnabled = true;
+    openRegistrationWindows(config);
+  });
+  const sender = `transfer-handover-${eventId}@example.test`;
+  const paid = await placeOrder(page.request, eventId, await currentConfig(page.request, eventUrl), sender, ['RR-M35-34'], true);
+  const response = await offerTransfer(page.request, paid.id, { Authorization: `Bearer test:${sender}` });
+  expect(response.status(), await response.text()).toBe(201);
+  const { token } = await response.json() as OfferView;
+
+  const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, extraHTTPHeaders: { Authorization: `Bearer test:${RECIPIENT}` } });
+  try {
+    await context.addInitScript((email) => sessionStorage.setItem('cyclereg.test-session', email), RECIPIENT);
+    const rider = await context.newPage();
+    await rider.goto(`/#/rider-transfers/${token}`);
+    await rider.getByLabel('First name').fill('Robin');
+    await rider.getByLabel('Last name').fill('Fictional');
+    await rider.getByLabel('Racing age').fill('40');
+    await rider.getByLabel('License category').selectOption('3');
+    await rider.getByLabel('License type').selectOption('annual');
+    await rider.getByLabel('Competition class').selectOption('men');
+    await rider.getByLabel('Emergency contact name').fill('Fictional Contact');
+    await rider.getByLabel('Emergency contact phone').fill('555-555-0199');
+    await rider.getByRole('checkbox', { name: 'I have read the whole waiver.' }).check();
+    await rider.getByRole('checkbox', { name: 'I agree to the waiver.' }).check();
+    await rider.getByLabel('Type your full name to sign').fill('Robin Fictional');
+    await rider.getByRole('button', { name: 'Accept registration transfer' }).click();
+    await expect(rider).toHaveURL(new RegExp(`#/orders/${paid.id}$`));
+    await expect(rider.getByText(/Robin Fictional/).first()).toBeVisible();
+    await rider.goto(`/#/rider-transfers/${token}`);
+    await expect(rider.getByText('This offer is accepted.')).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});
+
+test('a cancelled transfer link shows its status and another account cannot open it', { tag: '@smoke' }, async ({ baseURL, browser, page }) => {
+  const { eventId, eventUrl } = await publishedDemo(page.request);
+  await publishChange(page.request, eventUrl, (config) => {
+    config.registration.riderTransfersEnabled = true;
+    openRegistrationWindows(config);
+  });
+  const sender = `transfer-cancelled-link-${eventId}@example.test`;
+  const headers = { Authorization: `Bearer test:${sender}` };
+  const paid = await placeOrder(page.request, eventId, await currentConfig(page.request, eventUrl), sender, ['RR-M35-34'], true);
+  const response = await offerTransfer(page.request, paid.id, headers);
+  expect(response.status(), await response.text()).toBe(201);
+  const { id, token } = await response.json() as OfferView;
+
+  const stranger = `transfer-stranger-${eventId}@example.test`;
+  const strangerContext = await browser.newContext({ baseURL, extraHTTPHeaders: { Authorization: `Bearer test:${stranger}` } });
+  try {
+    await strangerContext.addInitScript((email) => sessionStorage.setItem('cyclereg.test-session', email), stranger);
+    const other = await strangerContext.newPage();
+    await other.goto(`/#/rider-transfers/${token}`);
+    await expect(other.getByRole('heading', { name: 'Registration transfer', level: 1 })).toBeVisible();
+    await expect(other.getByRole('alert')).toContainText('This transfer offer was not found.');
+    await expect(other.getByRole('button', { name: 'Reload offer' })).toBeVisible();
+    await expect(other.getByRole('button', { name: 'Accept registration transfer' })).toHaveCount(0);
+  } finally {
+    await strangerContext.close();
+  }
+
+  expect((await cancelTransfer(page.request, paid.id, id, headers)).ok()).toBe(true);
+  const context = await browser.newContext({ baseURL, extraHTTPHeaders: { Authorization: `Bearer test:${RECIPIENT}` } });
+  try {
+    await context.addInitScript((email) => sessionStorage.setItem('cyclereg.test-session', email), RECIPIENT);
+    const rider = await context.newPage();
+    await rider.goto(`/#/rider-transfers/${token}`);
+    await expect(rider.getByText('This offer is cancelled.')).toBeVisible();
+    await expect(rider.getByRole('link', { name: 'My registrations' })).toHaveAttribute('href', '#/my-registrations');
+    await expect(rider.getByRole('button', { name: 'Accept registration transfer' })).toHaveCount(0);
+    await expect(rider.getByLabel('First name')).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});
