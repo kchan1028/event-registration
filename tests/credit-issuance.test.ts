@@ -98,6 +98,13 @@ it('issues one fictional credit to a confirmed self-registering rider and refuse
       payload: { attemptId: 'decline-demo-credit-test', outcome: 'failure' },
     });
     expect(declined.json()).toMatchObject({ status: 'payment_failed' });
+    // A failed payment can still be retried, so its credit stays reserved until the order is cancelled.
+    await expect(settleDemoCredit(db, eventIds[failure], orderIds[failure], 'release', now)).rejects.toMatchObject({ status: 409 });
+    const blocked = await hold('credit-before-release');
+    expect(blocked.statusCode, blocked.body).toBe(201);
+    await expect(reserveDemoCredit(db, eventId, blocked.json().id, secondCreditId, now)).rejects.toThrow('There is no eligible credit');
+    const cancelled = await app.inject({ method: 'POST', url: `/api/orders/${orderIds[failure]}/cancel`, headers });
+    expect(cancelled.json()).toMatchObject({ status: 'cancelled' });
     expect(await settleDemoCredit(db, eventIds[failure], orderIds[failure], 'release', now)).toBe(2000);
     expect(await settleDemoCredit(db, eventIds[failure], orderIds[failure], 'release', now)).toBe(2000);
     const retry = await hold('credit-after-release');

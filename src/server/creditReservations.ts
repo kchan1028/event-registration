@@ -80,14 +80,16 @@ export async function hasOrderCredit(db: Db, orderId: string, redeemedOnly = fal
   `, [orderId, redeemedOnly]));
 }
 
-/** Call inside the transaction that confirms or releases the order. */
+/** Call inside the transaction that confirms or cancels the order. */
 export async function settleDemoCredit(db: Db, eventId: string, orderId: string, action: 'redeem' | 'release', now: Date) {
   const timestamp = now.toISOString();
   return db.transaction(async () => {
     await db.lock(eventLock(eventId));
     const order = await db.get<{ status: string }>('SELECT status FROM orders WHERE id = $1 AND event_id = $2', [orderId, eventId]);
     if (!order) throw new HttpError(404, 'Order not found.');
-    if (action === 'redeem' ? order.status !== 'confirmed' : !['payment_failed', 'cancelled', 'expired'].includes(order.status)) {
+    // Release only once the order can never be confirmed. A failed or expired hold can still be paid and confirmed,
+    // and its reservation already stops counting against the balance when the hold time passes.
+    if (action === 'redeem' ? order.status !== 'confirmed' : order.status !== 'cancelled') {
       throw new HttpError(409, 'This order cannot settle a credit reservation in its current state.');
     }
     const credits = await db.all<{ credit_id: string }>(`
