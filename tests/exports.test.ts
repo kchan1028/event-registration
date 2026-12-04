@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { testApp } from './support/db';
 import { parseCsv } from '../src/shared/csv';
 import { entriesCsv, ledgerCsv, type ExportOrder } from '../src/shared/exports';
-import { eventSummary, financeSummaryCsv } from '../src/shared/reports';
+import { eventSummary, financeSummaryCsv, splitByWeight } from '../src/shared/reports';
 import type { EventConfig } from '../src/shared/schema';
 import { publishReviewed } from './support/publish';
 
@@ -240,10 +240,14 @@ describe('event summary', () => {
       ['purchase_day', 'day_1', 'confirmed_entry_discounts', String(acceptedDiscounts)],
       ['purchase_day', 'day_1', 'linked_entry_refunds', '2000'],
       ['purchase_day', 'day_1', 'entry_charges_less_linked_refunds', String(acceptedCharges - 2000)],
+      ['purchase_day', 'day_1', 'allocated_order_refunds', '0'],
+      ['purchase_day', 'day_1', 'entry_charges_less_all_refunds', String(acceptedCharges - 2000)],
       ['purchase_race', 'race_1', 'confirmed_entry_charges', String(acceptedCharges)],
       ['purchase_race', 'race_1', 'confirmed_entry_discounts', String(acceptedDiscounts)],
       ['purchase_race', 'race_1', 'linked_entry_refunds', '2000'],
       ['purchase_race', 'race_1', 'entry_charges_less_linked_refunds', String(acceptedCharges - 2000)],
+      ['purchase_race', 'race_1', 'allocated_order_refunds', '0'],
+      ['purchase_race', 'race_1', 'entry_charges_less_all_refunds', String(acceptedCharges - 2000)],
     ]);
     expect(report).toEqual(expect.arrayContaining([
       expect.objectContaining({ scope: 'event', metric: 'net', value: String(m.netCents), unit: 'usd_cents' }),
@@ -305,4 +309,44 @@ it('keeps accepted order value and separates credit from the simulated cash port
   const returned = placed(order({ id: 'ord_returned', creditAllocation: { redeemedCents: 3000, cashPortionCents: 5500, restoredCents: 3000 },
     refunds: [{ entryId: null, amountCents: 5500, status: 'succeeded', at: '2027-03-01T18:00:00.000Z', duplicateCharge: false }] }));
   expect(eventSummary([returned], (id) => id, [], true).money).toMatchObject({ receivedCents: 8500, refundedCents: 5500, creditRestoredCents: 3000, netCents: 0 });
+});
+
+it('splits a whole-order refund across purchase days and races by accepted charge, summing exactly', () => {
+  expect(splitByWeight(1000, [3000, 3000, 3000])).toEqual([333, 334, 333]);
+  expect(splitByWeight(1000, [3000, 3000, 3000]).reduce((a, b) => a + b, 0)).toBe(1000);
+  expect(splitByWeight(500, [0, 0])).toEqual([0, 0]);
+  expect(splitByWeight(0, [100, 200])).toEqual([0, 0]);
+  expect(splitByWeight(1000, [2500, 7500])).toEqual([250, 750]);
+  expect(splitByWeight(4700, [300, 9100])).toEqual([150, 4550]);
+});
+
+it('allocates a whole-order refund to each purchase day and race in proportion to its accepted charge', () => {
+  const base = order();
+  const lines = base.quote.lines.map((line, index) => index === 1 ? { ...line, dayId: 'day_2', raceId: 'race_2' } : line);
+  const refunded = placed({
+    ...base, quote: { ...base.quote, lines },
+    refunds: [
+      { entryId: null, amountCents: 1700, status: 'succeeded', at: '2027-03-02T10:00:00.000Z', duplicateCharge: false },
+      { entryId: null, amountCents: 900, status: 'succeeded', at: '2027-03-02T10:00:00.000Z', duplicateCharge: true },
+    ],
+  });
+  const summary = eventSummary([refunded], (id) => id, [], true);
+  const rows = table(financeSummaryCsv(summary, 'event_1', '2027-03-02T12:00:00.000Z', [refunded]));
+  const value = (scope: string, id: string, metric: string) => rows.find((row) => row.scope === scope && row.scope_id === id && row.metric === metric)?.value;
+  // $17 over charges of $50 and $35: $10 and $7. The duplicate charge is other money and is not allocated.
+  expect(value('purchase_day', 'day_1', 'allocated_order_refunds')).toBe('1000');
+  expect(value('purchase_day', 'day_2', 'allocated_order_refunds')).toBe('700');
+  expect(value('purchase_race', 'race_2', 'entry_charges_less_all_refunds')).toBe('2800');
+  expect(value('purchase_day', 'day_1', 'linked_entry_refunds')).toBe('0');
+});
+
+it('reports a whole-order refund on an order with no entry charges as unallocated', () => {
+  const base = order();
+  const free = placed({
+    ...base, quote: { ...base.quote, lines: base.quote.lines.map((line) => ({ ...line, priceCents: 0, discountCents: 0, totalCents: 0 })) },
+    refunds: [{ entryId: null, amountCents: 500, status: 'succeeded', at: '2027-03-02T10:00:00.000Z', duplicateCharge: false }],
+  });
+  const rows = table(financeSummaryCsv(eventSummary([free], (id) => id, [], true), 'event_1', '2027-03-02T12:00:00.000Z', [free]));
+  expect(rows.find((row) => row.scope === 'event' && row.metric === 'unallocated_order_refunds')?.value).toBe('500');
+  expect(rows.filter((row) => row.metric === 'allocated_order_refunds').every((row) => row.value === '0')).toBe(true);
 });

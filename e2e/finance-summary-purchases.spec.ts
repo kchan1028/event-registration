@@ -41,6 +41,8 @@ function expectedPurchases(orders: readonly PlacedOrder[]): string[][] {
       [scope, id, '', 'confirmed_entry_discounts', String(discounts), 'usd_cents'],
       [scope, id, '', 'linked_entry_refunds', '0', 'usd_cents'],
       [scope, id, '', 'entry_charges_less_linked_refunds', String(charges), 'usd_cents'],
+      [scope, id, '', 'allocated_order_refunds', '0', 'usd_cents'],
+      [scope, id, '', 'entry_charges_less_all_refunds', String(charges), 'usd_cents'],
     ]);
 }
 

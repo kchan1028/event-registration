@@ -180,6 +180,14 @@ test('entry-linked refunds follow the purchase day and race after a transfer', {
     expect(metric(rows, 'day', 'entries', movedTo.dayId)).toBe('2');
     expect(metric(rows, 'event', 'refunded', eventId)).toBe('1400');
     expect(metric(rows, 'event', 'duplicate_charge_refunded', eventId)).toBe('0');
+    // The single-entry order refund lands entirely on that purchase day and race. Nothing is left unallocated.
+    expect(pairs(rows, 'purchase_day', 'allocated_order_refunds')).toEqual([[bought.dayId, '0'], [movedTo.dayId, '400']].sort());
+    expect(pairs(rows, 'purchase_race', 'allocated_order_refunds')).toEqual([[bought.raceId, '0'], [movedTo.raceId, '400']].sort());
+    expect(metric(rows, 'purchase_day', 'entry_charges_less_all_refunds', bought.dayId)).toBe(String(moving.quote.lines[0].totalCents - 1000));
+    expect(metric(rows, 'purchase_day', 'entry_charges_less_all_refunds', movedTo.dayId)).toBe(String(staying.quote.lines[0].totalCents - 400));
+    expect(metric(rows, 'purchase_race', 'entry_charges_less_all_refunds', bought.raceId)).toBe(String(moving.quote.lines[0].totalCents - 1000));
+    expect(metric(rows, 'purchase_race', 'entry_charges_less_all_refunds', movedTo.raceId)).toBe(String(staying.quote.lines[0].totalCents - 400));
+    expect(rows.filter((row) => row[5] === 'unallocated_order_refunds')).toEqual([]);
   });
 });
 
@@ -297,5 +305,13 @@ test('failed and duplicate-charge refunds stay off the purchase day and race', a
     expect(metric(rows, 'event', 'refunded', eventId)).toBe('1650');
     expect(metric(rows, 'event', 'duplicate_charge_refunded', eventId)).toBe(String(moving.totalCents));
     expect(metric(rows, 'event', 'net', eventId)).toBe(String(moving.totalCents + staying.totalCents - 1650));
+    // The duplicate-charge refund is whole-order money and is not allocated onto the purchase day or race.
+    expect(pairs(rows, 'purchase_day', 'allocated_order_refunds')).toEqual([[bought.dayId, '0'], [movedTo.dayId, '400']].sort());
+    expect(pairs(rows, 'purchase_race', 'allocated_order_refunds')).toEqual([[bought.raceId, '0'], [movedTo.raceId, '400']].sort());
+    expect(metric(rows, 'purchase_day', 'entry_charges_less_all_refunds', bought.dayId)).toBe(String(moving.quote.lines[0].totalCents - 1250));
+    expect(metric(rows, 'purchase_day', 'entry_charges_less_all_refunds', movedTo.dayId)).toBe(String(staying.quote.lines[0].totalCents - 400));
+    expect(metric(rows, 'purchase_race', 'entry_charges_less_all_refunds', bought.raceId)).toBe(String(moving.quote.lines[0].totalCents - 1250));
+    expect(metric(rows, 'purchase_race', 'entry_charges_less_all_refunds', movedTo.raceId)).toBe(String(staying.quote.lines[0].totalCents - 400));
+    expect(rows.filter((row) => row[5] === 'unallocated_order_refunds')).toEqual([]);
   });
 });
