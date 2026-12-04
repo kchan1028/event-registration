@@ -654,6 +654,8 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
     const account = me(req);
     const event = await db.get<{ event_id: string }>('SELECT event_id FROM orders WHERE id = $1', [id]);
     if (!event) throw new HttpError(404, 'Order not found.');
+    // Check first, so a caller with no access never waits on the event lock; then again under it.
+    await access.requireOrderAccess(account, { orderId: id }, { rider: true, juniorViewer: true, permission: 'orders.view' });
     // The shared event lock keeps the access check and the read on one side of a rider transfer, which changes who may see the order.
     return db.transaction(async () => {
       await db.lockShared(eventLock(event.event_id));

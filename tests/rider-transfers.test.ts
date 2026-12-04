@@ -214,8 +214,21 @@ describe('rider transfer offers', () => {
     // As in staff order views, the previous rider's emergency contact is not shown.
     expect(JSON.stringify(audit)).not.toContain('Test Contact');
     expect((await s.app.inject({ method: 'GET', url: `/api/events/${s.eventId}/rider-transfers`, headers: recipient })).statusCode).toBe(404);
+    // A second handover archives only what the first one did not.
+    const third = 'third.rider@example.test';
+    const again = await s.app.inject({ method: 'POST', url: s.transferUrl, headers: recipient, payload: { recipientEmail: third, acknowledgeHandover: true } });
+    expect(again.statusCode, again.body).toBe(201);
+    const thirdRider = { ...next, firstName: 'Third', email: third };
+    const thirdDone = await s.app.inject({ method: 'POST', url: `/api/rider/transfers/${(again.json() as { token: string }).token}/accept`, headers: as(third),
+      payload: { rider: thirdRider, waiver: { ...waiver, signatureName: 'Third Rider' }, categoryIds: [s.cat.id] } });
+    expect(thirdDone.statusCode, thirdDone.body).toBe(200);
+    const audits = (await s.app.inject({ method: 'GET', url: `/api/events/${s.eventId}/rider-transfers` })).json() as { previous: { rider_json: { firstName: string }; corrections: unknown[]; entryChanges: unknown[] } }[];
+    expect(audits).toHaveLength(2);
+    expect(audits[0].previous).toMatchObject({ rider_json: { firstName: 'Next' }, corrections: [], entryChanges: [] });
+    expect(audits[1].previous).toMatchObject({ rider_json: { firstName: 'Test' }, corrections: [{ id: 'rc_before_transfer' }] });
+    const thirdHeaders = as(third);
     // Money stays with whoever paid: the transferred entry is never returned as credit.
-    const entryId = (await s.app.inject({ method: 'GET', url: `/api/orders/${s.orderId}`, headers: recipient })).json().entries[0].id as string;
+    const entryId = (await s.app.inject({ method: 'GET', url: `/api/orders/${s.orderId}`, headers: thirdHeaders })).json().entries[0].id as string;
     expect((await s.app.inject({ method: 'POST', url: `/api/order-entries/${entryId}/withdraw`, payload: { reason: 'Fictional withdrawal' } })).statusCode).toBe(200);
     const credit = await s.app.inject({ method: 'POST', url: `/api/events/${s.eventId}/demo-withdrawal-credits`, payload: { requestId: 'transfer-credit-1', entryId, expiresAt: '2028-03-01T00:00:00Z', reason: 'Fictional credit' } });
     expect(credit.statusCode, credit.body).toBe(409);

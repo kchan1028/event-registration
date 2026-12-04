@@ -137,7 +137,8 @@ export function createRiderTransfers(db: Db, repo: Repo, clock: () => Date) {
           CASE WHEN t.cancelled_at IS NULL AND t.accepted_at IS NULL AND t.expires_at > $2 AND o.account_id = t.offered_by
             THEN (SELECT array_agg(e.category_id ORDER BY e.id) FROM order_entries e WHERE e.order_id = t.order_id AND e.status = 'confirmed') END AS categories,
           o.account_id IS NOT DISTINCT FROM t.offered_by AS same_manager
-        FROM rider_transfers t JOIN orders o ON o.id = t.order_id WHERE t.id = $1`, [first.id, at]))!;
+        FROM rider_transfers t JOIN orders o ON o.id = t.order_id WHERE t.id = $1`, [first.id, at]));
+      if (!snap) throw new HttpError(404, 'This transfer offer was not found.');
       // An offer from someone who no longer manages the order is void, like a cancelled one.
       const status = snap.same_manager || offerState(snap, at) !== 'open' ? offerState(snap, at) : 'cancelled';
       const row = snap;
@@ -211,9 +212,11 @@ export function createRiderTransfers(db: Db, repo: Repo, clock: () => Date) {
         const before = await db.get<Record<string, unknown>>(`SELECT rider_json, waiver_json, waiver_evidence_json, extras_json, account_id, self_registration_account_id, adult_history_claim_id, check_in_code FROM orders WHERE id = $1`, [row.order_id]);
         const reviews = await db.all(`SELECT id, license_reviewed, license_review_note, license_reviewed_at FROM order_entries WHERE order_id = $1 ORDER BY id`, [row.order_id]);
         // Corrections so far hold the previous rider's details; order views stop showing them, so organizers keep them here.
-        const corrections = await db.all(`SELECT id, changes_json, cleared_reviews_json, reason, corrected_by, created_at FROM rider_corrections WHERE order_id = $1 ORDER BY created_at, seq`, [row.order_id]);
+        // Records an earlier handover already archived belong to that earlier rider and stay with that transfer.
+        const archived = (column: string) => `NOT EXISTS (SELECT 1 FROM rider_transfers p WHERE p.order_id = $1 AND p.previous_json -> '${column}' @> jsonb_build_array(jsonb_build_object('id', x.id)))`;
+        const corrections = await db.all(`SELECT id, changes_json, cleared_reviews_json, reason, corrected_by, created_at FROM rider_corrections x WHERE order_id = $1 AND ${archived('corrections')} ORDER BY created_at, seq`, [row.order_id]);
         // Category-change and withdrawal reasons so far may name the previous rider too; order views blank them, so keep them here.
-        const entryChanges = await db.all(`SELECT id, entry_id, kind, reason, created_at FROM entry_changes WHERE order_id = $1 ORDER BY created_at, seq`, [row.order_id]);
+        const entryChanges = await db.all(`SELECT id, entry_id, kind, reason, created_at FROM entry_changes x WHERE order_id = $1 AND ${archived('entryChanges')} ORDER BY created_at, seq`, [row.order_id]);
         const evidence: WaiverEvidence = { signerAccountId: account.id, riderRacingAge: rider.racingAge, acceptedAt: at };
         await db.run(`UPDATE orders SET rider_json = $2, waiver_json = $3, waiver_evidence_json = $4, extras_json = $5, account_id = $6,
             self_registration_account_id = $6, adult_history_claim_id = NULL, check_in_code = $7, updated_at = $8 WHERE id = $1`,
