@@ -8,7 +8,7 @@ import { eventLock, HttpError, type Repo } from './repo';
 /**
  * Rider transfer to another person (project-owner decisions, December 4, 2026): when the event allows it, the rider
  * who manages a paid order can hand the whole order to another person without organizer approval. No fee, and no
- * price difference is charged or refunded. Allowed until registration closes for every category on the order.
+ * price difference is charged or refunded. Allowed until registration closes for any category the order still has an active entry in.
  * The recipient must sign in with the named email, give their own details and sign a new waiver (acceptance is a
  * separate step). This module offers and cancels the handover; nothing about the order changes until it is accepted.
  */
@@ -41,6 +41,7 @@ export function createRiderTransfers(db: Db, repo: Repo, clock: () => Date) {
     if (order.junior_profile_id || order.has_guardian) reasons.push('A junior registration cannot be transferred here. Contact the organizer.');
     const entries = await db.all<{ id: string; category_id: string }>(`SELECT id, category_id FROM order_entries WHERE order_id = $1 AND status = 'confirmed'`, [order.id]);
     if (entries.length === 0) reasons.push('This registration has no active entry to transfer.');
+    // Only active entries are handed over: a withdrawn or cancelled entry has no place left, so its window does not matter.
     const nowLocal = localNow(config.event.timeZone, clock());
     const categories = entries.map((e) => config.categories.find((c) => c.id === e.category_id));
     if (categories.some((c) => !c || windowState(c, nowLocal) !== 'open')) reasons.push('Registration has closed for a category on this registration, so it can no longer be transferred.');
