@@ -1,11 +1,19 @@
 // @covers src/server/riderTransfers.ts
 // @covers src/server/app.ts
 // @covers src/server/db.ts
+// @covers src/server/orders.ts
+// @covers src/server/creditIssuance.ts
+// @covers src/server/creditDeferral.ts
 // @covers src/shared/schema.ts
 // @covers src/server/deferralSettlement.ts
-// @covers src/server/creditDeferral.ts
 // @covers src/shared/checkout.ts
+// @covers src/shared/categoryExtras.ts
+// @covers src/server/withdrawalRequests.ts
+// @covers src/server/emergencyContacts.ts
+// @covers src/server/cancellationClosure.ts
+// @covers src/server/identity.ts
 import type { APIRequestContext } from '@playwright/test';
+import { openDb } from '../src/server/db';
 import type { EventConfig } from '../src/shared/schema';
 import { expect, test } from './fixtures';
 import { publishReviewed } from './support/publish';
@@ -13,10 +21,35 @@ import { publishReviewed } from './support/publish';
 const RECIPIENT = 'next.rider@example.test';
 const WEEK_MS = 7 * 86_400_000;
 
+const DATABASE_URL = process.env.E2E_DATABASE_URL ?? 'postgres://cyclereg:cyclereg@127.0.0.1:5432/cyclereg_e2e';
+
 type OfferView = { id: string; recipientEmail: string; token: string; offeredAt: string; expiresAt: string };
 type TransferStatus = { offer: OfferView | null; canOffer: boolean; reasons: string[] };
-type EntryView = { id: string; categoryId: string; status: string; dayId: string; raceId: string };
-type OrderView = { id: string; status: string; totalCents: number; rider: { email: string }; entries: EntryView[] };
+type EntryView = {
+  id: string; categoryId: string; status: string; dayId: string; raceId: string;
+  licenseReviewed: boolean; licenseReviewNote: string | null; amountPaidCents: number;
+  changes: { id: string; reason: string }[];
+};
+type OrderView = {
+  id: string; status: string; totalCents: number; checkInCode: string | null;
+  rider: { firstName: string; email: string };
+  entries: EntryView[];
+  corrections: { reason: string }[];
+  addenda: { categoryId: string; title: string }[];
+};
+type TransferLinkView = {
+  status: string; eventId: string; eventName: string; expiresAt: string; waiverVersion: string;
+  publishedVersion: number;
+  categories: { id: string; name: string }[];
+};
+type TransferAudit = {
+  id: string; orderId: string; recipientEmail: string;
+  previous: {
+    rider_json: { firstName?: string; emergencyContact?: unknown };
+    corrections: { reason: string }[];
+    entryChanges: { id: string; reason: string }[];
+  };
+};
 
 test('a rider offers a paid registration once and a repeated cancel leaves the newer offer open', { tag: '@smoke' }, async ({ page }) => {
   const api = page.request;
@@ -139,7 +172,7 @@ test('only an active entry registration window blocks a transfer offer', { tag: 
   expect((await empty.json()).error).toBe('This registration has no active entry to transfer.');
 });
 
-test('an open withdrawal, a check-in, or a locked start list blocks a transfer offer', async ({ page }) => {
+test('a check-in or a locked start list blocks a transfer offer', async ({ page }) => {
   test.setTimeout(90_000);
   const api = page.request;
   const { eventId, eventUrl } = await publishedDemo(api);
@@ -153,22 +186,7 @@ test('an open withdrawal, a check-in, or a locked start list blocks a transfer o
   const order = await placeOrder(api, eventId, config, riderEmail, [road.id], true);
   const entry = order.entries[0];
 
-  const previewResponse = await api.get(`/api/rider/order-entries/${entry.id}/withdrawal`, { headers });
-  expect(previewResponse.status(), await previewResponse.text()).toBe(200);
-  const { preview } = await previewResponse.json();
-  const asked = await api.post(`/api/rider/order-entries/${entry.id}/withdrawal-requests`, { headers, data: {
-    clientRequestId: `xfer-ask-${entry.id}`.slice(0, 64),
-    reason: 'Fictional schedule conflict',
-    expectedCategoryId: preview.categoryId,
-    expectedReturnAs: preview.entitlement?.returnAs ?? null,
-    expectedAmountCents: preview.entitlement?.amountCents ?? null,
-  } });
-  expect(asked.status(), await asked.text()).toBe(201);
-  const withdrawal = await offerTransfer(api, order.id, headers);
-  expect(withdrawal.status()).toBe(409);
-  expect((await withdrawal.json()).error).toContain('open withdrawal');
-  const declined = await api.post(`${eventUrl}/withdrawal-requests/${(await asked.json()).id}/decline`, { data: { reason: 'Fictional request declined' } });
-  expect(declined.status(), await declined.text()).toBe(200);
+  // An open or closed withdrawal request is covered by its own test below.
   expect(await transferStatus(api, order.id, headers)).toEqual({ offer: null, canOffer: true, reasons: [] });
 
   const reviewed = await api.post(`/api/order-entries/${entry.id}/license-review`, { data: { note: 'Fictional license review for a transfer offer' } });
@@ -343,6 +361,572 @@ test('an open credit deferral request blocks a transfer offer until staff declin
   expect(after.entries.map((item) => ({ id: item.id, status: item.status }))).toEqual([{ id: entry.id, status: 'confirmed' }]);
 });
 
+test('the named rider accepts the offer and the sender loses the registration', { tag: '@smoke' }, async ({ page }) => {
+  const api = page.request;
+  const { eventId, eventUrl } = await publishedDemo(api);
+  const config = await publishChange(api, eventUrl, (draft) => {
+    draft.registration.riderTransfersEnabled = true;
+    openRegistrationWindows(draft);
+  });
+  const road = categoryByTiming(config, 'RR-M35-34');
+  const senderEmail = `transfer-accept-${eventId}@example.test`;
+  const sender = { Authorization: `Bearer test:${senderEmail}` };
+  const recipient = { Authorization: `Bearer test:${RECIPIENT}` };
+  const order = await placeOrder(api, eventId, config, senderEmail, [road.id], true);
+  const before = await getOrder(api, order.id, sender);
+  const offer = (await (await offerTransfer(api, order.id, sender)).json()) as OfferView;
+  const link = `/api/rider/transfers/${offer.token}`;
+
+  // Anyone except the named account learns nothing, including from a body the server has not read yet.
+  const stranger = { Authorization: 'Bearer test:stranger-accept@example.test' };
+  expect((await api.get(link, { headers: stranger })).status()).toBe(404);
+  expect((await api.post(`${link}/accept`, { headers: stranger, data: { junk: true } })).status()).toBe(404);
+  expect((await api.get(link, { headers: sender })).status()).toBe(404);
+  expect((await api.get(link)).status()).toBe(404);
+  const opened = await api.get(link, { headers: recipient });
+  expect(opened.status(), await opened.text()).toBe(200);
+  expect(opened.headers()['cache-control']).toBe('no-store');
+  expect(await opened.json()).toEqual({
+    status: 'open',
+    eventId,
+    eventName: config.event.name,
+    expiresAt: offer.expiresAt,
+    waiverVersion: config.registration.waiverVersion,
+    publishedVersion: (await eventBodyVersion(api, eventUrl)),
+    categories: [{ id: road.id, name: road.name }],
+  } satisfies TransferLinkView);
+
+  const refused = await acceptTransfer(api, offer.token, config, [road.id], {
+    waiver: { version: config.registration.waiverVersion, read: true, agreed: true, signatureName: 'Someone Else', signerRole: 'rider' },
+  });
+  expect(refused.status()).toBe(422);
+  const stale = await acceptTransfer(api, offer.token, config, ['cat_other']);
+  expect(stale.status()).toBe(409);
+  expect((await stale.json()).error).toContain('changed since you opened');
+  const unchanged = await getOrder(api, order.id, sender);
+  expect(unchanged.rider.email).toBe(senderEmail);
+  expect(unchanged.checkInCode).toBe(before.checkInCode);
+  expect(unchanged.totalCents).toBe(before.totalCents);
+
+  const done = await acceptTransfer(api, offer.token, config, [road.id]);
+  expect(done.status(), await done.text()).toBe(200);
+  expect(done.headers()['cache-control']).toBe('no-store');
+  const accepted = await done.json();
+  expect(accepted).toEqual({ orderId: order.id, accepted: true });
+  expect(await (await acceptTransfer(api, offer.token, config, [road.id])).json()).toEqual(accepted);
+
+  // The sender is not an organizer, so the registration disappears instead of turning into a 403.
+  expect((await api.get(`/api/orders/${order.id}`, { headers: sender })).status()).toBe(404);
+  expect((await api.get(`/api/rider/orders/${order.id}/transfer`, { headers: sender })).status()).toBe(404);
+  expect((await api.post(`/api/orders/${order.id}/payment`, { headers: sender, data: { attemptId: `xfer-again-${order.id}`.slice(0, 64), outcome: 'success' } })).status()).toBe(404);
+  expect((await api.get(`/api/rider/orders/${order.id}/transfer`)).status()).toBe(403);
+
+  const after = await getOrder(api, order.id, recipient);
+  expect(after).toMatchObject({ status: 'confirmed', totalCents: before.totalCents, rider: { firstName: 'Next', email: RECIPIENT } });
+  // The sender had a real code, so this proves acceptance replaced an existing credential.
+  expect(before.checkInCode).toMatch(/^[A-Z0-9]{5}-[A-Z0-9]{5}$/);
+  expect(after.checkInCode).toBeTruthy();
+  expect(after.checkInCode).not.toBe(before.checkInCode);
+  expect(after.entries.map((entry) => ({ id: entry.id, status: entry.status, amountPaidCents: entry.amountPaidCents }))).toEqual(
+    before.entries.map((entry) => ({ id: entry.id, status: entry.status, amountPaidCents: entry.amountPaidCents })),
+  );
+  const organizer = await getOrder(api, order.id);
+  expect(organizer.checkInCode).toBe(after.checkInCode);
+  expect(organizer.rider.email).toBe(RECIPIENT);
+  const listed = (await (await api.get('/api/rider/registrations', { headers: recipient })).json()) as OrderView[];
+  expect(listed.some((row) => row.id === order.id)).toBe(true);
+  const senderList = (await (await api.get('/api/rider/registrations', { headers: sender })).json()) as OrderView[];
+  expect(senderList.some((row) => row.id === order.id)).toBe(false);
+  expect(await (await api.get(link, { headers: recipient })).json()).toMatchObject({ status: 'accepted', categories: [], eventId });
+});
+
+test('acceptance hides the previous rider corrections and blocks turning the entry into credit', async ({ page }) => {
+  test.setTimeout(90_000);
+  const api = page.request;
+  const { eventId, eventUrl } = await publishedDemo(api);
+  const config = await publishChange(api, eventUrl, (draft) => {
+    draft.registration.riderTransfersEnabled = true;
+    draft.registration.directDeferralsEnabled = true;
+    openRegistrationWindows(draft);
+  });
+  const road = categoryByTiming(config, 'RR-M35-34');
+  const senderEmail = `transfer-hide-${eventId}@example.test`;
+  const sender = { Authorization: `Bearer test:${senderEmail}` };
+  const recipient = { Authorization: `Bearer test:${RECIPIENT}` };
+  const order = await placeOrder(api, eventId, config, senderEmail, [road.id], true);
+  const entry = order.entries[0];
+  const reviewed = await api.post(`/api/order-entries/${entry.id}/license-review`, { data: { note: 'Fictional review of the rider who is leaving' } });
+  expect(reviewed.status(), await reviewed.text()).toBe(200);
+  const corrected = await api.post(`/api/orders/${order.id}/rider-corrections`, { data: { changes: { phone: '555-555-0102' }, reason: 'Fictional earlier fix' } });
+  expect(corrected.status(), await corrected.text()).toBe(200);
+  const before = await getOrder(api, order.id);
+  expect(before.entries[0].licenseReviewed).toBe(true);
+  expect(before.corrections.map((row) => row.reason)).toEqual(['Fictional earlier fix']);
+
+  const offer = (await (await offerTransfer(api, order.id, sender)).json()) as OfferView;
+  const done = await acceptTransfer(api, offer.token, config, [road.id]);
+  expect(done.status(), await done.text()).toBe(200);
+
+  const recipientOrder = await getOrder(api, order.id, recipient);
+  const organizerOrder = await getOrder(api, order.id);
+  expect(recipientOrder.corrections).toEqual([]);
+  expect(organizerOrder.corrections).toEqual([]);
+  expect(organizerOrder.entries[0].licenseReviewed).toBe(false);
+  expect(organizerOrder.entries[0].licenseReviewNote).toBeNull();
+  const listed = (await (await api.get('/api/rider/registrations', { headers: recipient })).json()) as OrderView[];
+  expect(listed.find((row) => row.id === order.id)?.corrections).toEqual([]);
+
+  const db = openDb(DATABASE_URL);
+  try {
+    expect(await db.get('SELECT 1 AS ok FROM rider_corrections WHERE order_id = $1 AND reason = $2', [order.id, 'Fictional earlier fix'])).toBeTruthy();
+    const record = await db.get<{ previous_json: { check_in_code: string; corrections: { reason: string }[] } }>(
+      'SELECT previous_json FROM rider_transfers WHERE id = $1', [offer.id]);
+    expect(record?.previous_json.check_in_code).toBe(before.checkInCode);
+    expect(record?.previous_json.corrections).toEqual([expect.objectContaining({ reason: 'Fictional earlier fix' })]);
+  } finally {
+    await db.close();
+  }
+
+  const later = await api.post(`/api/orders/${order.id}/rider-corrections`, { data: { changes: { team: 'Fictional Club' }, reason: 'Fictional correction of the new rider' } });
+  expect(later.status(), await later.text()).toBe(200);
+  expect((await getOrder(api, order.id)).corrections.map((row) => row.reason)).toEqual(['Fictional correction of the new rider']);
+
+  const deferral = await api.post(`/api/rider/order-entries/${entry.id}/demo-credit-deferral-requests`, {
+    headers: recipient,
+    data: { expectedEntryCents: recipientOrder.entries[0].amountPaidCents, acknowledgeCreditOnly: true },
+  });
+  expect(deferral.status(), await deferral.text()).toBe(409);
+  expect((await deferral.json()).error).toContain('cannot be deferred as credit');
+  const withdrawn = await api.post(`/api/order-entries/${entry.id}/withdraw`, { data: { reason: 'Fictional withdrawal after the transfer' } });
+  expect(withdrawn.status(), await withdrawn.text()).toBe(200);
+  const credit = await api.post(`${eventUrl}/demo-withdrawal-credits`, { data: {
+    requestId: `transfer-credit-${eventId}`.slice(0, 64), entryId: entry.id, expiresAt: '2030-10-01T00:00:00Z', reason: 'Fictional withdrawal credit',
+  } });
+  expect(credit.status(), await credit.text()).toBe(409);
+  expect((await credit.json()).error).toContain('cannot be returned as credit');
+});
+
+test('the receipt keeps the addendum title the recipient accepted', async ({ page }) => {
+  test.setTimeout(90_000);
+  const api = page.request;
+  const { eventId, eventUrl } = await publishedDemo(api);
+  const config = await publishChange(api, eventUrl, (draft) => {
+    draft.registration.riderTransfersEnabled = true;
+    openRegistrationWindows(draft);
+  });
+  const road = categoryByTiming(config, 'RR-M35-34');
+  const senderEmail = `transfer-terms-${eventId}@example.test`;
+  const sender = { Authorization: `Bearer test:${senderEmail}` };
+  const order = await placeOrder(api, eventId, config, senderEmail, [road.id], true);
+  const offer = (await (await offerTransfer(api, order.id, sender)).json()) as OfferView;
+  const first = { title: 'Fictional course terms', text: 'Ride the fictional course with care.' };
+  const withTerms = await publishChange(api, eventUrl, (draft) => {
+    draft.categories.find((category) => category.id === road.id)!.addendum = first;
+  }, 'Fictional course terms added');
+  const missing = await acceptTransfer(api, offer.token, withTerms, [road.id]);
+  expect(missing.status()).toBe(422);
+  expect((await missing.json()).error).toContain(first.title);
+
+  const revised = { title: 'Fictional course terms, revised', text: first.text };
+  const current = await publishChange(api, eventUrl, (draft) => {
+    draft.categories.find((category) => category.id === road.id)!.addendum = revised;
+  }, 'Fictional course terms revised');
+  const outdated = await acceptTransfer(api, offer.token, current, [road.id], {
+    extras: { addenda: [road.id], acceptedTerms: [{ categoryId: road.id, ...first }] },
+  });
+  expect(outdated.status()).toBe(422);
+  expect((await outdated.json()).error).toContain(revised.title);
+  const done = await acceptTransfer(api, offer.token, current, [road.id], {
+    extras: { addenda: [road.id], acceptedTerms: [{ categoryId: road.id, ...revised }] },
+  });
+  expect(done.status(), await done.text()).toBe(200);
+
+  await publishChange(api, eventUrl, (draft) => {
+    draft.categories.find((category) => category.id === road.id)!.addendum = { title: 'Fictional course terms, later', text: revised.text };
+  }, 'Fictional course terms renamed again');
+  const title = { categoryId: road.id, title: revised.title };
+  expect((await getOrder(api, order.id, { Authorization: `Bearer test:${RECIPIENT}` })).addenda).toEqual([title]);
+  expect((await getOrder(api, order.id)).addenda).toEqual([title]);
+});
+
+test('a cancelled, expired, or stale offer cannot hand the registration over', async ({ page }) => {
+  test.setTimeout(90_000);
+  const api = page.request;
+  const { eventId, eventUrl } = await publishedDemo(api);
+  const config = await publishChange(api, eventUrl, (draft) => {
+    draft.registration.riderTransfersEnabled = true;
+    openRegistrationWindows(draft);
+  });
+  const road = categoryByTiming(config, 'RR-M35-34');
+  const senderEmail = `transfer-closed-${eventId}@example.test`;
+  const sender = { Authorization: `Bearer test:${senderEmail}` };
+  const recipient = { Authorization: `Bearer test:${RECIPIENT}` };
+  const order = await placeOrder(api, eventId, config, senderEmail, [road.id], true);
+  const before = await getOrder(api, order.id, sender);
+
+  const first = (await (await offerTransfer(api, order.id, sender)).json()) as OfferView;
+  expect(await (await cancelTransfer(api, order.id, first.id, sender)).json()).toEqual({ cancelled: true });
+  const cancelled = await api.get(`/api/rider/transfers/${first.token}`, { headers: recipient });
+  expect(cancelled.headers()['cache-control']).toBe('no-store');
+  expect(await cancelled.json()).toMatchObject({ status: 'cancelled', categories: [], eventId });
+  // The named account is checked before the body, so a bad body is still a validation error.
+  expect((await api.post(`/api/rider/transfers/${first.token}/accept`, { headers: recipient, data: { rider: {}, waiver: {} } })).status()).toBe(400);
+  const cancelledAccept = await acceptTransfer(api, first.token, config, [road.id]);
+  expect(cancelledAccept.status()).toBe(409);
+  expect((await cancelledAccept.json()).error).toContain('cancelled');
+
+  const second = (await (await offerTransfer(api, order.id, sender)).json()) as OfferView;
+  const db = openDb(DATABASE_URL);
+  try {
+    // expires_at has to stay after offered_at, so both move into the past together.
+    expect(await db.run('UPDATE rider_transfers SET offered_at = $2, expires_at = $3 WHERE id = $1', [second.id, '2020-01-01T00:00:00.000Z', '2020-01-08T00:00:00.000Z'])).toBe(1);
+  } finally {
+    await db.close();
+  }
+  expect(await (await api.get(`/api/rider/transfers/${second.token}`, { headers: recipient })).json()).toMatchObject({ status: 'expired', categories: [] });
+  const expired = await acceptTransfer(api, second.token, config, [road.id]);
+  expect(expired.status()).toBe(409);
+  expect((await expired.json()).error).toContain('expired');
+
+  const third = (await (await offerTransfer(api, order.id, sender)).json()) as OfferView;
+  const moved = openDb(DATABASE_URL);
+  try {
+    const account = await moved.get<{ id: string }>('SELECT id FROM accounts WHERE lower(email) = $1', [RECIPIENT]);
+    expect(account?.id).toBeTruthy();
+    expect(await moved.run('UPDATE orders SET account_id = $2 WHERE id = $1', [order.id, account!.id])).toBe(1);
+  } finally {
+    await moved.close();
+  }
+  // An offer from someone who no longer manages the order shows nothing more of it.
+  const voided = await api.get(`/api/rider/transfers/${third.token}`, { headers: recipient });
+  expect(voided.headers()['cache-control']).toBe('no-store');
+  expect(await voided.json()).toMatchObject({ status: 'cancelled', categories: [], eventId });
+  const changed = await acceptTransfer(api, third.token, config, [road.id]);
+  expect(changed.status(), await changed.text()).toBe(409);
+  expect((await changed.json()).error).toContain('changed hands');
+  const after = await getOrder(api, order.id);
+  expect(after.rider.email).toBe(senderEmail);
+  expect(after.checkInCode).toBe(before.checkInCode);
+  expect(after.entries.map((entry) => entry.status)).toEqual(['confirmed']);
+});
+
+test('a rider who already races that category cannot accept the transfer', async ({ page }) => {
+  const api = page.request;
+  const { eventId, eventUrl } = await publishedDemo(api);
+  const config = await publishChange(api, eventUrl, (draft) => {
+    draft.registration.riderTransfersEnabled = true;
+    openRegistrationWindows(draft);
+  });
+  const road = categoryByTiming(config, 'RR-M35-34');
+  const own = await placeOrder(api, eventId, config, RECIPIENT, [road.id], true, true);
+  const senderEmail = `transfer-duplicate-${eventId}@example.test`;
+  const sender = { Authorization: `Bearer test:${senderEmail}` };
+  const order = await placeOrder(api, eventId, config, senderEmail, [road.id], true);
+  const before = await getOrder(api, order.id, sender);
+  const offer = (await (await offerTransfer(api, order.id, sender)).json()) as OfferView;
+  const clash = await acceptTransfer(api, offer.token, config, [road.id]);
+  expect(clash.status(), await clash.text()).toBe(409);
+  expect((await clash.json()).error).toContain('already have an entry');
+  const after = await getOrder(api, order.id, sender);
+  expect(after.rider.email).toBe(senderEmail);
+  expect(after.checkInCode).toBe(before.checkInCode);
+  expect((await getOrder(api, own.id, { Authorization: `Bearer test:${RECIPIENT}` })).rider.email).toBe(RECIPIENT);
+});
+
+test('the recipient must use the signed-in email and be a known adult', { tag: '@smoke' }, async ({ page }) => {
+  const api = page.request;
+  const { eventId, eventUrl } = await publishedDemo(api);
+  const config = await publishChange(api, eventUrl, (draft) => {
+    draft.registration.riderTransfersEnabled = true;
+    openRegistrationWindows(draft);
+  });
+  const road = categoryByTiming(config, 'RR-M35-34');
+  const senderEmail = `transfer-adult-${eventId}@example.test`;
+  const sender = { Authorization: `Bearer test:${senderEmail}` };
+  const order = await placeOrder(api, eventId, config, senderEmail, [road.id], true);
+  const before = await getOrder(api, order.id, sender);
+  const offer = (await (await offerTransfer(api, order.id, sender)).json()) as OfferView;
+
+  const wrongEmail = await acceptTransfer(api, offer.token, config, [road.id], { rider: { ...nextRider(), email: 'someone.else@example.test' } });
+  expect(wrongEmail.status()).toBe(422);
+  expect((await wrongEmail.json()).error).toContain('signed in with');
+  const unknownAge = await acceptTransfer(api, offer.token, config, [road.id], { rider: { ...nextRider(), racingAge: null } });
+  expect(unknownAge.status()).toBe(400);
+  const withGuardian = await acceptTransfer(api, offer.token, config, [road.id], {
+    rider: { ...nextRider(), guardian: { name: 'Pat Fictional', relationship: 'Parent', email: 'pat.fictional@example.test', phone: '' } },
+  });
+  expect(withGuardian.status()).toBe(422);
+  expect((await withGuardian.json()).error).toContain('parent or guardian');
+
+  const after = await getOrder(api, order.id, sender);
+  expect(after.rider.email).toBe(senderEmail);
+  expect(after.checkInCode).toBe(before.checkInCode);
+  expect(after.entries.map((entry) => entry.status)).toEqual(['confirmed']);
+});
+
+test('an entry booked under the recipient email by someone else blocks the transfer', async ({ page }) => {
+  const api = page.request;
+  const { eventId, eventUrl } = await publishedDemo(api);
+  const config = await publishChange(api, eventUrl, (draft) => {
+    draft.registration.riderTransfersEnabled = true;
+    openRegistrationWindows(draft);
+  });
+  const road = categoryByTiming(config, 'RR-M35-34');
+  const teammate = `transfer-booked-${eventId}@example.test`;
+  const booked = await placeOrder(api, eventId, config, teammate, [road.id], true, false, { riderEmail: RECIPIENT });
+  expect(booked.rider.email).toBe(RECIPIENT);
+  const senderEmail = `transfer-clash-${eventId}@example.test`;
+  const sender = { Authorization: `Bearer test:${senderEmail}` };
+  const order = await placeOrder(api, eventId, config, senderEmail, [road.id], true);
+  const before = await getOrder(api, order.id, sender);
+  const offer = (await (await offerTransfer(api, order.id, sender)).json()) as OfferView;
+  const clash = await acceptTransfer(api, offer.token, config, [road.id]);
+  expect(clash.status(), await clash.text()).toBe(409);
+  expect((await clash.json()).error).toContain('already have an entry');
+  const after = await getOrder(api, order.id, sender);
+  expect(after.rider.email).toBe(senderEmail);
+  expect(after.checkInCode).toBe(before.checkInCode);
+  expect((await getOrder(api, booked.id, { Authorization: `Bearer test:${teammate}` })).rider.email).toBe(RECIPIENT);
+});
+
+test('a discount code, a same-rider link, or a cancelled race blocks a transfer offer', async ({ page }) => {
+  test.setTimeout(90_000);
+  const api = page.request;
+  const { eventId, eventUrl } = await publishedDemo(api);
+  const config = await publishChange(api, eventUrl, (draft) => {
+    draft.registration.riderTransfersEnabled = true;
+    openRegistrationWindows(draft);
+  });
+  const road = categoryByTiming(config, 'RR-M35-34');
+  const crit = categoryByTiming(config, 'CR-M35-34');
+  const coupon = await api.post(`${eventUrl}/coupons`, { data: {
+    kind: 'percent', code: 'XFER10', percent: 10, categoryIds: [],
+    validFrom: null, validUntil: null, maxRedemptions: null, maxPerRider: null,
+  } });
+  expect(coupon.status(), await coupon.text()).toBe(201);
+  const discountedEmail = `transfer-coupon-${eventId}@example.test`;
+  const discountedHeaders = { Authorization: `Bearer test:${discountedEmail}` };
+  const discounted = await placeOrder(api, eventId, config, discountedEmail, [crit.id], true, false, { couponCode: 'XFER10' });
+  const discountedStatus = await transferStatus(api, discounted.id, discountedHeaders);
+  expect(discountedStatus).toMatchObject({ offer: null, canOffer: false, reasons: [expect.stringContaining('discount code')] });
+  const discountedOffer = await offerTransfer(api, discounted.id, discountedHeaders);
+  expect(discountedOffer.status()).toBe(409);
+  expect((await discountedOffer.json()).error).toContain('discount code');
+
+  const firstEmail = `transfer-link-a-${eventId}@example.test`;
+  const secondEmail = `transfer-link-b-${eventId}@example.test`;
+  const first = await placeOrder(api, eventId, config, firstEmail, [crit.id], true);
+  const second = await placeOrder(api, eventId, config, secondEmail, [crit.id], true);
+  const linked = await api.post(`${eventUrl}/rider-identity/link`, { data: { orderIds: [first.id, second.id] } });
+  expect(linked.status(), await linked.text()).toBe(200);
+  for (const [order, email] of [[first, firstEmail], [second, secondEmail]] as const) {
+    const status = await transferStatus(api, order.id, { Authorization: `Bearer test:${email}` });
+    expect(status).toMatchObject({ offer: null, canOffer: false, reasons: [expect.stringContaining('same rider')] });
+    const refused = await offerTransfer(api, order.id, { Authorization: `Bearer test:${email}` });
+    expect(refused.status()).toBe(409);
+    expect((await refused.json()).error).toContain('same rider');
+  }
+
+  const cancelledEmail = `transfer-cancelled-${eventId}@example.test`;
+  const cancelledHeaders = { Authorization: `Bearer test:${cancelledEmail}` };
+  const cancelledOrder = await placeOrder(api, eventId, config, cancelledEmail, [road.id], true);
+  await cancelRace(api, eventId, road.raceId);
+  // Execution withdraws the entry, which hides the cancelled-race rule behind "no active entry".
+  // The closure row stays; restoring the place is what makes that rule the one the rider sees.
+  const restored = openDb(DATABASE_URL);
+  try {
+    expect(await restored.run(
+      "UPDATE order_entries SET status = 'confirmed', cancelled_at = NULL WHERE order_id = $1 AND status = 'cancelled'",
+      [cancelledOrder.id],
+    )).toBe(1);
+  } finally {
+    await restored.close();
+  }
+  expect((await getOrder(api, cancelledOrder.id, cancelledHeaders)).entries.map((entry) => entry.status)).toEqual(['confirmed']);
+  const cancelledStatus = await transferStatus(api, cancelledOrder.id, cancelledHeaders);
+  expect(cancelledStatus).toMatchObject({ offer: null, canOffer: false, reasons: [expect.stringContaining('cancelled this race or day')] });
+  const cancelledOffer = await offerTransfer(api, cancelledOrder.id, cancelledHeaders);
+  expect(cancelledOffer.status()).toBe(409);
+  expect((await cancelledOffer.json()).error).toContain('cancelled this race or day');
+  // The crit registration was not in the cancelled race, so its earlier block is still the discount.
+  expect(await transferStatus(api, discounted.id, discountedHeaders)).toMatchObject({
+    offer: null, canOffer: false, reasons: [expect.stringContaining('discount code')],
+  });
+});
+
+test('acceptance keeps earlier change reasons in the organizer audit and refuses another payment', async ({ page }) => {
+  test.setTimeout(90_000);
+  const api = page.request;
+  const { eventId, eventUrl } = await publishedDemo(api);
+  const config = await publishChange(api, eventUrl, (draft) => {
+    draft.registration.riderTransfersEnabled = true;
+    openRegistrationWindows(draft);
+  });
+  const road = categoryByTiming(config, 'RR-M35-34');
+  const crit = categoryByTiming(config, 'CR-M35-34');
+  const senderEmail = `transfer-audit-${eventId}@example.test`;
+  const sender = { Authorization: `Bearer test:${senderEmail}` };
+  const recipient = { Authorization: `Bearer test:${RECIPIENT}` };
+  const order = await placeOrder(api, eventId, config, senderEmail, [road.id], true);
+  const moved = await api.post(`/api/order-entries/${order.entries[0].id}/transfer`, { data: {
+    toCategoryId: crit.id, reason: 'Fictional note about the first rider',
+  } });
+  expect(moved.status(), await moved.text()).toBe(200);
+  const corrected = await api.post(`/api/orders/${order.id}/rider-corrections`, { data: {
+    changes: { phone: '555-555-0102' }, reason: 'Fictional earlier fix',
+  } });
+  expect(corrected.status(), await corrected.text()).toBe(200);
+  const before = await getOrder(api, order.id);
+  const changeId = before.entries[0].changes[0]?.id;
+  expect(changeId).toBeTruthy();
+  expect(before.entries[0].changes[0].reason).toBe('Fictional note about the first rider');
+
+  const offer = (await (await offerTransfer(api, order.id, sender)).json()) as OfferView;
+  const done = await acceptTransfer(api, offer.token, config, [crit.id]);
+  expect(done.status(), await done.text()).toBe(200);
+  const recipientOrder = await getOrder(api, order.id, recipient);
+  const organizerOrder = await getOrder(api, order.id);
+  expect(recipientOrder.entries[0].changes).toEqual([expect.objectContaining({ id: changeId, reason: '' })]);
+  expect(organizerOrder.entries[0].changes).toEqual([expect.objectContaining({ id: changeId, reason: '' })]);
+  expect(JSON.stringify(recipientOrder)).not.toContain('Fictional note about the first rider');
+  expect(JSON.stringify(organizerOrder)).not.toContain('Fictional note about the first rider');
+
+  const audit = await api.get(`${eventUrl}/rider-transfers`);
+  expect(audit.status(), await audit.text()).toBe(200);
+  expect(audit.headers()['cache-control']).toBe('no-store');
+  const listed = (await audit.json()) as TransferAudit[];
+  expect(listed).toHaveLength(1);
+  expect(listed[0]).toMatchObject({ id: offer.id, orderId: order.id, recipientEmail: RECIPIENT, previous: { rider_json: { firstName: 'Fictional' } } });
+  expect(listed[0].previous.entryChanges).toEqual([expect.objectContaining({ id: changeId, reason: 'Fictional note about the first rider' })]);
+  expect(listed[0].previous.corrections).toEqual([expect.objectContaining({ reason: 'Fictional earlier fix' })]);
+  expect(JSON.stringify(listed)).not.toContain('Fictional Contact');
+  expect(JSON.stringify(listed)).not.toContain('555-555-0199');
+  expect((await api.get(`${eventUrl}/rider-transfers`, { headers: recipient })).status()).toBe(404);
+
+  const paidAgain = await api.post(`/api/orders/${order.id}/payment`, {
+    headers: recipient, data: { attemptId: `xfer-again-${order.id}`.slice(0, 64), outcome: 'success' },
+  });
+  expect(paidAgain.status()).toBe(409);
+  expect((await paidAgain.json()).error).toContain('already paid');
+
+  const third = `third.rider.${eventId}@example.test`;
+  const second = await offerTransfer(api, order.id, recipient, { recipientEmail: third, acknowledgeHandover: true });
+  expect(second.status(), await second.text()).toBe(201);
+  const thirdToken = ((await second.json()) as OfferView).token;
+  const thirdDone = await api.post(`/api/rider/transfers/${thirdToken}/accept`, {
+    headers: { Authorization: `Bearer test:${third}` },
+    data: {
+      rider: { ...nextRider(), firstName: 'Third', email: third },
+      waiver: { version: config.registration.waiverVersion, read: true, agreed: true, signatureName: 'Third Rider', signerRole: 'rider' },
+      categoryIds: [crit.id],
+      reviewedVersion: ((await (await api.get(`/api/rider/transfers/${thirdToken}`, { headers: { Authorization: `Bearer test:${third}` } })).json()) as { publishedVersion: number }).publishedVersion,
+    },
+  });
+  expect(thirdDone.status(), await thirdDone.text()).toBe(200);
+  const audits = (await (await api.get(`${eventUrl}/rider-transfers`)).json()) as TransferAudit[];
+  expect(audits).toHaveLength(2);
+  expect(audits[0].previous.rider_json.firstName).toBe('Next');
+  expect(audits[0].previous.entryChanges).toEqual([]);
+  expect(audits[0].previous.corrections).toEqual([]);
+  expect(audits[1].previous.rider_json.firstName).toBe('Fictional');
+  expect(audits[1].previous.entryChanges).toEqual([expect.objectContaining({ id: changeId, reason: 'Fictional note about the first rider' })]);
+  expect(audits[1].previous.corrections).toEqual([expect.objectContaining({ reason: 'Fictional earlier fix' })]);
+});
+
+test('a handed-over registration is not offered a credit withdrawal, and a category change stays available', async ({ page }) => {
+  const api = page.request;
+  const { eventId, eventUrl } = await publishedDemo(api);
+  const config = await publishChange(api, eventUrl, (draft) => {
+    draft.registration.riderTransfersEnabled = true;
+    draft.registration.refundRules = { tiers: [{ daysBefore: 0, percent: 100 }], returnAs: 'credit', organizerCancellation: 'credit' };
+    openRegistrationWindows(draft);
+  });
+  const road = categoryByTiming(config, 'RR-M35-34');
+  const senderEmail = `transfer-credit-only-${eventId}@example.test`;
+  const sender = { Authorization: `Bearer test:${senderEmail}` };
+  const recipient = { Authorization: `Bearer test:${RECIPIENT}` };
+  const order = await placeOrder(api, eventId, config, senderEmail, [road.id], true);
+  const entryId = order.entries[0].id;
+  const shown = await api.get(`/api/rider/order-entries/${entryId}/withdrawal`, { headers: sender });
+  expect(shown.status(), await shown.text()).toBe(200);
+  expect((await shown.json()).preview.entitlement.returnAs).toBe('credit');
+  const offer = (await (await offerTransfer(api, order.id, sender)).json()) as OfferView;
+  const done = await acceptTransfer(api, offer.token, config, [road.id]);
+  expect(done.status(), await done.text()).toBe(200);
+  const preview = await api.get(`/api/rider/order-entries/${entryId}/withdrawal`, { headers: recipient });
+  expect(preview.status()).toBe(409);
+  expect((await preview.json()).error).toContain('cannot receive');
+  const options = await api.get(`/api/rider/order-entries/${entryId}/transfer-options`, { headers: recipient });
+  expect(options.status(), await options.text()).toBe(200);
+  expect((await options.json()).options.length).toBeGreaterThan(0);
+});
+
+test('a registration with withdrawal or category-change requests on record cannot be handed over', async ({ page }) => {
+  test.setTimeout(90_000);
+  const api = page.request;
+  const { eventId, eventUrl } = await publishedDemo(api);
+  const config = await publishChange(api, eventUrl, (draft) => {
+    draft.registration.riderTransfersEnabled = true;
+    openRegistrationWindows(draft);
+  });
+  const road = categoryByTiming(config, 'RR-M35-34');
+  const senderEmail = `transfer-retry-${eventId}@example.test`;
+  const sender = { Authorization: `Bearer test:${senderEmail}` };
+  const recipient = { Authorization: `Bearer test:${RECIPIENT}` };
+  const order = await placeOrder(api, eventId, config, senderEmail, [road.id], true);
+  const entryId = order.entries[0].id;
+  const previewResponse = await api.get(`/api/rider/order-entries/${entryId}/withdrawal`, { headers: sender });
+  expect(previewResponse.status(), await previewResponse.text()).toBe(200);
+  const { preview } = await previewResponse.json();
+  const withdrawal = {
+    clientRequestId: `xfer-retry-${eventId}`.slice(0, 64),
+    reason: 'Fictional schedule conflict',
+    expectedCategoryId: preview.categoryId,
+    expectedReturnAs: preview.entitlement?.returnAs ?? null,
+    expectedAmountCents: preview.entitlement?.amountCents ?? null,
+  };
+  const asked = await api.post(`/api/rider/order-entries/${entryId}/withdrawal-requests`, { headers: sender, data: withdrawal });
+  expect(asked.status(), await asked.text()).toBe(201);
+  // While the request is open, the registration cannot be offered.
+  const whileOpen = await offerTransfer(api, order.id, sender);
+  expect(whileOpen.status()).toBe(409);
+  expect((await whileOpen.json()).error).toContain('request on record');
+  const declined = await api.post(`${eventUrl}/withdrawal-requests/${(await asked.json()).id}/decline`, { data: { reason: 'Private organizer note' } });
+  expect(declined.status(), await declined.text()).toBe(200);
+
+  const optionsResponse = await api.get(`/api/rider/order-entries/${entryId}/transfer-options`, { headers: sender });
+  expect(optionsResponse.status(), await optionsResponse.text()).toBe(200);
+  const option = ((await optionsResponse.json()) as { options: { categoryId: string; newPriceCents: number }[] }).options[0];
+  expect(option?.categoryId).toBeTruthy();
+  const move = {
+    clientRequestId: `xfer-move-${eventId}`.slice(0, 64),
+    reason: 'Fictional category move',
+    toCategoryId: option.categoryId,
+    expectedCategoryId: preview.categoryId,
+    expectedNewPriceCents: option.newPriceCents,
+  };
+  const askedMove = await api.post(`/api/rider/order-entries/${entryId}/transfer-requests`, { headers: sender, data: move });
+  expect(askedMove.status(), await askedMove.text()).toBe(201);
+  const declinedMove = await api.post(`${eventUrl}/withdrawal-requests/${(await askedMove.json()).id}/decline`, { data: { reason: 'Private move note' } });
+  expect(declinedMove.status(), await declinedMove.text()).toBe(200);
+
+  // Before any handover, the sender's exact retries answer with the existing requests.
+  const askedId = (await asked.json()).id as string;
+  const askedMoveId = (await askedMove.json()).id as string;
+  const senderRetry = await api.post(`/api/rider/order-entries/${entryId}/withdrawal-requests`, { headers: sender, data: withdrawal });
+  expect(senderRetry.ok(), await senderRetry.text()).toBe(true);
+  expect((await senderRetry.json()).id).toBe(askedId);
+  const senderMoveRetry = await api.post(`/api/rider/order-entries/${entryId}/transfer-requests`, { headers: sender, data: move });
+  expect(senderMoveRetry.ok(), await senderMoveRetry.text()).toBe(true);
+  expect((await senderMoveRetry.json()).id).toBe(askedMoveId);
+
+  // A registration with requests on record, even declined ones, cannot be handed over: their history names the sender.
+  const refused = await offerTransfer(api, order.id, sender);
+  expect(refused.status()).toBe(409);
+  expect((await refused.json()).error).toContain('request on record');
+  expect((await api.get(`/api/rider/order-entries/${entryId}/withdrawal`, { headers: recipient })).status()).toBe(404);
+});
+
 function openRegistrationWindows(config: EventConfig) {
   for (const category of config.categories) {
     category.registration.opensAt = '2020-01-01T00:00';
@@ -364,15 +948,39 @@ async function currentConfig(api: APIRequestContext, eventUrl: string) {
   return ((await (await api.get(eventUrl)).json()) as { config: EventConfig }).config;
 }
 
-async function publishChange(api: APIRequestContext, eventUrl: string, change: (config: EventConfig) => void) {
+async function publishChange(api: APIRequestContext, eventUrl: string, change: (config: EventConfig) => void, waiverChangeReason?: string) {
   const current = (await (await api.get(eventUrl)).json()) as { config: EventConfig; revision: number };
   const config = structuredClone(current.config);
   change(config);
   const saved = await api.put(`${eventUrl}/config`, { data: { config, revision: current.revision } });
   expect(saved.status(), await saved.text()).toBe(200);
-  const published = await publishReviewed(api, eventUrl, { acknowledgeWarnings: true, acknowledgeImpact: true });
+  const published = await publishReviewed(api, eventUrl, {
+    acknowledgeWarnings: true,
+    acknowledgeImpact: true,
+    ...(waiverChangeReason ? { waiverChangeReason } : {}),
+  });
   expect(published.status(), await published.text()).toBe(200);
   return currentConfig(api, eventUrl);
+}
+
+async function cancelRace(api: APIRequestContext, eventId: string, raceId: string) {
+  const selection = { scope: 'race', raceId };
+  const preview = await api.post(`/api/events/${eventId}/cancellation-confirmation-preview`, { data: selection });
+  expect(preview.status(), await preview.text()).toBe(200);
+  const plan = await api.post(`/api/events/${eventId}/cancellation-confirmations`, { data: {
+    clientRequestId: `xfer-cancel-${eventId}`.slice(0, 64),
+    selection,
+    previewFingerprint: (await preview.json()).fingerprint,
+    reason: 'Fictional weather cancellation',
+    acknowledgePlanOnly: true,
+  } });
+  expect(plan.status(), await plan.text()).toBe(200);
+  const execution = await api.post(`/api/events/${eventId}/cancellation-executions`, { data: {
+    clientRequestId: `xfer-cancel-run-${eventId}`.slice(0, 64),
+    confirmationId: (await plan.json()).id,
+    acknowledgeSimulatedCancellation: true,
+  } });
+  expect(execution.status(), await execution.text()).toBe(200);
 }
 
 async function closeWindow(api: APIRequestContext, eventUrl: string, categoryId: string) {
@@ -389,15 +997,19 @@ function categoryByTiming(config: EventConfig, timingCode: string) {
   return found;
 }
 
-async function placeOrder(api: APIRequestContext, eventId: string, config: EventConfig, email: string, categoryIds: string[], payOrder: boolean, selfRegistration = false) {
+async function placeOrder(
+  api: APIRequestContext, eventId: string, config: EventConfig, email: string, categoryIds: string[], payOrder: boolean,
+  selfRegistration = false, options?: { couponCode?: string; riderEmail?: string },
+) {
   const headers = { Authorization: `Bearer test:${email}` };
   const ids = categoryIds.map((id) => (id.startsWith('RR-') || id.startsWith('CR-') ? categoryByTiming(config, id).id : id));
   const created = await api.post(`/api/rider/events/${eventId}/orders`, { headers, data: {
     clientRequestId: `xfer-${email}`.slice(0, 64),
     ...(selfRegistration ? { selfRegistrationConfirmed: true } : {}),
+    ...(options?.couponCode ? { couponCode: options.couponCode } : {}),
     categoryIds: ids,
     rider: {
-      firstName: 'Fictional', lastName: 'Rider', email, team: '', racingAge: 40,
+      firstName: 'Fictional', lastName: 'Rider', email: options?.riderEmail ?? email, team: '', racingAge: 40,
       licenseCategory: '3', licenseType: 'annual', competitionClass: 'men', collegiateDivision: null, guardian: null,
       emergencyContact: { name: 'Fictional Contact', phone: '555-555-0199' },
     },
@@ -415,8 +1027,8 @@ async function pay(api: APIRequestContext, orderId: string, headers: Record<stri
   return paid.json() as Promise<OrderView>;
 }
 
-async function getOrder(api: APIRequestContext, orderId: string, headers: Record<string, string>) {
-  const response = await api.get(`/api/orders/${orderId}`, { headers });
+async function getOrder(api: APIRequestContext, orderId: string, headers?: Record<string, string>) {
+  const response = await api.get(`/api/orders/${orderId}`, headers ? { headers } : {});
   expect(response.status(), await response.text()).toBe(200);
   return response.json() as Promise<OrderView>;
 }
@@ -437,6 +1049,31 @@ function offerTransfer(api: APIRequestContext, orderId: string, headers: Record<
 
 function cancelTransfer(api: APIRequestContext, orderId: string, offerId: string, headers?: Record<string, string>) {
   return api.post(`/api/rider/orders/${orderId}/transfer/${offerId}/cancel`, headers ? { headers } : {});
+}
+
+function nextRider(racingAge = 45) {
+  return {
+    firstName: 'Next', lastName: 'Rider', email: RECIPIENT, team: '', racingAge, phone: '',
+    licenseCategory: '3', licenseType: 'annual', competitionClass: 'men', collegiateDivision: null, guardian: null,
+    emergencyContact: { name: 'Fictional Contact', phone: '555-555-0199' },
+  };
+}
+
+async function acceptTransfer(api: APIRequestContext, token: string, config: EventConfig, categoryIds: string[], patch: { rider?: Record<string, unknown>; waiver?: Record<string, unknown>; extras?: unknown } = {}) {
+  const headers = { Authorization: `Bearer test:${RECIPIENT}` };
+  // The recipient opens the offer page first; acceptance names the publication it showed.
+  const view = await api.get(`/api/rider/transfers/${token}`, { headers });
+  const reviewedVersion = view.ok() ? ((await view.json()) as { publishedVersion: number }).publishedVersion : 1;
+  return api.post(`/api/rider/transfers/${token}/accept`, {
+    headers,
+    data: {
+      reviewedVersion,
+      rider: patch.rider ?? nextRider(),
+      waiver: patch.waiver ?? { version: config.registration.waiverVersion, read: true, agreed: true, signatureName: 'Next Rider', signerRole: 'rider' },
+      categoryIds,
+      ...(patch.extras !== undefined ? { extras: patch.extras } : {}),
+    },
+  });
 }
 
 async function publishCopy(api: APIRequestContext, eventUrl: string, name: string, alter: (config: EventConfig) => void) {
@@ -465,4 +1102,8 @@ async function findOrderId(api: APIRequestContext, eventId: string, email: strin
   const match = orders.find((order) => order.rider.email === email);
   if (!match) throw new Error(`No order for ${email}`);
   return match.id;
+}
+
+async function eventBodyVersion(api: APIRequestContext, eventUrl: string) {
+  return ((await (await api.get(eventUrl)).json()) as { publishedVersion: number }).publishedVersion;
 }

@@ -9,6 +9,7 @@ import { hasOrderCredit } from './creditReservations';
 import { orderHasApprovedDeferral } from './deferralSettlement';
 import { simulatedPaymentEvidence } from './simulatedPaymentEvidence';
 import type { Db } from './db';
+import { orderWasTransferred } from './riderTransfers';
 import { eventLock, HttpError, type Repo } from './repo';
 
 const issueBody = z.object({
@@ -106,6 +107,8 @@ export async function issueWithdrawalCredit(db: Db, repo: Repo, event: { id: str
     if (await hasOrderCredit(db, entry.order_id) || await orderHasApprovedDeferral(db, entry.order_id)) {
       throw new HttpError(409, 'This purchase used credit or a deferral. Settle it through that workflow instead.');
     }
+    // Money stays with whoever paid: a registration handed to another rider is never turned into their credit.
+    if (await orderWasTransferred(db, entry.order_id)) throw new HttpError(409, 'This registration was transferred to another rider, so it cannot be returned as credit. Use a cash refund to the original payment.');
     // Only returns of the original simulated payment count; a separate duplicate-charge refund is other money.
     if (await db.get("SELECT 1 FROM refunds WHERE order_id = $1 AND (entry_id = $2 OR entry_id IS NULL) AND provider = 'simulated' AND payment_ref IS NULL AND status = ANY($3) LIMIT 1",
       [entry.order_id, input.entryId, ACTIVE_REFUND_STATUSES])) {

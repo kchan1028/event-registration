@@ -1165,6 +1165,11 @@ export const MIGRATIONS: string[] = [
   );
   CREATE UNIQUE INDEX rider_transfers_one_open ON rider_transfers (order_id) WHERE cancelled_at IS NULL AND accepted_at IS NULL;
   CREATE INDEX rider_transfers_event ON rider_transfers (event_id, offered_at);`,
+  // 81: the publication and terms a transfer recipient accepted (the order keeps the publication it was sold under), and an order for transfers.
+  `ALTER TABLE rider_transfers ADD COLUMN seq bigint GENERATED ALWAYS AS IDENTITY;
+  ALTER TABLE rider_transfers ADD COLUMN accepted_version integer;
+  ALTER TABLE rider_transfers ADD COLUMN accepted_terms_json jsonb;
+  ALTER TABLE rider_transfers ADD CONSTRAINT rider_transfers_accepted_terms CHECK ((accepted_at IS NULL) = (accepted_version IS NULL) AND (accepted_at IS NULL) = (accepted_terms_json IS NULL));`,
 ];
 
 /** timestamptz values come back as ISO 8601 UTC strings instead of Date objects. */

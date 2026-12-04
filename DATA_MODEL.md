@@ -93,6 +93,7 @@ This describes the database the local build uses today. It covers tables, relati
 | 78 | `credit_deferral_requests`: a rider's credit-only deferral request, its acknowledgement and the staff decision |
 | 79 | `saved_registration_views`: a view can belong to an organization instead of one event |
 | 80 | `rider_transfers`: a rider's offer to hand a paid order to another person, and on acceptance the replaced rider details |
+| 81 | `rider_transfers` records the publication and terms the recipient accepted, and a `seq` that orders transfers |
 | 66 | `omnium_nomination_reviews`: an organizer's accept or decline, with a reason, of an order's omnium nomination; append-only |
 | 65 | `organization_templates`: an organization's saved event setups, frozen snapshots of a published version, versioned by name |
 
@@ -467,6 +468,8 @@ One row per source entry (unique). It records the requesting account, the accept
 
 ### rider_transfers
 
+Acceptance rewrites the order's `rider_json`, `waiver_json`, `waiver_evidence_json`, `extras_json`, `account_id`, `self_registration_account_id` (the recipient), `adult_history_claim_id` (the recipient's one approved history claim, as at checkout) and `check_in_code`, and clears each entry's license review. It is the one place the app replaces waiver evidence; the replaced values stay in `previous_json`. Payment, refund and quote records are not changed.
+
 A rider's offer to hand a whole paid order to another person (product.md, Rider transfer to another person). At most one open offer per order (`rider_transfers_one_open`: not cancelled and not accepted). An offer counts as open in the app only until `expires_at`, seven days after `offered_at`; making a new offer closes an expired one first.
 
 | Column | Notes |
@@ -476,7 +479,8 @@ A rider's offer to hand a whole paid order to another person (product.md, Rider 
 | `recipient_email` | Lowercased email the recipient must sign in with |
 | `token` | Unique private link token |
 | `offered_at`, `expires_at`, `cancelled_at` | Offer lifetime. Cancelled and accepted are never both set |
-| `accepted_at`, `accepted_by`, `previous_json` | Set together on acceptance (Planned in the next change): the recipient account and the rider, waiver, waiver evidence, answers and managing account the order had before |
+| `accepted_version`, `accepted_terms_json` | Set with acceptance: the publication current when the recipient accepted, and the waiver version and exact addendum terms they accepted. The order keeps the publication it was sold under, for its price and refund rules |
+| `accepted_at`, `accepted_by`, `previous_json` | Set together on acceptance: the recipient account, and the order's previous rider, waiver, waiver evidence, answers, managing and self-registration accounts, history claim, check-in code, each entry's license review, the order's rider corrections and entry-change reasons so far (order views stop showing those corrections and blank those reasons) |
 
 ### rider_credit_restorations
 

@@ -44,6 +44,8 @@ export interface PaymentSource {
 
 interface OrderRow {
   id: string;
+  /** ISO time of the last change to the order row; a correction sets it to its own time. */
+  updated_at: string;
   event_id: string;
   published_version: number;
   client_request_id: string;
@@ -135,7 +137,7 @@ function fullMessage(name: string, limit: LimitUsage): string {
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
 /** Opaque check-in code: identifies the order, contains no rider details, hard to guess. */
-function checkInCode(): string {
+export function checkInCode(): string {
   let s = '';
   for (let i = 0; i < 10; i++) s += CODE_ALPHABET[randomInt(CODE_ALPHABET.length)];
   return `${s.slice(0, 5)}-${s.slice(5)}`;
@@ -215,17 +217,30 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
     const entries = groupByOrder(await db.all<EntryRow>(`SELECT * FROM order_entries WHERE order_id = ANY($1) ORDER BY seq`, [ids]));
     const changes = groupByOrder(
       await db.all<ChangeRow>(
-        `SELECT id, order_id, entry_id, kind, from_category_id, to_category_id, amount_paid_cents, new_price_cents, difference_cents, reason, created_at FROM entry_changes WHERE order_id = ANY($1) ORDER BY created_at, seq`,
+        `SELECT id, order_id, entry_id, kind, from_category_id, to_category_id, amount_paid_cents, new_price_cents, difference_cents,
+           -- A reason written before a rider transfer can hold the previous rider's details; the transfer record keeps it.
+           CASE WHEN EXISTS (SELECT 1 FROM rider_transfers t WHERE t.order_id = c.order_id AND t.previous_json -> 'entryChanges' @> jsonb_build_array(jsonb_build_object('id', c.id)))
+             THEN '' ELSE reason END AS reason, created_at
+         FROM entry_changes c WHERE order_id = ANY($1) ORDER BY created_at, seq`,
         [ids],
       ),
     );
     const corrections = groupByOrder(
       await db.all<CorrectionRow>(
         `SELECT c.order_id, c.changes_json, c.cleared_reviews_json, c.reason, a.email AS corrected_by_email, c.created_at
-         FROM rider_corrections c LEFT JOIN accounts a ON a.id = c.corrected_by WHERE c.order_id = ANY($1) ORDER BY c.created_at, c.seq`,
+         FROM rider_corrections c LEFT JOIN accounts a ON a.id = c.corrected_by WHERE c.order_id = ANY($1)
+           -- Corrections of a rider who handed the order on hold that person's details. Acceptance copies them, by ID, into
+           -- the transfer record for organizers; no order view shows those, and the rows stay stored.
+           AND NOT EXISTS (SELECT 1 FROM rider_transfers t WHERE t.order_id = c.order_id AND t.previous_json -> 'corrections' @> jsonb_build_array(jsonb_build_object('id', c.id)))
+         ORDER BY c.created_at, c.seq`,
         [ids],
       ),
     );
+    // A transferred order's addenda are the terms its current rider accepted, not those of the original sale.
+    const transferTerms = new Map((await db.all<{ order_id: string; accepted_terms_json: { addenda: { categoryId: string; title: string }[] } }>(
+      `SELECT DISTINCT ON (order_id) order_id, accepted_terms_json FROM rider_transfers WHERE order_id = ANY($1) AND accepted_at IS NOT NULL ORDER BY order_id, seq DESC`,
+      [ids],
+    )).map((r) => [r.order_id, r.accepted_terms_json.addenda]));
     // How each paid order was paid: the simulated button or Stripe test mode.
     const paidWith = new Map(
       (
@@ -296,7 +311,8 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
         // The reservation can end before the hold when the credit itself expires first.
         ...(appliedCredit.reserved_until && { reservedUntil: appliedCredit.reserved_until }),
       } : undefined;
-      return { ...buildView(row, config, latest, entries.get(row.id) ?? [], changes.get(row.id) ?? [], corrections.get(row.id) ?? [], lockedStarts, lockedRaces), paidWith: paidWith.get(row.id) ?? null,
+      return { ...buildView(row, config, latest, entries.get(row.id) ?? [], changes.get(row.id) ?? [], // A correction made after this row was read belongs to a later snapshot (possibly another rider's).
+        (corrections.get(row.id) ?? []).filter((c) => Date.parse(c.created_at) <= Date.parse(row.updated_at)), lockedStarts, lockedRaces, transferTerms.get(row.id)), paidWith: paidWith.get(row.id) ?? null,
         ...(creditAllocation && { creditAllocation }),
         // A credit order whose credit was released or expired takes no further payment (see pay()); the rider starts again.
         // Includes failed credit orders saved before a decline cancelled them: pay() refuses any credit order not held.
@@ -318,7 +334,7 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
     return selfRegistrationAccountId === null ? order : { ...order, selfRegistrationConfirmed: true };
   }
 
-  function buildView(row: OrderRow, config: EventConfig, latest: EventConfig, rows: EntryRow[], changes: ChangeRow[], corrections: CorrectionRow[], lockedStarts: Map<string, string | null>, lockedRaces: Set<string>) {
+  function buildView(row: OrderRow, config: EventConfig, latest: EventConfig, rows: EntryRow[], changes: ChangeRow[], corrections: CorrectionRow[], lockedStarts: Map<string, string | null>, lockedRaces: Set<string>, transferAddenda?: { categoryId: string; title: string }[]) {
     const findCat = (id: string) => config.categories.find((c) => c.id === id) ?? latest.categories.find((c) => c.id === id);
     const rider = row.rider_json;
     const waiver = row.waiver_json;
@@ -412,7 +428,7 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
       /** Answers to per-category questions and accepted category waiver addenda. */
       extras,
       answers: describeAnswers(latest, extras),
-      addenda: extras.addenda.map((id) => ({ categoryId: id, title: findCat(id)?.addendum?.title ?? 'Category waiver addendum' })),
+      addenda: extras.addenda.map((id) => ({ categoryId: id, title: transferAddenda?.find((t) => t.categoryId === id)?.title ?? findCat(id)?.addendum?.title ?? 'Category waiver addendum' })),
       entries,
       /** Organizer corrections to rider details, oldest first. Each has its reason, before/after values, and who made it (null before that was recorded). */
       corrections: corrections.map((c) => ({
@@ -823,17 +839,21 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
 
     /** Adult orders placed by this account, explicitly managed juniors, and read-only junior viewing. */
     async listForAccount(account: { id: string; email: string }) {
-      const rows = await db.all<OrderRow & { can_manage: boolean | null }>(
-        `SELECT o.*,${orderManagerSql('$1')} AS can_manage FROM orders o LEFT JOIN junior_profiles j ON j.id = o.junior_profile_id WHERE ${orderManagerSql('$1')} OR ${juniorViewerSql('$2')} ORDER BY o.created_at DESC, o.seq DESC`,
-        [account.id, account.email.toLowerCase()],
-      );
-      const views = await viewsOf(rows);
-      return views.map((v, i) => {
-        const row = rows[i];
-        const placedByYou = row.account_id === account.id;
-        const canManage = row.can_manage === true;
-        const canViewParticipantHistory = placedByYou && canManage && row.self_registration_account_id === account.id && v.status === 'confirmed';
-        return { ...v, placedByYou, canManage, ...(canViewParticipantHistory && { canViewParticipantHistory: true }) } satisfies RegistrationAccess;
+      // One snapshot for the access filter and every detail read: a rider transfer may commit between statements.
+      return db.transaction(async () => {
+        await db.run('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+        const rows = await db.all<OrderRow & { can_manage: boolean | null }>(
+          `SELECT o.*,${orderManagerSql('$1')} AS can_manage FROM orders o LEFT JOIN junior_profiles j ON j.id = o.junior_profile_id WHERE ${orderManagerSql('$1')} OR ${juniorViewerSql('$2')} ORDER BY o.created_at DESC, o.seq DESC`,
+          [account.id, account.email.toLowerCase()],
+        );
+        const views = await viewsOf(rows);
+        return views.map((v, i) => {
+          const row = rows[i];
+          const placedByYou = row.account_id === account.id;
+          const canManage = row.can_manage === true;
+          const canViewParticipantHistory = placedByYou && canManage && row.self_registration_account_id === account.id && v.status === 'confirmed';
+          return { ...v, placedByYou, canManage, ...(canViewParticipantHistory && { canViewParticipantHistory: true }) } satisfies RegistrationAccess;
+        });
       });
     },
 
