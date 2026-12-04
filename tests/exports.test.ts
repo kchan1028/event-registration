@@ -317,6 +317,7 @@ it('splits a whole-order refund across purchase days and races by accepted charg
   expect(splitByWeight(500, [0, 0])).toEqual([0, 0]);
   expect(splitByWeight(0, [100, 200])).toEqual([0, 0]);
   expect(splitByWeight(1000, [2500, 7500])).toEqual([250, 750]);
+  expect(splitByWeight(4700, [300, 9100])).toEqual([150, 4550]);
 });
 
 it('allocates a whole-order refund to each purchase day and race in proportion to its accepted charge', () => {

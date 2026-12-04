@@ -287,7 +287,8 @@ export function splitByWeight(amount: number, weights: readonly number[]): numbe
   let assigned = 0;
   return weights.map((weight) => {
     running += weight;
-    const share = Math.round((running / total) * amount) - assigned;
+    // Integer half-up rounding of running * amount / total, so an exact half-cent is never lost to floating point.
+    const share = Math.floor((2 * running * amount + total) / (2 * total)) - assigned;
     assigned += share;
     return share;
   });
