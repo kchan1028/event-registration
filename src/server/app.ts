@@ -714,11 +714,13 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
    * (which takes the same lock) changes who may see the order, so the check and the answer cannot straddle one.
    * The functions called here take the event lock first themselves, so the lock order is unchanged.
    */
-  async function asOrderRider<T>(account: Account, orderId: string, run: () => Promise<T>): Promise<T> {
+  async function asOrderRider<T>(account: Account, orderId: string, run: () => Promise<T>, opts: { readOnly?: boolean } = {}): Promise<T> {
     const row = await db.get<{ event_id: string }>('SELECT event_id FROM orders WHERE id = $1', [orderId]);
     if (!row) throw new HttpError(404, 'Order not found.');
     return db.transaction(async () => {
-      await db.lock(eventLock(row.event_id));
+      // A read takes the shared lock; it must not then call code that takes the exclusive one.
+      if (opts.readOnly) await db.lockShared(eventLock(row.event_id));
+      else await db.lock(eventLock(row.event_id));
       await access.requireOrderAccess(account, { orderId }, { rider: true });
       return run();
     });
@@ -1053,9 +1055,9 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
   // Rider transfer to another person (owner decisions, December 4, 2026): offer and cancel; src/server/riderTransfers.ts.
   app.get('/api/rider/orders/:id/transfer', async (req, reply) => {
     const { id } = idParam.parse(req.params);
-    await access.requireOrderAccess(me(req), { orderId: id }, { rider: true });
     reply.header('Cache-Control', 'no-store');
-    return riderTransfers.status(id, me(req).id);
+    const account = me(req);
+    return asOrderRider(account, id, () => riderTransfers.status(id, account.id), { readOnly: true });
   });
   app.post('/api/rider/orders/:id/transfer', async (req, reply) => {
     const { id } = idParam.parse(req.params);

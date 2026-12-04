@@ -33,7 +33,13 @@ export async function orderWasTransferred(db: Db, orderId: string): Promise<bool
   return Boolean(await db.get('SELECT 1 FROM rider_transfers WHERE order_id = $1 AND accepted_at IS NOT NULL LIMIT 1', [orderId]));
 }
 
-const acceptBody = z.object({ rider: z.unknown(), waiver: z.unknown(), extras: z.unknown().optional() }).strict();
+const acceptBody = z.object({
+  rider: z.unknown(),
+  waiver: z.unknown(),
+  extras: z.unknown().optional(),
+  /** The categories the recipient reviewed on the offer page; they must still be the order's entries. */
+  categoryIds: z.array(z.string().max(64)).min(1).max(20),
+}).strict();
 
 type AcceptRow = OfferRow & { order_id: string; event_id: string; offered_by: string | null; cancelled_at: string | null; accepted_at: string | null };
 
@@ -149,6 +155,11 @@ export function createRiderTransfers(db: Db, repo: Repo, clock: () => Date) {
         if (waiver.version !== config.registration.waiverVersion) throw new HttpError(409, 'The waiver changed. Read the current version and accept it again.');
         if (await repo.waiverVersionHasOtherText(row.event_id, config)) throw new HttpError(409, 'Transfers are paused: this waiver version was published with more than one text. Ask the organizer.');
         const categoryIds = (await db.all<{ category_id: string }>(`SELECT category_id FROM order_entries WHERE order_id = $1 AND status = 'confirmed'`, [row.order_id])).map((e) => e.category_id);
+        // The recipient agrees to exactly the categories they saw; an organizer change since then needs a new look.
+        const reviewed = [...new Set(body.categoryIds)].sort();
+        if (reviewed.length !== categoryIds.length || [...categoryIds].sort().some((id, i) => id !== reviewed[i])) {
+          throw new HttpError(409, 'The races on this registration changed since you opened the offer. Review them again before accepting.');
+        }
         const check = checkSelection(config, categoryIds, profileOf(rider), { nowLocal: localNow(config.event.timeZone, clock()) });
         if (!check.ok) throw new HttpError(422, check.problems[0], check.problems);
         // riderDetailsSchema requires a racing age, so the recipient is a known adult once this passes.
