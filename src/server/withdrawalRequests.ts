@@ -214,6 +214,10 @@ export function createWithdrawalRequests(db: Db, repo: Repo, orders: Orders, clo
       return db.transaction(async () => {
         const { event_id } = await facts(entryId);
         await db.lock(eventLock(event_id));
+        // A retry is answered only to the account that sent it: after a rider transfer the entry has a new owner.
+        if (await db.get('SELECT 1 FROM withdrawal_requests WHERE entry_id = $1 AND client_request_id = $2 AND requested_by IS DISTINCT FROM $3', [entryId, body.clientRequestId, accountId])) {
+          throw new HttpError(409, 'This request ID was already used. Reload the page and try again.');
+        }
         const same = await db.get<Row>(`${SELECT} WHERE w.entry_id = $1 AND w.client_request_id = $2`, [entryId, body.clientRequestId]);
         if (same) {
           // An exact retry only: the same reason and the terms the rider saw.
@@ -275,6 +279,10 @@ export function createWithdrawalRequests(db: Db, repo: Repo, orders: Orders, clo
       return db.transaction(async () => {
         const { event_id } = await facts(entryId);
         await db.lock(eventLock(event_id));
+        // A retry is answered only to the account that sent it: after a rider transfer the entry has a new owner.
+        if (await db.get('SELECT 1 FROM withdrawal_requests WHERE entry_id = $1 AND client_request_id = $2 AND requested_by IS DISTINCT FROM $3', [entryId, body.clientRequestId, accountId])) {
+          throw new HttpError(409, 'This request ID was already used. Reload the page and try again.');
+        }
         const same = await db.get<Row>(`${SELECT} WHERE w.entry_id = $1 AND w.client_request_id = $2`, [entryId, body.clientRequestId]);
         if (same) {
           // An exact retry only: the same reason, target and the terms the rider saw.

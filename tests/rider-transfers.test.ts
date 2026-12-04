@@ -326,4 +326,24 @@ describe('rider transfer offers', () => {
     // A category change returns no money, so it stays available.
     expect((await s.app.inject({ method: 'GET', url: `/api/rider/order-entries/${entryId}/transfer-options`, headers: recipient })).statusCode).toBe(200);
   });
+
+  it("does not answer the previous rider's withdrawal request to the new owner", async () => {
+    const s = await setup();
+    expect((await s.pay()).statusCode).toBe(200);
+    const entryId = (await s.app.inject({ method: 'GET', url: `/api/orders/${s.orderId}` })).json().entries[0].id as string;
+    const terms = (await s.app.inject({ method: 'GET', url: `/api/rider/order-entries/${entryId}/withdrawal` })).json() as { preview: { entitlement: { returnAs: string; amountCents: number } | null } };
+    const request = { clientRequestId: 'withdraw-before-transfer', reason: 'Fictional reason', expectedCategoryId: s.cat.id,
+      expectedReturnAs: terms.preview.entitlement?.returnAs ?? null, expectedAmountCents: terms.preview.entitlement?.amountCents ?? null };
+    const sent = await s.app.inject({ method: 'POST', url: `/api/rider/order-entries/${entryId}/withdrawal-requests`, payload: request });
+    expect(sent.statusCode, sent.body).toBe(201);
+    expect((await s.app.inject({ method: 'POST', url: `/api/events/${s.eventId}/withdrawal-requests/${(sent.json() as { id: string }).id}/decline`, payload: { reason: 'Private organizer note' } })).statusCode).toBe(200);
+    const offer = (await s.offer()).json() as NonNullable<Status['offer']>;
+    const ev = (await s.app.inject({ method: 'GET', url: `/api/events/${s.eventId}` })).json() as { config: EventConfig };
+    const waiver = { version: ev.config.registration.waiverVersion, read: true, agreed: true, signatureName: 'Next Rider', signerRole: 'rider' };
+    const recipient = as(RECIPIENT);
+    expect((await s.app.inject({ method: 'POST', url: `/api/rider/transfers/${offer.token}/accept`, headers: recipient, payload: { rider: { ...RIDER, firstName: 'Next', email: RECIPIENT }, waiver, categoryIds: [s.cat.id] } })).statusCode).toBe(200);
+    const replay = await s.app.inject({ method: 'POST', url: `/api/rider/order-entries/${entryId}/withdrawal-requests`, headers: recipient, payload: request });
+    expect(replay.statusCode).toBe(409);
+    expect(replay.body).not.toContain('Private organizer note');
+  });
 });
