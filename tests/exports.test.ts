@@ -350,3 +350,19 @@ it('reports a whole-order refund on an order with no entry charges as unallocate
   expect(rows.find((row) => row.scope === 'event' && row.metric === 'unallocated_order_refunds')?.value).toBe('500');
   expect(rows.filter((row) => row.metric === 'allocated_order_refunds').every((row) => row.value === '0')).toBe(true);
 });
+
+it('flags an order whose cash refunds and restored credit exceed its accepted total', () => {
+  const fine = placed(order({ id: 'ord_fine', refunds: [{ entryId: null, amountCents: 8500, status: 'succeeded', at: '2027-03-02T10:00:00.000Z', duplicateCharge: false }] }));
+  const over = placed(order({
+    id: 'ord_over', creditAllocation: { redeemedCents: 3000, cashPortionCents: 5500, restoredCents: 2000 },
+    refunds: [
+      { entryId: null, amountCents: 7000, status: 'succeeded', at: '2027-03-02T10:00:00.000Z', duplicateCharge: false },
+      { entryId: null, amountCents: 900, status: 'succeeded', at: '2027-03-02T10:00:00.000Z', duplicateCharge: true },
+    ],
+  }));
+  const rows = table(financeSummaryCsv(eventSummary([fine, over], (id) => id, [], true), 'event_1', '2027-03-02T12:00:00.000Z', [fine, over]));
+  expect(rows.find((row) => row.scope === 'event' && row.metric === 'orders_returned_over_accepted')?.value).toBe('1');
+  // $70 cash plus $20 credit returned on an $85 order is $5 over; the duplicate-charge refund is other money.
+  expect(rows.filter((row) => row.scope === 'order_exception').map((row) => [row.scope_id, row.metric, row.value]))
+    .toEqual([['ord_over', 'returned_over_accepted', '500']]);
+});
