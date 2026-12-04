@@ -87,6 +87,8 @@ This describes the database the local build uses today. It covers tables, relati
 | 72 | `direct_deferral_requests` can link an approved request to a unique destination entry |
 | 73 | `direct_deferral_requests` records the cash settlement terms and time once, including a zero-dollar settlement |
 | 74 | `rider_credit_restorations`: repeat-safe returns against previously redeemed entry credit |
+| 75 | Credit restoration records the staff account that approved the return |
+| 76 | `demo_credit_refunds` links the simulated cash and credit portions of a repeat-safe mixed refund |
 | 66 | `omnium_nomination_reviews`: an organizer's accept or decline, with a reason, of an order's omnium nomination; append-only |
 | 65 | `organization_templates`: an organization's saved event setups, frozen snapshots of a published version, versioned by name |
 
@@ -119,6 +121,8 @@ erDiagram
     rider_credits ||--o{ rider_credit_reservations : funds
     order_entries ||--o{ rider_credit_reservations : reserves
     rider_credit_reservations ||--o{ rider_credit_restorations : restores
+    rider_credit_reservations ||--o{ demo_credit_refunds : "mixed returns"
+    refunds |o--o| demo_credit_refunds : "cash portion"
     order_entries |o--o{ rider_credits : "source entry"
     orders ||--|{ order_entries : contains
     orders ||--o{ payment_attempts : "payment results"
@@ -462,6 +466,20 @@ Returns an amount previously redeemed for one entry. The sum of returns is cappe
 | `credit_id`, `entry_id` | Reference the reservation that originally funded the entry |
 | `request_id` | Unique per credit. Identical retries return the existing restoration |
 | `restored_cents`, `restored_at` | Positive returned amount and time |
+| `restored_by_account_id` | Staff account that requested the return through the demo API |
+
+### demo_credit_refunds
+
+A simulated refund split between the original cash and credit for a withdrawn entry. Both parts and the request row commit together.
+
+| Column | Notes |
+| --- | --- |
+| `credit_id`, `entry_id` | Reference the original entry credit reservation |
+| `request_id` | Unique per credit |
+| `issued_by_account_id`, `requested_at`, `reason` | Finance actor, time and audit reason |
+| `cash_cents`, `credit_cents` | Nonnegative proportional amounts. At least one is positive |
+| `cash_refund_id`, `credit_restoration_request_id` | Reference each recorded portion when its amount is positive |
+
 
 ### orders
 

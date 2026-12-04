@@ -1,4 +1,6 @@
 import { approveDemoDeferral, declineDemoDeferral, previewDemoDeferral, requestDemoDeferral, reviewDemoDeferral, riderDemoDeferral } from './deferralPreview';
+import { refundMixedDemoEntry } from './proportionalCreditRefund';
+import { returnDemoEntryCredit } from './creditRestoration';
 import { issueDemoCredit, listDemoCredits } from './creditIssuance';
 import { entryMatchesFilter, filterToParams, matchesRegistrationFilter, REGISTRATION_SORT_KEYS, sortRegistrations, type RegistrationFilter } from '../shared/registrationFilters';
 import { isResearchExample } from '../shared/researchExamples';
@@ -764,6 +766,26 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
     const event = await repo.getEvent(id);
     reply.header('Cache-Control', 'no-store');
     return listDemoCredits(db, me(req).id, clock(), event.organizationId);
+  });
+
+  app.post('/api/events/:id/demo-credit-returns', async (req, reply) => {
+    const { id } = await onEvent(req, 'payments.refund');
+    const { config } = await repo.getPublished(id);
+    if (process.env.NODE_ENV === 'production' || payments.mode !== 'simulated' || !config.event.isDemo) {
+      throw new HttpError(404, 'Credit returns are unavailable.');
+    }
+    const result = await returnDemoEntryCredit(db, repo, id, me(req).id, req.body, clock());
+    return reply.code(result.reused ? 200 : 201).send(result);
+  });
+
+  app.post('/api/events/:id/demo-mixed-returns', async (req, reply) => {
+    const { id } = await onEvent(req, 'payments.refund');
+    const { config } = await repo.getPublished(id);
+    if (process.env.NODE_ENV === 'production' || payments.mode !== 'simulated' || !config.event.isDemo) {
+      throw new HttpError(404, 'Credit returns are unavailable.');
+    }
+    const result = await refundMixedDemoEntry(db, repo, id, me(req).id, req.body, clock());
+    return reply.code(result.reused ? 200 : 201).send(result);
   });
 
   // Refunds: money back to the rider from one payment, optionally for one entry. Owner or finance role.

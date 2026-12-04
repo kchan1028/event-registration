@@ -181,7 +181,9 @@ test('restores redeemed fictional credit once and leaves an expired credit unava
     // Checkout redeems with the live clock, so restore at a time after that redemption.
     now = new Date();
 
-    const restoration = { creditId, entryId: entry!.entry_id, requestId: 'restore-e2e', cents: 2000 };
+    const financeAccount = await db.get<{ id: string }>('SELECT id FROM accounts WHERE lower(email) = lower($1)', [financeEmail]);
+    expect(financeAccount?.id).toEqual(expect.any(String));
+    const restoration = { creditId, entryId: entry!.entry_id, requestId: 'restore-e2e', cents: 2000, actorAccountId: financeAccount!.id };
     const restored = await Promise.all([
       restoreDemoCredit(db, restoration, now),
       restoreDemoCredit(db, restoration, now),
@@ -238,7 +240,7 @@ test('restores redeemed fictional credit once and leaves an expired credit unava
     const afterExpiry = new Date(new Date(times!.credit_expires).getTime() + 1000);
     expect(afterExpiry.toISOString() < times!.hold_expires).toBe(true);
     const returned = await restoreDemoCredit(db, {
-      creditId: shortBody.id, entryId: shortEntry!.entry_id, requestId: 'restore-after-expiry', cents: 1500,
+      creditId: shortBody.id, entryId: shortEntry!.entry_id, requestId: 'restore-after-expiry', cents: 1500, actorAccountId: financeAccount!.id,
     }, afterExpiry);
     expect(returned).toEqual({ restoredCents: 1500, reused: false });
     expect(await db.get('SELECT expires_at FROM rider_credits WHERE id = $1', [shortBody.id]))
