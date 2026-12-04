@@ -155,7 +155,7 @@ test('a mapped package applies only to the listed category combinations', { tag:
     discountCents: PAIR_CENTS - PACKAGE_CENTS,
     omnium: { code: 'FICTIONAL-MAP', label: 'Mapped package', categoryIds: first, status: 'needs_review' },
   });
-  const paid = await page.request.post(`/api/orders/${chosen.id}/payment`, { data: { attemptId: 'map-pay-avery', outcome: 'success' } });
+  const paid = await page.request.post(`/api/orders/${chosen.id}/payment`, { data: { attemptId: `map-pay-avery-${chosen.id}`, outcome: 'success' } });
   const paidText = await paid.text();
   expect(paid.status(), paidText).toBe(200);
   expect(JSON.parse(paidText).totalCents).toBe(PACKAGE_CENTS);

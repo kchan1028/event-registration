@@ -41,7 +41,7 @@ test('a public criterium purchase leaves a separate invitational draft empty', a
   expect(publicOrder.status(), await publicOrder.text()).toBe(201);
   const held = await publicOrder.json();
   const paid = await page.request.post(`/api/orders/${held.id}/payment`, {
-    headers, data: { attemptId: 'fictional-public-criterium-payment', outcome: 'success' },
+    headers, data: { attemptId: `fictional-public-criterium-payment-${held.id}`, outcome: 'success' },
   });
   expect(paid.status(), await paid.text()).toBe(200);
   expect(await paid.json()).toMatchObject({
