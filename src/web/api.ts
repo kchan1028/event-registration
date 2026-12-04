@@ -462,7 +462,7 @@ export const api = {
   createOmnium: () => request<{ organizationId: string; eventId: string }>('POST', '/api/demo/berkeley-omnium'),
   event: (id: string) => request<EventPayload>('GET', `/api/events/${id}`),
   saveConfig: (id: string, revision: number, config: EventConfig) => request<EventPayload>('PUT', `/api/events/${id}/config`, { revision, config }),
-  publish: (id: string, reviewed: PublishReview, acknowledgeWarnings: boolean, acknowledgeImpact = false, waiverChangeReason?: string, acknowledgeCopiedReview?: boolean) =>
+  publish: (id: string, reviewed: PublishReview, acknowledgeWarnings: boolean, acknowledgeImpact: boolean | string[] = false, waiverChangeReason?: string, acknowledgeCopiedReview?: boolean) =>
     request<EventPayload & { publishedVersion: number }>('POST', `/api/events/${id}/publish`, { reviewed, acknowledgeWarnings, acknowledgeImpact, waiverChangeReason, acknowledgeCopiedReview }),
   addTestEntries: (id: string, categoryId: string, count: number) =>
     request<{ result: TestEntryResult; event: EventPayload }>('POST', `/api/events/${id}/test-entries`, { categoryId, count }),

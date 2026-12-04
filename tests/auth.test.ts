@@ -368,7 +368,7 @@ describe('organizer roles', () => {
       change(config);
       return (await call(OWNER, 'PUT', `${url}/config`, { revision, config })).json() as { revision: number; publishedVersion: number };
     };
-    const publish = (reviewed: unknown, acks: object = { acknowledgeWarnings: true, acknowledgeImpact: true }) => call(OWNER, 'POST', `${url}/publish`, { ...acks, reviewed });
+    const publish = (reviewed: unknown, acks: object = { acknowledgeWarnings: true, acknowledgeImpact: [categoryId] }) => call(OWNER, 'POST', `${url}/publish`, { ...acks, reviewed });
     const draftA = await save((c) => void (c.event.name = 'Draft A'));
     const reviewedA = { revision: draftA.revision, publishedVersion: draftA.publishedVersion };
     const draftB = await save((c) => void (c.categories.find((x) => x.id === categoryId)!.pricing.baseCents += 1000));
