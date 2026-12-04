@@ -1,6 +1,7 @@
 // @covers src/server/waitlist.ts
 // @covers src/server/app.ts
 // @covers src/shared/schema.ts
+// @covers src/web/CategoryEditor.tsx
 import { expect, test, type Page } from './fixtures';
 import type { EventConfig } from '../src/shared/schema';
 import { publishReviewed } from './support/publish';
@@ -203,4 +204,33 @@ test('the server offers a freed place to the next rider and stops when that ride
   await page.goto(`/#/register/${eventId}?offer=${offered.offerToken}`);
   await expect(page.getByText('Your place is held')).toBeVisible();
   await expect(page.getByText('Place offered to you')).toBeVisible();
+});
+
+test('the organizer turns automatic offers on in the category editor, and turning the waitlist off clears them', async ({ page }) => {
+  const { eventId } = (await (await page.request.post('/api/demo')).json()) as { eventId: string };
+  await page.goto(`/#/events/${eventId}/setup`);
+  await page.getByRole('link', { name: /^Saturday road race/ }).click();
+  await page.locator('.cat-row', { hasText: 'RR-M35-34' }).locator('.cat-row__name').click();
+  const editor = page.locator('.editor');
+  const waitlistBox = editor.getByRole('checkbox', { name: /Offer a waitlist when this category is full/ });
+  const autoBox = editor.getByRole('checkbox', { name: /Offer freed places automatically/ });
+  const saved = () => expect(page.locator('.save')).toContainText('All changes saved', { timeout: 10_000 });
+  const stored = async () => category((await eventBody(page, eventId)).config, 'RR-M35-34');
+
+  // The automatic choice appears only with the waitlist on.
+  if (await waitlistBox.isChecked()) await waitlistBox.uncheck();
+  await expect(autoBox).toHaveCount(0);
+  await waitlistBox.check();
+  await expect(autoBox).not.toBeChecked();
+  await autoBox.check();
+  await expect(waitlistBox).toHaveAccessibleName(/freed places are offered automatically in order/);
+  await saved();
+  expect(await stored()).toMatchObject({ waitlistEnabled: true, waitlistAutoOffer: true });
+
+  await waitlistBox.uncheck();
+  await expect(autoBox).toHaveCount(0);
+  await saved();
+  expect((await stored()).waitlistAutoOffer ?? false).toBe(false);
+  await waitlistBox.check();
+  await expect(autoBox).not.toBeChecked();
 });

@@ -230,9 +230,20 @@ export function CategoryEditor({ draft, categoryId, onClose, onSelect, drawer = 
           {(id, d) => <IntInput id={id} describedBy={d} value={cat.cap} min={Math.max(1, entries)} onCommit={(v) => set((c) => ({ ...c, cap: v }))} />}
         </Field>
         <label className="check">
-          <input type="checkbox" checked={!!cat.waitlistEnabled} onChange={(e) => set((c) => ({ ...c, waitlistEnabled: e.target.checked }))} />
-          Offer a waitlist when this category is full ({draft.readOnly ? 'freed places are offered in order' : 'you offer freed places in order'}; each offer holds the place for {OFFER_HOURS} hours)
+          <input
+            type="checkbox"
+            checked={!!cat.waitlistEnabled}
+            // Turning the waitlist off also turns off its automatic offers, so turning it back on starts manual.
+            onChange={(e) => set((c) => ({ ...c, waitlistEnabled: e.target.checked, waitlistAutoOffer: e.target.checked ? c.waitlistAutoOffer : undefined }))}
+          />
+          Offer a waitlist when this category is full ({cat.waitlistAutoOffer ? 'freed places are offered automatically in order' : draft.readOnly ? 'freed places are offered in order' : 'you offer freed places in order'}; each offer holds the place for {OFFER_HOURS} hours)
         </label>
+        {cat.waitlistEnabled && (
+          <label className="check">
+            <input type="checkbox" checked={!!cat.waitlistAutoOffer} onChange={(e) => set((c) => ({ ...c, waitlistAutoOffer: e.target.checked || undefined }))} />
+            Offer freed places automatically to the next rider in line (checked about once a minute; the rider still pays through the offer link, and a rider who cannot be offered a place stops the line for you to decide)
+          </label>
+        )}
         <CapacityUsage draft={draft} categoryId={cat.id} />
         {!draft.readOnly && <TestEntries draft={draft} categoryId={cat.id} disabled={cat.status !== 'active'} />}
       </section>
