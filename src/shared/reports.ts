@@ -51,7 +51,7 @@ export interface MoneySummary {
   refundedCents: number;
   /** Active refunds of a second, duplicate charge. They return extra money, not order money. */
   duplicateChargeRefundedCents: number;
-  /** Received less refunded. */
+  /** Received less refunded cash and restored credit. */
   netCents: number;
   /** Payment arrived but no place was confirmed; included in the sums above. */
   needsAttention: { orders: number; cents: number };
@@ -177,7 +177,8 @@ export function eventSummary(orders: readonly SummaryOrder[], riderKey: (orderId
       money.needsAttention.cents += o.totalCents;
     }
   }
-  money.netCents = money.receivedCents - money.refundedCents;
+  // Received counts the credit-paid share of each order, so restored credit is returned value too.
+  money.netCents = money.receivedCents - money.refundedCents - money.creditRestoredCents;
 
   return {
     riders: riders.size,

@@ -301,4 +301,8 @@ it('keeps accepted order value and separates credit from the simulated cash port
   const unsettled = placed(order({ id: 'ord_unsettled', status: 'needs_attention' }));
   const withUnsettled = eventSummary([confirmed, unsettled], (id) => id, [], true);
   expect(withUnsettled.money).toMatchObject({ cashPortionCents: 5500, creditRedeemedCents: 3000 });
+  // A fully returned mixed order leaves nothing in net: cash refunded and credit restored both come off.
+  const returned = placed(order({ id: 'ord_returned', creditAllocation: { redeemedCents: 3000, cashPortionCents: 5500, restoredCents: 3000 },
+    refunds: [{ entryId: null, amountCents: 5500, status: 'succeeded', at: '2027-03-01T18:00:00.000Z', duplicateCharge: false }] }));
+  expect(eventSummary([returned], (id) => id, [], true).money).toMatchObject({ receivedCents: 8500, refundedCents: 5500, creditRestoredCents: 3000, netCents: 0 });
 });
