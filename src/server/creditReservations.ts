@@ -81,8 +81,7 @@ export async function hasOrderCredit(db: Db, orderId: string, redeemedOnly = fal
 }
 
 /** Call inside the transaction that confirms or cancels the order. */
-export async function settleDemoCredit(db: Db, eventId: string, orderId: string, action: 'redeem' | 'release', now: Date) {
-  const timestamp = now.toISOString();
+export async function settleDemoCredit(db: Db, eventId: string, orderId: string, action: 'redeem' | 'release', clock: () => Date) {
   return db.transaction(async () => {
     await db.lock(eventLock(eventId));
     const order = await db.get<{ status: string }>('SELECT status FROM orders WHERE id = $1 AND event_id = $2', [orderId, eventId]);
@@ -100,6 +99,8 @@ export async function settleDemoCredit(db: Db, eventId: string, orderId: string,
       ORDER BY r.credit_id
     `, [orderId]);
     for (const { credit_id: creditId } of credits) await db.lock(`credit:${creditId}`);
+    // Read the time only after the credit locks, so a stalled redemption cannot use a reservation that has since expired.
+    const timestamp = clock().toISOString();
     const rows = await db.all<{ reserved_cents: number; expires_at: string; redeemed_at: string | null; released_at: string | null }>(`
       SELECT r.reserved_cents, r.expires_at, r.redeemed_at, r.released_at
       FROM rider_credit_reservations r
