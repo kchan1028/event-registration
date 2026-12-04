@@ -235,11 +235,10 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
         )
       ).map((r) => [r.order_id, r.provider]),
     );
-    const orderCredits = new Map((await db.all<{ order_id: string; reserved: string; redeemed: string; released: boolean }>(`
+    const orderCredits = new Map((await db.all<{ order_id: string; reserved: string; redeemed: string }>(`
       SELECT e.order_id,
         COALESCE(SUM(r.reserved_cents) FILTER (WHERE r.released_at IS NULL AND r.redeemed_at IS NULL AND r.expires_at > $2), 0)::text AS reserved,
-        COALESCE(SUM(r.reserved_cents) FILTER (WHERE r.released_at IS NULL AND r.redeemed_at IS NOT NULL), 0)::text AS redeemed,
-        bool_or(r.released_at IS NOT NULL) AS released
+        COALESCE(SUM(r.reserved_cents) FILTER (WHERE r.released_at IS NULL AND r.redeemed_at IS NOT NULL), 0)::text AS redeemed
       FROM rider_credit_reservations r
       JOIN order_entries e ON e.id = r.entry_id
       WHERE e.order_id = ANY($1)
@@ -290,8 +289,8 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
       } : undefined;
       return { ...buildView(row, config, latest, entries.get(row.id) ?? [], changes.get(row.id) ?? [], corrections.get(row.id) ?? [], lockedStarts, lockedRaces), paidWith: paidWith.get(row.id) ?? null,
         ...(creditAllocation && { creditAllocation }),
-        // A released credit order takes no further payment (see pay()); the rider starts checkout again.
-        ...(appliedCredit?.released && !activeCredit && { creditReleased: true }),
+        // A credit order whose credit was released or expired takes no further payment (see pay()); the rider starts again.
+        ...(appliedCredit && !activeCredit && row.status !== 'confirmed' && { creditCheckoutEnded: true }),
         refunds: (refunds.get(row.id) ?? []).map((r) => ({ id: r.id, entryId: r.entry_id, amountCents: r.amount_cents, status: r.status, at: r.created_at, duplicateCharge: r.duplicate_charge })),
         bibs: [...new Set((activeBibs.get(row.id) ?? []).map((b) => b.bib))],
       };

@@ -115,7 +115,7 @@ it('issues one fictional credit to a confirmed self-registering rider and refuse
     });
     expect(declined.json()).toMatchObject({ status: 'payment_failed' });
     expect(declined.json()).not.toHaveProperty('creditAllocation');
-    expect(declined.json()).toMatchObject({ creditReleased: true });
+    expect(declined.json()).toMatchObject({ creditCheckoutEnded: true });
     // Releasing on failure is safe only because a failed credit order can never be paid again.
     const latePayment = await app.inject({
       method: 'POST', url: `/api/orders/${mixedOrderId}/payment`, headers,
@@ -133,6 +133,21 @@ it('issues one fictional credit to a confirmed self-registering rider and refuse
     expect(mixedPaid.json()).toMatchObject({ status: 'confirmed', creditAllocation: { redeemedCents: 2000, cashPortionCents: 3000 } });
     expect(await db.get('SELECT amount_cents FROM payment_attempts WHERE id = $1', ['confirm-demo-mixed-credit']))
       .toEqual({ amount_cents: 3000 });
+
+    // When the hold (and so the credit reservation) runs out, the order reads as ended and cannot be paid.
+    const thirdIssue = await issue({ ...payload, requestId: 'third-demo-credit', cents: 1000 }, finance);
+    expect(thirdIssue.statusCode, thirdIssue.body).toBe(201);
+    const lapsing = await hold('credit-hold-lapses', eventId, config, thirdIssue.json().id);
+    expect(lapsing.statusCode, lapsing.body).toBe(201);
+    now = new Date(now.getTime() + 11 * 60_000);
+    const lapsed = await app.inject({ url: `/api/orders/${lapsing.json().id}`, headers });
+    expect(lapsed.json()).toMatchObject({ creditCheckoutEnded: true });
+    expect(lapsed.json()).not.toHaveProperty('creditAllocation');
+    const lapsedPayment = await app.inject({
+      method: 'POST', url: `/api/orders/${lapsing.json().id}/payment`, headers,
+      payload: { attemptId: 'pay-after-credit-lapse', outcome: 'success' },
+    });
+    expect(lapsedPayment.statusCode).toBe(409);
 
     now = new Date('2027-03-01T20:00:00Z');
     const restoration = { creditId, entryId, requestId: 'restore-one', cents: 3000 };
