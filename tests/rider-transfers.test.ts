@@ -220,6 +220,10 @@ describe('rider transfer offers', () => {
     const after = openDb(s.databaseUrl);
     try {
       expect((await after.get<{ extras_json: { addenda: string[] } }>('SELECT extras_json FROM orders WHERE id = $1', [s.orderId]))?.extras_json.addenda).toEqual([s.cat.id]);
+      // The exact terms and their publication are kept with the transfer; the order keeps the publication it was sold under.
+      const record = await after.get<{ accepted_version: number; accepted_terms_json: unknown }>('SELECT accepted_version, accepted_terms_json FROM rider_transfers WHERE id = $1', [offer.id]);
+      const live = (await s.app.inject({ method: 'GET', url: `/api/events/${s.eventId}` })).json() as { publishedVersion: number };
+      expect(record).toEqual({ accepted_version: live.publishedVersion, accepted_terms_json: { waiverVersion: waiver.version, addenda: [{ categoryId: s.cat.id, ...addendum }] } });
     } finally {
       await after.close();
     }

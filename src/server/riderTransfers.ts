@@ -150,9 +150,10 @@ export function createRiderTransfers(db: Db, repo: Repo, clock: () => Date) {
         // Required questions and each category's waiver addendum, as shown, are the recipient's to answer and accept.
         const extraProblems = checkExtras(config, categoryIds, submitted);
         if (extraProblems.length) throw new HttpError(422, extraProblems[0].message, extraProblems);
-        // The recipient may not hold two places in the same category.
+        // The recipient may not race twice in one category. Their own entries are the ones they registered for themselves,
+        // not orders they manage for someone else, such as a junior.
         if (await db.get(`SELECT 1 FROM order_entries e JOIN orders o ON o.id = e.order_id
-            WHERE o.account_id = $1 AND o.event_id = $2 AND o.id <> $3 AND e.status = 'confirmed' AND e.category_id = ANY($4::text[]) LIMIT 1`,
+            WHERE o.self_registration_account_id = $1 AND o.event_id = $2 AND o.id <> $3 AND e.status = 'confirmed' AND e.category_id = ANY($4::text[]) LIMIT 1`,
           [account.id, row.event_id, row.order_id, categoryIds])) {
           throw new HttpError(409, 'You already have an entry in a category on this registration.');
         }
@@ -165,17 +166,22 @@ export function createRiderTransfers(db: Db, repo: Repo, clock: () => Date) {
           [row.order_id, JSON.stringify(rider), JSON.stringify(waiver), JSON.stringify(evidence), JSON.stringify(pruneExtras(config, categoryIds, submitted)), account.id, checkInCode(), at]);
         // The organizer's license review was of the previous rider.
         await db.run(`UPDATE order_entries SET license_reviewed = false, license_review_note = NULL, license_reviewed_at = NULL WHERE order_id = $1`, [row.order_id]);
-        await db.run(`UPDATE rider_transfers SET accepted_at = $2, accepted_by = $3, previous_json = $4 WHERE id = $1`,
-          [row.id, at, account.id, JSON.stringify({ ...before, entries: reviews })]);
+        // The order keeps the publication it was sold under (price and refund rules), so the waiver and addenda the
+        // recipient accepted are recorded here with their publication.
+        const { version } = await repo.getPublished(row.event_id);
+        await db.run(`UPDATE rider_transfers SET accepted_at = $2, accepted_by = $3, previous_json = $4, accepted_version = $5, accepted_terms_json = $6 WHERE id = $1`,
+          [row.id, at, account.id, JSON.stringify({ ...before, entries: reviews }), version,
+            JSON.stringify({ waiverVersion: waiver.version, addenda: (submitted.acceptedTerms ?? []).filter((t) => categoryIds.includes(t.categoryId)) })]);
         return { orderId: row.order_id, accepted: true };
       });
     },
 
     /** What the managing rider sees: an open offer, or whether one can be made and why not. */
-    async status(orderId: string) {
+    async status(orderId: string, accountId: string) {
       const order = await orderRow(orderId);
       if (!order) throw new HttpError(404, 'Order not found.');
-      const offer = await openOffer(db, orderId, nowIso());
+      // Read the offer only for the account that manages the order now: it may have changed hands since the route's check.
+      const offer = order.account_id === accountId ? await openOffer(db, orderId, nowIso()) : null;
       const reasons = await blockers(order);
       return { offer: view(offer), canOffer: !offer && reasons.length === 0, reasons };
     },

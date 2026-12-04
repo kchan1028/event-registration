@@ -1029,7 +1029,7 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
     const { id } = idParam.parse(req.params);
     await access.requireOrderAccess(me(req), { orderId: id }, { rider: true });
     reply.header('Cache-Control', 'no-store');
-    return riderTransfers.status(id);
+    return riderTransfers.status(id, me(req).id);
   });
   app.post('/api/rider/orders/:id/transfer', async (req, reply) => {
     const { id } = idParam.parse(req.params);
