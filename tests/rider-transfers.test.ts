@@ -232,15 +232,23 @@ describe('rider transfer offers', () => {
     const missing = await accept();
     expect(missing.statusCode).toBe(422);
     expect(missing.json().error).toContain('Fictional course terms');
-    const done = await accept({ addenda: [s.cat.id], acceptedTerms: [{ categoryId: s.cat.id, ...addendum }] });
+    // The addendum changes after the original sale; the recipient accepts the current terms.
+    const renamed = { title: 'Fictional course terms, revised', text: addendum.text };
+    await s.edit((c) => void (c.categories.find((x) => x.id === s.cat.id)!.addendum = renamed));
+    const latest = (await s.app.inject({ method: 'GET', url: `/api/events/${s.eventId}` })).json() as { config: EventConfig };
+    waiver.version = latest.config.registration.waiverVersion;
+    const done = await accept({ addenda: [s.cat.id], acceptedTerms: [{ categoryId: s.cat.id, ...renamed }] });
     expect(done.statusCode, done.body).toBe(200);
+    // The receipt names the terms the recipient accepted, not the original sale's.
+    const receipt = (await s.app.inject({ method: 'GET', url: `/api/orders/${s.orderId}`, headers: as(RECIPIENT) })).json() as { addenda: { title: string }[] };
+    expect(receipt.addenda).toEqual([{ categoryId: s.cat.id, title: renamed.title }]);
     const after = openDb(s.databaseUrl);
     try {
       expect((await after.get<{ extras_json: { addenda: string[] } }>('SELECT extras_json FROM orders WHERE id = $1', [s.orderId]))?.extras_json.addenda).toEqual([s.cat.id]);
       // The exact terms and their publication are kept with the transfer; the order keeps the publication it was sold under.
       const record = await after.get<{ accepted_version: number; accepted_terms_json: unknown }>('SELECT accepted_version, accepted_terms_json FROM rider_transfers WHERE id = $1', [offer.id]);
       const live = (await s.app.inject({ method: 'GET', url: `/api/events/${s.eventId}` })).json() as { publishedVersion: number };
-      expect(record).toEqual({ accepted_version: live.publishedVersion, accepted_terms_json: { waiverVersion: waiver.version, addenda: [{ categoryId: s.cat.id, ...addendum }] } });
+      expect(record).toEqual({ accepted_version: live.publishedVersion, accepted_terms_json: { waiverVersion: waiver.version, addenda: [{ categoryId: s.cat.id, ...renamed }] } });
     } finally {
       await after.close();
     }

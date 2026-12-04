@@ -232,6 +232,11 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
         [ids],
       ),
     );
+    // A transferred order's addenda are the terms its current rider accepted, not those of the original sale.
+    const transferTerms = new Map((await db.all<{ order_id: string; accepted_terms_json: { addenda: { categoryId: string; title: string }[] } }>(
+      `SELECT DISTINCT ON (order_id) order_id, accepted_terms_json FROM rider_transfers WHERE order_id = ANY($1) AND accepted_at IS NOT NULL ORDER BY order_id, accepted_at DESC`,
+      [ids],
+    )).map((r) => [r.order_id, r.accepted_terms_json.addenda]));
     // How each paid order was paid: the simulated button or Stripe test mode.
     const paidWith = new Map(
       (
@@ -303,7 +308,7 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
         ...(appliedCredit.reserved_until && { reservedUntil: appliedCredit.reserved_until }),
       } : undefined;
       return { ...buildView(row, config, latest, entries.get(row.id) ?? [], changes.get(row.id) ?? [], // A correction made after this row was read belongs to a later snapshot (possibly another rider's).
-        (corrections.get(row.id) ?? []).filter((c) => Date.parse(c.created_at) <= Date.parse(row.updated_at)), lockedStarts, lockedRaces), paidWith: paidWith.get(row.id) ?? null,
+        (corrections.get(row.id) ?? []).filter((c) => Date.parse(c.created_at) <= Date.parse(row.updated_at)), lockedStarts, lockedRaces, transferTerms.get(row.id)), paidWith: paidWith.get(row.id) ?? null,
         ...(creditAllocation && { creditAllocation }),
         // A credit order whose credit was released or expired takes no further payment (see pay()); the rider starts again.
         // Includes failed credit orders saved before a decline cancelled them: pay() refuses any credit order not held.
@@ -325,7 +330,7 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
     return selfRegistrationAccountId === null ? order : { ...order, selfRegistrationConfirmed: true };
   }
 
-  function buildView(row: OrderRow, config: EventConfig, latest: EventConfig, rows: EntryRow[], changes: ChangeRow[], corrections: CorrectionRow[], lockedStarts: Map<string, string | null>, lockedRaces: Set<string>) {
+  function buildView(row: OrderRow, config: EventConfig, latest: EventConfig, rows: EntryRow[], changes: ChangeRow[], corrections: CorrectionRow[], lockedStarts: Map<string, string | null>, lockedRaces: Set<string>, transferAddenda?: { categoryId: string; title: string }[]) {
     const findCat = (id: string) => config.categories.find((c) => c.id === id) ?? latest.categories.find((c) => c.id === id);
     const rider = row.rider_json;
     const waiver = row.waiver_json;
@@ -419,7 +424,7 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
       /** Answers to per-category questions and accepted category waiver addenda. */
       extras,
       answers: describeAnswers(latest, extras),
-      addenda: extras.addenda.map((id) => ({ categoryId: id, title: findCat(id)?.addendum?.title ?? 'Category waiver addendum' })),
+      addenda: extras.addenda.map((id) => ({ categoryId: id, title: transferAddenda?.find((t) => t.categoryId === id)?.title ?? findCat(id)?.addendum?.title ?? 'Category waiver addendum' })),
       entries,
       /** Organizer corrections to rider details, oldest first. Each has its reason, before/after values, and who made it (null before that was recorded). */
       corrections: corrections.map((c) => ({

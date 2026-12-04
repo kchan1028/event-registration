@@ -709,13 +709,33 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
   });
 
   // The adult placing account or a current authorized junior guardian may pay or cancel.
+  /**
+   * Runs a rider action that answers with the order, with the access check under the event lock: a rider transfer
+   * (which takes the same lock) changes who may see the order, so the check and the answer cannot straddle one.
+   * The functions called here take the event lock first themselves, so the lock order is unchanged.
+   */
+  async function asOrderRider<T>(account: Account, orderId: string, run: () => Promise<T>): Promise<T> {
+    const row = await db.get<{ event_id: string }>('SELECT event_id FROM orders WHERE id = $1', [orderId]);
+    if (!row) throw new HttpError(404, 'Order not found.');
+    return db.transaction(async () => {
+      await db.lock(eventLock(row.event_id));
+      await access.requireOrderAccess(account, { orderId }, { rider: true });
+      return run();
+    });
+  }
+
   app.post('/api/orders/:id/payment', async (req) => {
     const { id } = idParam.parse(req.params);
-    await access.requireOrderAccess(me(req), { orderId: id }, { rider: true });
+    const account = me(req);
     // With a real provider connected, only a verified provider notification can mark an order paid.
-    if (payments.mode !== 'simulated') throw new HttpError(409, 'This build takes payment through Stripe test mode. Use the payment page.');
-    const body = z.object({ attemptId: z.string().min(8).max(64), outcome: z.enum(['success', 'failure']) }).parse(req.body);
-    return orders.pay(id, body.attemptId, body.outcome);
+    if (payments.mode !== 'simulated') {
+      await access.requireOrderAccess(account, { orderId: id }, { rider: true });
+      throw new HttpError(409, 'This build takes payment through Stripe test mode. Use the payment page.');
+    }
+    return asOrderRider(account, id, () => {
+      const body = z.object({ attemptId: z.string().min(8).max(64), outcome: z.enum(['success', 'failure']) }).parse(req.body);
+      return orders.pay(id, body.attemptId, body.outcome);
+    });
   });
 
   // Stripe hosted Checkout (test mode): opens or reuses the order's payment page.
@@ -882,8 +902,7 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
 
   app.post('/api/orders/:id/cancel', async (req) => {
     const { id } = idParam.parse(req.params);
-    await access.requireOrderAccess(me(req), { orderId: id }, { rider: true });
-    return orders.cancel(id);
+    return asOrderRider(me(req), id, () => orders.cancel(id));
   });
 
   app.post('/api/events/:id/reservation-status', async (req, reply) => {
@@ -1047,8 +1066,7 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
   });
   app.post('/api/rider/orders/:id/transfer/:offerId/cancel', async (req) => {
     const { id, offerId } = z.object({ id: idStr, offerId: idStr }).parse(req.params);
-    await access.requireOrderAccess(me(req), { orderId: id }, { rider: true });
-    return riderTransfers.cancel(id, offerId);
+    return asOrderRider(me(req), id, () => riderTransfers.cancel(id, offerId));
   });
 
   // The recipient's side: only the account signed in with the named email sees or accepts the offer.
