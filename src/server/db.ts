@@ -1119,6 +1119,8 @@ export const MIGRATIONS: string[] = [
   );
   CREATE INDEX demo_credit_refunds_by_entry ON demo_credit_refunds (entry_id);
   `,
+  // 77: an entry can be the source of at most one credit, so a withdrawal is never returned as credit twice.
+  `CREATE UNIQUE INDEX rider_credits_one_per_source_entry ON rider_credits (source_entry_id) WHERE source_entry_id IS NOT NULL;`,
 ];
 
 /** timestamptz values come back as ISO 8601 UTC strings instead of Date objects. */

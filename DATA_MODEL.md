@@ -89,6 +89,7 @@ This describes the database the local build uses today. It covers tables, relati
 | 74 | `rider_credit_restorations`: repeat-safe returns against previously redeemed entry credit |
 | 75 | Credit restoration records the staff account that approved the return |
 | 76 | `demo_credit_refunds` links the simulated cash and credit portions of a repeat-safe mixed refund |
+| 77 | `rider_credits`: at most one credit per source entry |
 | 66 | `omnium_nomination_reviews`: an organizer's accept or decline, with a reason, of an order's omnium nomination; append-only |
 | 65 | `organization_templates`: an organization's saved event setups, frozen snapshots of a published version, versioned by name |
 
@@ -441,7 +442,7 @@ Local credit issuance records (migration 68). Each row records an issued amount.
 | `organization_id` | Organization that owes the credit |
 | `rider_account_id`, `issued_by_account_id` | Recipient and staff account references |
 | `issue_request_id` | Unique within the issuing organization for retry-safe issuance |
-| `source_order_id`, `source_entry_id` | Optional source purchase or entry references. An entry requires a source order |
+| `source_order_id`, `source_entry_id` | Optional source purchase or entry references. An entry requires a source order. Set when a withdrawn cash-paid entry is returned as credit; migration 77 allows one credit per source entry, and that entry is then settled in full: none of its paid amount can also be refunded in cash |
 | `issued_cents`, `currency` | Positive integer amount in USD |
 | `issued_at`, `expires_at` | The expiry must follow issuance. The expiry stays with the original record |
 | `reason`, `policy_version`, `restrictions_json` | Audit reason, accepted policy, and event/category restrictions for future redemption |

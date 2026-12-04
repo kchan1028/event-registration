@@ -1,7 +1,7 @@
 import { approveDemoDeferral, declineDemoDeferral, previewDemoDeferral, requestDemoDeferral, reviewDemoDeferral, riderDemoDeferral } from './deferralPreview';
 import { refundMixedDemoEntry } from './proportionalCreditRefund';
 import { returnDemoEntryCredit } from './creditRestoration';
-import { issueDemoCredit, listDemoCredits } from './creditIssuance';
+import { issueDemoCredit, issueWithdrawalCredit, listDemoCredits } from './creditIssuance';
 import { entryMatchesFilter, filterToParams, matchesRegistrationFilter, REGISTRATION_SORT_KEYS, sortRegistrations, type RegistrationFilter } from '../shared/registrationFilters';
 import { isResearchExample } from '../shared/researchExamples';
 import fastifyStatic from '@fastify/static';
@@ -749,6 +749,18 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
       throw new HttpError(409, 'Credit issuance is available only for published fictional events using simulated payments.');
     }
     const result = await issueDemoCredit(db, { id, organizationId: event.organizationId }, me(req).id, req.body, clock());
+    return reply.code(result.reused ? 200 : 201).send(result);
+  });
+
+  // A withdrawn, cash-paid fictional entry returned as credit under its accepted policy.
+  app.post('/api/events/:id/demo-withdrawal-credits', async (req, reply) => {
+    const { id } = await onEvent(req, 'payments.refund');
+    const event = await repo.getEvent(id);
+    const { config } = await repo.getPublished(id);
+    if (process.env.NODE_ENV === 'production' || payments.mode !== 'simulated' || !config.event.isDemo) {
+      throw new HttpError(409, 'Credit issuance is available only for published fictional events using simulated payments.');
+    }
+    const result = await issueWithdrawalCredit(db, repo, { id, organizationId: event.organizationId }, me(req).id, req.body, clock());
     return reply.code(result.reused ? 200 : 201).send(result);
   });
 
