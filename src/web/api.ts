@@ -258,6 +258,17 @@ export interface TestEntryResult {
   blockedBy: LimitUsage | null;
 }
 
+/** A rider's credit-based deferral request and, once approved, the credit it issued (src/server/creditDeferral.ts). */
+export interface CreditDeferralStatus {
+  id: string;
+  status: 'requested' | 'approved' | 'declined';
+  entryCents: number;
+  requestedAt: string;
+  decisionAt: string | null;
+  creditId: string | null;
+  creditExpiresAt: string | null;
+}
+
 /** What the accepted refund policy would return for one entry today (src/server/withdrawalRequests.ts). */
 /** A category the entry could move to now, with its price today and the difference from what was paid (owed if positive). */
 export interface TransferOption {
@@ -558,6 +569,9 @@ export const api = {
   orders: (eventId: string) => request<OrderView[]>('GET', `/api/events/${eventId}/orders`),
   transferEntry: (entryId: string, toCategoryId: string, reason: string) => request<OrderView>('POST', `/api/order-entries/${entryId}/transfer`, { toCategoryId, reason }),
   withdrawEntry: (entryId: string, reason: string) => request<OrderView>('POST', `/api/order-entries/${entryId}/withdraw`, { reason }),
+  creditDeferralStatus: (entryId: string) => request<CreditDeferralStatus>('GET', `/api/rider/order-entries/${encodeURIComponent(entryId)}/demo-credit-deferral-requests`),
+  requestCreditDeferral: (entryId: string, expectedEntryCents: number) =>
+    request<{ id: string; status: 'requested'; entryCents: number }>('POST', `/api/rider/order-entries/${encodeURIComponent(entryId)}/demo-credit-deferral-requests`, { expectedEntryCents, acknowledgeCreditOnly: true }),
   withdrawalStatus: (entryId: string) => request<{ preview: WithdrawalPolicyPreview; openRequest: WithdrawalRequest | null }>('GET', `/api/rider/order-entries/${encodeURIComponent(entryId)}/withdrawal`),
   transferOptions: (entryId: string) => request<{ from: WithdrawalPolicyPreview; options: TransferOption[] }>('GET', `/api/rider/order-entries/${encodeURIComponent(entryId)}/transfer-options`),
   requestTransfer: (entryId: string, body: { clientRequestId: string; reason: string; toCategoryId: string; expectedCategoryId: string; expectedNewPriceCents: number }) => request<WithdrawalRequest>('POST', `/api/rider/order-entries/${encodeURIComponent(entryId)}/transfer-requests`, body),
