@@ -1,7 +1,11 @@
 // @covers src/web/Register.tsx
 // @covers src/shared/pricing.ts
+// @covers src/server/orders.ts
 import { expect, test, type Page } from './fixtures';
+import { openDb } from '../src/server/db';
 import { publishReviewed } from './support/publish';
+
+const DATABASE_URL = process.env.E2E_DATABASE_URL ?? 'postgres://cyclereg:cyclereg@127.0.0.1:5432/cyclereg_e2e';
 
 /**
  * Overall participation is offered on the package (product.md "Omnium and stage-race setup").
@@ -52,7 +56,9 @@ async function reviewOrder(page: Page, firstName: string, email: string, creditI
   await page.getByLabel(/agree to this waiver/).check();
   if (creditId) {
     await page.getByRole('checkbox', { name: 'I’m registering myself' }).check();
-    await page.getByLabel('Demo credit').selectOption(creditId);
+    const credit = page.getByLabel('Demo credit');
+    await expect(credit).toContainText('$30 until');
+    await credit.selectOption(creditId);
   }
   await page.getByRole('button', { name: 'Sign and review the order' }).click();
 }
@@ -270,4 +276,35 @@ test('credit that expires before the hold disables payment while the review page
   await page.clock.fastForward('04:00');
   await expect(page.getByRole('alert')).toContainText('The time to use your credit on this order ran out');
   await expect(page.getByRole('button', { name: /Complete simulated payment/ })).toBeDisabled();
+});
+
+test('an older failed credit order stays unpayable and says the credit is still set aside', async ({ page }) => {
+  const { eventId, creditId } = await issuedCredit(page);
+  await page.goto(`/#/register/${eventId}`);
+  await chooseMastersPair(page);
+  const created = page.waitForResponse((response) =>
+    response.request().method() === 'POST' && /\/api\/rider\/events\/[^/]+\/orders$/.test(new URL(response.url()).pathname) && response.ok());
+  await reviewOrder(page, 'Parker', 'organizer@example.test', creditId);
+  const orderId = ((await (await created).json()) as { id: string }).id;
+  await expect(page.getByRole('button', { name: 'Complete simulated payment ($100)', exact: true })).toBeEnabled();
+  const db = openDb(DATABASE_URL);
+  try {
+    await db.run(`UPDATE orders SET status = 'payment_failed' WHERE id = $1`, [orderId]);
+  } finally {
+    await db.close();
+  }
+  const view = await page.request.get(`/api/orders/${orderId}`);
+  expect(view.status(), await view.text()).toBe(200);
+  const failed = await view.json();
+  expect(failed).toMatchObject({ status: 'payment_failed', creditCheckoutEnded: true });
+  expect(failed.creditAllocation.reservedCents).toBeGreaterThan(0);
+  const late = await page.request.post(`/api/orders/${orderId}/payment`, {
+    data: { attemptId: `legacy-late-${orderId}`.slice(0, 64), outcome: 'success' },
+  });
+  expect(late.status(), await late.text()).toBe(409);
+  expect((await late.json()).error).toContain('Start checkout again');
+  await page.reload();
+  await expect(page.getByRole('alert').filter({ hasText: 'still set aside' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Complete simulated payment/ })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Simulate a declined payment' })).toBeDisabled();
 });
