@@ -91,7 +91,8 @@ export function createRiderTransfers(db: Db, repo: Repo, clock: () => Date) {
         const at = nowIso();
         if (await openOffer(db, orderId, at)) throw new HttpError(409, 'This registration already has an open transfer offer. Cancel it first.');
         // Reread under the lock: a payment, refund or withdrawal may have landed since the first read.
-        const order = (await orderRow(orderId))!;
+        const order = await orderRow(orderId);
+        if (!order) throw new HttpError(404, 'Order not found.');
         const reasons = await blockers(order);
         if (reasons.length) throw new HttpError(409, reasons[0], { reasons });
         // An expired offer no longer counts, but still holds the one-open-offer index until it is closed.
