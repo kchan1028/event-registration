@@ -32,7 +32,7 @@ const FILTERS = {
   review: { label: 'License review', test: needsLicenseReview },
   attention: { label: 'Needs attention', test: (o: OrderView) => o.status === 'needs_attention' },
   unpaid: { label: 'Unpaid holds', test: (o: OrderView) => o.status === 'held' || o.status === 'payment_failed' },
-  refunded: { label: 'Refunded', test: (o: OrderView) => refundedCents(o.totalCents, o.refunds) > 0 },
+  refunded: { label: 'Refunded', test: (o: OrderView) => (o.creditAllocation?.restoredCents ?? 0) > 0 || refundedCents(o.totalCents, o.refunds) > 0 },
 } satisfies Record<string, { label: string; test: (o: OrderView) => boolean }>;
 type Filter = keyof typeof FILTERS;
 

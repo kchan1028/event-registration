@@ -3,7 +3,6 @@ import { useState, type ReactNode } from 'react';
 import { licenseLabel } from '../../shared/eligibility';
 import { formatCents } from '../../shared/format';
 import { applyCorrection, CORRECTABLE_FIELDS, correctableValue, type CorrectableField, type RiderCorrection } from '../../shared/lookup';
-import { refundableCents } from '../../shared/refunds';
 import type { Category } from '../../shared/schema';
 import { api, type OrderStatus, type OrderView } from '../api';
 import { href } from '../App';
@@ -29,7 +28,7 @@ const STATUS_TONE: Record<OrderStatus, string> = {
 export function OrderRow({ order, categories, canManage, canRefund, onChange, participantHistory }: { order: OrderView; categories: Category[]; canManage: boolean; canRefund: boolean; onChange: (o: OrderView) => void; participantHistory?: ReactNode }) {
   // Display only: money returned or on its way back. Readiness and entry status do not change with a refund.
   const session = useSession();
-  const refunded = refundedCents(order.totalCents, order.refunds);
+  const refunded = refundedCents(order.totalCents, order.refunds) + (order.creditAllocation?.restoredCents ?? 0);
   return (
     <li className="order">
       <div className="order__head">
@@ -38,7 +37,7 @@ export function OrderRow({ order, categories, canManage, canRefund, onChange, pa
           {order.rider.team && <span className="muted"> · {order.rider.team}</span>}
         </p>
         <span className={`status status--${STATUS_TONE[order.status]}`}>{order.status === 'cancelled' && order.releasedByStaff ? RELEASED_BY_STAFF : ORDER_STATUS_LABEL[order.status]}</span>
-        {refunded > 0 && <span className="status status--muted">{refundableCents(order.totalCents, order.refunds) === 0 ? 'Refunded' : 'Partly refunded'}</span>}
+        {refunded > 0 && <span className="status status--muted">{refunded >= order.totalCents ? 'Refunded' : 'Partly refunded'}</span>}
         <span className="num order__total">{formatCents(order.totalCents)}</span>
       </div>
       {refunded > 0 && (
