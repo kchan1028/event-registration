@@ -22,7 +22,7 @@ async function setup(opts: { enabled?: boolean } = {}) {
     const config = structuredClone(ev.config);
     change(config);
     expect((await app.inject({ method: 'PUT', url: `${url}/config`, payload: { revision: ev.revision, config } })).statusCode).toBe(200);
-    expect((await publishReviewed(app, url, { acknowledgeWarnings: true, acknowledgeImpact: true })).statusCode).toBe(200);
+    expect((await publishReviewed(app, url, { acknowledgeWarnings: true, acknowledgeImpact: true, waiverChangeReason: 'Fictional addendum update' })).statusCode).toBe(200);
   };
   await edit((c) => void (c.registration.riderTransfersEnabled = opts.enabled ?? true));
   const ev = (await app.inject({ method: 'GET', url })).json() as { config: EventConfig };
@@ -148,7 +148,7 @@ describe('rider transfer offers', () => {
     const after = (await s.app.inject({ method: 'GET', url: `/api/orders/${s.orderId}`, headers: recipient })).json() as { status: string; checkInCode: string; totalCents: number; rider: { firstName: string } };
     expect(after).toMatchObject({ status: 'confirmed', rider: { firstName: 'Next' } });
     expect(after.checkInCode).not.toBe(before.checkInCode);
-    expect((await s.app.inject({ method: 'GET', url: link, headers: recipient })).json()).toMatchObject({ status: 'accepted' });
+    expect((await s.app.inject({ method: 'GET', url: link, headers: recipient })).json()).toMatchObject({ status: 'accepted', categories: [] });
 
     const db = openDb(s.databaseUrl);
     try {
@@ -175,7 +175,7 @@ describe('rider transfer offers', () => {
     await s.cancel(first.id);
     const recipient = as(RECIPIENT);
     const accept = (token: string) => s.app.inject({ method: 'POST', url: `/api/rider/transfers/${token}/accept`, headers: recipient, payload: { rider: RIDER, waiver: {} } });
-    expect((await s.app.inject({ method: 'GET', url: `/api/rider/transfers/${first.token}`, headers: recipient })).json()).toMatchObject({ status: 'cancelled' });
+    expect((await s.app.inject({ method: 'GET', url: `/api/rider/transfers/${first.token}`, headers: recipient })).json()).toMatchObject({ status: 'cancelled', categories: [] });
     expect((await accept(first.token)).statusCode).toBe(400); // the body is checked before the offer
     const second = (await s.offer()).json() as NonNullable<Status['offer']>;
     // If the order changed hands after the offer was made, the offer can no longer hand it over.
@@ -194,5 +194,34 @@ describe('rider transfer offers', () => {
     }
     s.advanceDays(8);
     expect((await s.app.inject({ method: 'GET', url: `/api/rider/transfers/${second.token}`, headers: recipient })).json()).toMatchObject({ status: 'expired' });
+  });
+
+  it('makes the recipient accept each category addendum themselves', async () => {
+    const s = await setup();
+    const addendum = { title: 'Fictional course terms', text: 'Ride the fictional course with care.' };
+    await s.edit((c) => void (c.categories.find((x) => x.id === s.cat.id)!.addendum = addendum));
+    const ev = (await s.app.inject({ method: 'GET', url: `/api/events/${s.eventId}` })).json() as { config: EventConfig };
+    const waiver = { version: ev.config.registration.waiverVersion, read: true, agreed: true, signatureName: 'Next Rider', signerRole: 'rider' };
+    // The sender's own order accepted the addendum when it was placed.
+    const db = openDb(s.databaseUrl);
+    try {
+      await db.run(`UPDATE orders SET extras_json = $2 WHERE id = $1`, [s.orderId, JSON.stringify({ answers: {}, addenda: [s.cat.id] })]);
+    } finally {
+      await db.close();
+    }
+    expect((await s.pay()).statusCode).toBe(200);
+    const offer = (await s.offer()).json() as NonNullable<Status['offer']>;
+    const accept = (extras?: unknown) => s.app.inject({ method: 'POST', url: `/api/rider/transfers/${offer.token}/accept`, headers: as(RECIPIENT), payload: { rider: { ...RIDER, firstName: 'Next', email: RECIPIENT }, waiver, extras } });
+    const missing = await accept();
+    expect(missing.statusCode).toBe(422);
+    expect(missing.json().error).toContain('Fictional course terms');
+    const done = await accept({ addenda: [s.cat.id], acceptedTerms: [{ categoryId: s.cat.id, ...addendum }] });
+    expect(done.statusCode, done.body).toBe(200);
+    const after = openDb(s.databaseUrl);
+    try {
+      expect((await after.get<{ extras_json: { addenda: string[] } }>('SELECT extras_json FROM orders WHERE id = $1', [s.orderId]))?.extras_json.addenda).toEqual([s.cat.id]);
+    } finally {
+      await after.close();
+    }
   });
 });

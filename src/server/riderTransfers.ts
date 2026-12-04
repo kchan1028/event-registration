@@ -99,9 +99,11 @@ export function createRiderTransfers(db: Db, repo: Repo, clock: () => Date) {
     async recipientView(token: string, account: { email: string }) {
       const row = await byToken(token, account);
       const { config } = await repo.getPublished(row.event_id);
-      const entries = await db.all<{ category_id: string }>(`SELECT category_id FROM order_entries WHERE order_id = $1 AND status = 'confirmed' ORDER BY id`, [row.order_id]);
+      const status = offerState(row, nowIso());
+      // A used, cancelled or expired link shows nothing more about the order, which may since belong to someone else.
+      const entries = status !== 'open' ? [] : await db.all<{ category_id: string }>(`SELECT category_id FROM order_entries WHERE order_id = $1 AND status = 'confirmed' ORDER BY id`, [row.order_id]);
       return {
-        status: offerState(row, nowIso()),
+        status,
         eventId: row.event_id,
         eventName: config.event.name,
         expiresAt: row.expires_at,
@@ -145,6 +147,7 @@ export function createRiderTransfers(db: Db, repo: Repo, clock: () => Date) {
         const signatureProblem = checkSignature(rider, waiver, false);
         if (signatureProblem) throw new HttpError(422, signatureProblem);
         const submitted = orderExtrasSchema.parse(body.extras ?? {});
+        // Required questions and each category's waiver addendum, as shown, are the recipient's to answer and accept.
         const extraProblems = checkExtras(config, categoryIds, submitted);
         if (extraProblems.length) throw new HttpError(422, extraProblems[0].message, extraProblems);
         // The recipient may not hold two places in the same category.
