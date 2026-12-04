@@ -154,6 +154,7 @@ src/web/App.tsx=e2e/organizer-mfa.spec.ts
 src/web/Builder.tsx=e2e/publish-impact-ack.spec.ts
 src/web/Builder.tsx=e2e/time-trial.spec.ts
 src/web/CategoryEditor.tsx=e2e/time-trial.spec.ts
+src/web/CategoryEditor.tsx=e2e/waitlist-auto-offer.spec.ts
 src/web/CategoryTable.tsx=e2e/preset-picker.spec.ts
 src/web/CheckIn.tsx=e2e/handoff.spec.ts
 src/web/CheckIn.tsx=e2e/ten-day-bib-ranges.spec.ts

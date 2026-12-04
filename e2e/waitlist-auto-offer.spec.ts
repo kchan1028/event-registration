@@ -1,6 +1,7 @@
 // @covers src/server/waitlist.ts
 // @covers src/server/app.ts
 // @covers src/shared/schema.ts
+// @covers src/web/CategoryEditor.tsx
 import { expect, test, type Page } from './fixtures';
 import type { EventConfig } from '../src/shared/schema';
 import { publishReviewed } from './support/publish';
@@ -203,4 +204,97 @@ test('the server offers a freed place to the next rider and stops when that ride
   await page.goto(`/#/register/${eventId}?offer=${offered.offerToken}`);
   await expect(page.getByText('Your place is held')).toBeVisible();
   await expect(page.getByText('Place offered to you')).toBeVisible();
+});
+
+test('the organizer turns automatic offers on in the category editor, and turning the waitlist off clears them', { tag: '@smoke' }, async ({ page }) => {
+  const { eventId } = (await (await page.request.post('/api/demo')).json()) as { eventId: string };
+  await page.goto(`/#/events/${eventId}/setup`);
+  await page.getByRole('link', { name: /^Saturday road race/ }).click();
+  await page.locator('.cat-row', { hasText: 'RR-M35-34' }).locator('.cat-row__name').click();
+  const editor = page.locator('.editor');
+  const waitlistBox = editor.getByRole('checkbox', { name: /Offer a waitlist when this category is full/ });
+  const autoBox = editor.getByRole('checkbox', { name: /Offer freed places automatically/ });
+  const saved = () => expect(page.locator('.save')).toContainText('All changes saved', { timeout: 10_000 });
+  const stored = async () => category((await eventBody(page, eventId)).config, 'RR-M35-34');
+
+  // The automatic choice appears only with the waitlist on.
+  if (await waitlistBox.isChecked()) await waitlistBox.uncheck();
+  await expect(autoBox).toHaveCount(0);
+  await waitlistBox.check();
+  await expect(autoBox).not.toBeChecked();
+  await autoBox.check();
+  await expect(waitlistBox).toHaveAccessibleName(/freed places are offered automatically in order/);
+  await saved();
+  expect(await stored()).toMatchObject({ waitlistEnabled: true, waitlistAutoOffer: true });
+
+  await waitlistBox.uncheck();
+  await expect(autoBox).toHaveCount(0);
+  await saved();
+  expect((await stored()).waitlistAutoOffer ?? false).toBe(false);
+  await waitlistBox.check();
+  await expect(autoBox).not.toBeChecked();
+});
+
+test('a saved automatic offer is what the category editor opens with, and turning it off leaves the waitlist on', { tag: '@smoke' }, async ({ page, browser }) => {
+  const { eventId, organizationId } = (await (await page.request.post('/api/demo')).json()) as { eventId: string; organizationId: string };
+  const event = await eventBody(page, eventId);
+  const masters = category(event.config, 'RR-M35-34');
+  masters.waitlistEnabled = true;
+  masters.waitlistAutoOffer = true;
+  expect((await page.request.put(`/api/events/${eventId}/config`, { data: { config: event.config, revision: event.revision } })).status()).toBe(200);
+
+  const automaticLabel = 'Offer a waitlist when this category is full (freed places are offered automatically in order; each offer holds the place for 24 hours)';
+  const manualLabel = 'Offer a waitlist when this category is full (you offer freed places in order; each offer holds the place for 24 hours)';
+  const autoLabel = 'Offer freed places automatically to the next rider in line (checked about once a minute; the rider still pays through the offer link, and a rider who cannot be offered a place stops the line for you to decide)';
+
+  await page.goto(`/#/events/${eventId}/setup`);
+  await page.getByRole('link', { name: /^Saturday road race/ }).click();
+  await page.locator('.cat-row', { hasText: 'RR-M35-34' }).locator('.cat-row__name').click();
+  const editor = page.locator('.editor');
+  const waitlistBox = editor.getByRole('checkbox', { name: /Offer a waitlist when this category is full/ });
+  const autoBox = editor.getByRole('checkbox', { name: /Offer freed places automatically/ });
+  await expect(waitlistBox).toBeChecked();
+  await expect(waitlistBox).toBeEnabled();
+  await expect(waitlistBox).toHaveAccessibleName(automaticLabel);
+  await expect(autoBox).toBeChecked();
+  await expect(autoBox).toHaveAccessibleName(autoLabel);
+
+  // A role that cannot edit still sees the saved choice, and cannot change it.
+  const viewerEmail = 'auto-offer.viewer@example.test';
+  expect((await page.request.post(`/api/organizations/${organizationId}/members`, { data: { email: viewerEmail, role: 'check_in_volunteer' } })).ok()).toBe(true);
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, extraHTTPHeaders: {} });
+  try {
+    await context.addInitScript((user) => sessionStorage.setItem('cyclereg.test-session', user), viewerEmail);
+    const viewer = await context.newPage();
+    await viewer.goto(page.url());
+    await viewer.locator('.cat-row', { hasText: 'RR-M35-34' }).locator('.cat-row__name').click();
+    const details = viewer.getByRole('complementary', { name: 'Category details' });
+    const viewWaitlist = details.getByRole('checkbox', { name: /Offer a waitlist when this category is full/ });
+    const viewAuto = details.getByRole('checkbox', { name: /Offer freed places automatically/ });
+    await expect(viewWaitlist).toBeChecked();
+    await expect(viewWaitlist).toBeDisabled();
+    await expect(viewWaitlist).toHaveAccessibleName(automaticLabel);
+    await expect(viewAuto).toBeChecked();
+    await expect(viewAuto).toBeDisabled();
+    await expect(viewAuto).toHaveAccessibleName(autoLabel);
+  } finally {
+    await context.close();
+  }
+
+  await autoBox.uncheck();
+  await expect(waitlistBox).toBeChecked();
+  await expect(autoBox).toBeVisible();
+  await expect(autoBox).not.toBeChecked();
+  await expect(waitlistBox).toHaveAccessibleName(manualLabel);
+  await expect.poll(async () => {
+    const row = category((await eventBody(page, eventId)).config, 'RR-M35-34');
+    return { waitlist: row.waitlistEnabled === true, auto: row.waitlistAutoOffer ?? false };
+  }, { timeout: 10_000 }).toEqual({ waitlist: true, auto: false });
+  await expect(page.locator('.save')).toContainText('All changes saved');
+
+  await page.reload();
+  await page.locator('.cat-row', { hasText: 'RR-M35-34' }).locator('.cat-row__name').click();
+  await expect(waitlistBox).toBeChecked();
+  await expect(autoBox).not.toBeChecked();
+  await expect(waitlistBox).toHaveAccessibleName(manualLabel);
 });
