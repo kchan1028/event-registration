@@ -236,6 +236,8 @@ export function financeSummaryCsv(summary: EventSummary, eventId: string, genera
     }, 'usd_cents');
 
     const allocations = new Map<string, { scope: string; id: string; charges: number; discounts: number; refunds: number; orderRefunds: number }>();
+    // Whole-order refunds on an order with no entry charges have nothing to split by; report them on their own line.
+    let unallocatedOrderRefunds = 0;
     for (const order of orders) {
       if (order.status !== 'confirmed') continue;
       const categoryByEntry = new Map(order.entries.map((entry) => [entry.id, entry.purchaseCategoryId]));
@@ -249,6 +251,7 @@ export function financeSummaryCsv(summary: EventSummary, eventId: string, genera
       }
       // Owner decision (December 4, 2026): a whole-order refund is split across the order's entries by accepted charge.
       const orderShares = splitByWeight(orderWideRefunds, order.quote.lines.map((line) => line.totalCents));
+      if (orderWideRefunds > 0 && orderShares.every((share) => share === 0)) unallocatedOrderRefunds += orderWideRefunds;
       order.quote.lines.forEach((line, index) => {
         for (const [scope, id] of [['purchase_day', line.dayId], ['purchase_race', line.raceId]]) {
           if (!id) continue;
@@ -272,6 +275,7 @@ export function financeSummaryCsv(summary: EventSummary, eventId: string, genera
         entry_charges_less_all_refunds: charges - refunds - orderRefunds,
       }, 'usd_cents');
     }
+    if (unallocatedOrderRefunds > 0) add('event', eventId, '', { unallocated_order_refunds: unallocatedOrderRefunds }, 'usd_cents');
   }
   return writeCsv(rows);
 }

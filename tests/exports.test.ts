@@ -339,3 +339,14 @@ it('allocates a whole-order refund to each purchase day and race in proportion t
   expect(value('purchase_race', 'race_2', 'entry_charges_less_all_refunds')).toBe('2800');
   expect(value('purchase_day', 'day_1', 'linked_entry_refunds')).toBe('0');
 });
+
+it('reports a whole-order refund on an order with no entry charges as unallocated', () => {
+  const base = order();
+  const free = placed({
+    ...base, quote: { ...base.quote, lines: base.quote.lines.map((line) => ({ ...line, priceCents: 0, discountCents: 0, totalCents: 0 })) },
+    refunds: [{ entryId: null, amountCents: 500, status: 'succeeded', at: '2027-03-02T10:00:00.000Z', duplicateCharge: false }],
+  });
+  const rows = table(financeSummaryCsv(eventSummary([free], (id) => id, [], true), 'event_1', '2027-03-02T12:00:00.000Z', [free]));
+  expect(rows.find((row) => row.scope === 'event' && row.metric === 'unallocated_order_refunds')?.value).toBe('500');
+  expect(rows.filter((row) => row.metric === 'allocated_order_refunds').every((row) => row.value === '0')).toBe(true);
+});
