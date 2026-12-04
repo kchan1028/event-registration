@@ -29,7 +29,8 @@ export async function reconciliationCsv(db: Db, eventId: string, generatedAt: st
       FROM event_orders o JOIN refunds r ON r.order_id=o.id
       -- Credit is value too: redemptions that paid entries, returns of redeemed credit, and credit issued for a withdrawal.
       UNION ALL
-      SELECT o.id,o.status,o.total_cents,'credit_redemption',c.credit_id,'local_credit',NULL::text,
+      -- One credit can pay several entries; each (credit, entry) redemption gets its own stable ID.
+      SELECT o.id,o.status,o.total_cents,'credit_redemption','redeem_'||left(md5(c.credit_id||':'||c.entry_id),16),'local_credit',NULL::text,
         NULL::text,NULL::text,c.entry_id,c.reserved_cents,NULL::text,'redeemed',c.redeemed_at,NULL::timestamptz
       FROM event_orders o JOIN order_entries e ON e.order_id=o.id
       JOIN rider_credit_reservations c ON c.entry_id=e.id WHERE c.redeemed_at IS NOT NULL
