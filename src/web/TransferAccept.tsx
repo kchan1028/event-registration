@@ -19,6 +19,7 @@ export function TransferAccept({ token }: { token: string }) {
   const [shownVersion, setShownVersion] = useState<number | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
+  const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState({
@@ -33,6 +34,7 @@ export function TransferAccept({ token }: { token: string }) {
   useEffect(() => {
     let active = true;
     setLoadError(null);
+    setLoading(true);
     api.transferOffer(token)
       .then(async (offer) => {
         const event = offer.status === 'open' ? await api.publicEvent(offer.eventId) : null;
@@ -45,6 +47,7 @@ export function TransferAccept({ token }: { token: string }) {
         }
         setView(offer);
         setConfig(event?.config ?? null);
+        setLoading(false);
         setShownVersion((previous) => {
           // New terms need a fresh signature: consent given to other text does not carry over.
           if (previous !== null && event && event.publishedVersion !== previous) {
@@ -55,7 +58,7 @@ export function TransferAccept({ token }: { token: string }) {
           return event?.publishedVersion ?? null;
         });
       })
-      .catch((e: ApiError) => { if (active) setLoadError(e.message); });
+      .catch((e: ApiError) => { if (active) { setLoadError(e.message); setLoading(false); } });
     return () => { active = false; };
   }, [token, reload]);
 
@@ -166,7 +169,8 @@ export function TransferAccept({ token }: { token: string }) {
         <Field label="Type your full name to sign">{(id) => <input id={id} className="input" value={form.signatureName} onChange={(e) => set({ signatureName: e.target.value })} />}</Field>
 
         {error && <p className="text-error" role="alert">{error}</p>}
-        <button type="submit" className="btn btn--primary" disabled={busy || !form.agreed}>
+        {/* While the current terms are reloading (after a refusal), accepting would send the old ones. */}
+        <button type="submit" className="btn btn--primary" disabled={busy || loading || !form.agreed}>
           {busy ? 'Taking over…' : 'Take over this registration'}
         </button>
       </form>
@@ -241,7 +245,7 @@ export function TransferOfferControl({ orderId }: { orderId: string }) {
     );
   }
   if (!status.canOffer) return withRetry(<span hidden data-rider-transfer="unavailable" />);
-  if (!open) return <button type="button" className="btn btn--ghost btn--small" onClick={() => { setConfirmed(false); setError(null); setOpen(true); }}>Transfer to another rider</button>;
+  if (!open) return withRetry(<button type="button" className="btn btn--ghost btn--small" onClick={() => { setConfirmed(false); setError(null); setOpen(true); }}>Transfer to another rider</button>);
   const send = async () => {
     setBusy(true);
     setError(null);
