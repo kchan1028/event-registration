@@ -185,7 +185,13 @@ export function TransferOfferControl({ orderId }: { orderId: string }) {
   const refresh = () => {
     const mine = ++latest.current;
     return api.transferStatus(orderId)
-      .then((s) => { if (mine === latest.current) { setStatus(s); setReadFailed(false); } })
+      .then((s) => {
+        if (mine !== latest.current) return;
+        setStatus(s);
+        setReadFailed(false);
+        // An offer saved by a create whose answer was lost: show it instead of the form.
+        if (s.offer) setOpen(false);
+      })
       .catch(() => { if (mine === latest.current) setReadFailed(true); });
   };
   const retry = readFailed ? (
@@ -210,7 +216,11 @@ export function TransferOfferControl({ orderId }: { orderId: string }) {
         latest.current++;
         setStatus({ ...status, offer: null, canOffer: false });
         void refresh();
-      } catch (e) { setError((e as ApiError).message); } finally { setBusy(false); }
+      } catch (e) {
+        setError((e as ApiError).message);
+        // The withdrawal may have happened even though its answer was lost: read the current state.
+        void refresh();
+      } finally { setBusy(false); }
     };
     return withRetry(
       <div className="note small" role="group" aria-label="Transfer offer">
@@ -256,6 +266,7 @@ export function TransferOfferControl({ orderId }: { orderId: string }) {
         I understand they take over this registration and I lose it once they accept.
       </label>
       {error && <p className="text-error" role="alert">{error}</p>}
+      {retry}
       <span className="order__entry-actions">
         <button type="submit" className="btn btn--primary btn--small" disabled={!confirmed || busy || !email.trim()}>{busy ? 'Sending…' : 'Create transfer link'}</button>
         <button type="button" className="btn btn--ghost btn--small" disabled={busy} onClick={() => { setOpen(false); setConfirmed(false); setError(null); }}>Cancel</button>
