@@ -98,7 +98,9 @@ test('returns one withdrawn cash payment as credit and shows nothing left to ref
   const listed = await (await page.request.get('/api/rider/demo-credits', { headers: order.headers })).json();
   expect(listed).toEqual([expect.objectContaining({ id: issued.id, issuedCents: order.totalCents, availableCents: order.totalCents, expired: false })]);
   expect(listed[0]).not.toHaveProperty('reason');
-  expect(await (await page.request.get('/api/rider/demo-credits')).json()).toEqual([]);
+  // Another account never sees this rider's credit (the shared test account may hold credits from other specs).
+  const others = await (await page.request.get('/api/rider/demo-credits')).json() as { id: string }[];
+  expect(others.map((credit) => credit.id)).not.toContain(issued.id);
 
   const funds = await (await page.request.get(`/api/orders/${order.id}/refunds`)).json();
   expect(funds.payments).toEqual([expect.objectContaining({ kind: 'order', remainingCents: 0 })]);
