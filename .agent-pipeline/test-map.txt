@@ -44,6 +44,7 @@ src/server/checkin.ts=e2e/time-trial-rider-time.spec.ts
 src/server/creditBalance.ts=e2e/credit-checkout.spec.ts
 src/server/creditBalance.ts=e2e/credit-issuance.spec.ts
 src/server/creditDeferral.ts=e2e/credit-deferral.spec.ts
+src/server/creditDeferral.ts=e2e/rider-transfer-offers.spec.ts
 src/server/creditIssuance.ts=e2e/credit-checkout.spec.ts
 src/server/creditIssuance.ts=e2e/credit-issuance.spec.ts
 src/server/creditIssuance.ts=e2e/withdrawal-credit.spec.ts
