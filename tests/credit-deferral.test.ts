@@ -82,6 +82,7 @@ it('defers a cash-paid entry as 12-month credit after the rider acknowledges it 
   expect(secondRequest.statusCode, secondRequest.body).toBe(201);
   const secondPath = `${event}/demo-credit-deferral-requests/${secondRequest.json().id}`;
   expect((await app.inject({ method: 'POST', url: `${secondPath}/decline`, payload: { reason: '\u{1F6B2}\u{1F6B2}' } })).statusCode).toBe(400);
+  expect((await app.inject({ method: 'POST', url: `${secondPath}/decline`, payload: { reason: 'Fictional\u0000reason' } })).statusCode).toBe(400);
   expect((await app.inject({ method: 'POST', url: `${secondPath}/decline`, payload: { reason: 'Fictional later event is available' } })).statusCode).toBe(200);
   expect((await app.inject({ method: 'POST', url: `${secondPath}/approve`, payload: { confirmNoSuitablePlace: true } })).statusCode).toBe(409);
   expect((await app.inject({ url: secondUrl, headers })).json()).toMatchObject({ status: 'declined', creditId: null });

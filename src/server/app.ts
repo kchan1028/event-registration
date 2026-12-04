@@ -1046,7 +1046,7 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
     if (creditDeferralsOff()) throw new HttpError(404, 'Credit deferral is unavailable.');
     const { id, requestId } = await onEvent(req, 'entries.manage', z.object({ id: idStr, requestId: idStr }));
     // Count characters (code points) as the database CHECK does, so emoji cannot slip past the minimum.
-    const { reason } = z.object({ reason: z.string().trim().refine((v) => [...v].length >= 3 && [...v].length <= 300, 'Write a reason of 3 to 300 characters.') }).strict().parse(req.body);
+    const { reason } = z.object({ reason: z.string().trim().refine((v) => !v.includes('\0'), 'The reason contains an unsupported character.').refine((v) => [...v].length >= 3 && [...v].length <= 300, 'Write a reason of 3 to 300 characters.') }).strict().parse(req.body);
     const account = me(req);
     reply.header('Cache-Control', 'no-store');
     return declineCreditDeferral(db, id, requestId, account.id, reason, clock().toISOString(), () => access.requireEventUntilSaved(account, id, 'entries.manage'));
