@@ -297,4 +297,8 @@ it('keeps accepted order value and separates credit from the simulated cash port
     .map((row) => [row.kind, row.amount])).toEqual([['order_total', '85'], ['cash_portion', '55'], ['credit_redeemed', '30']]);
   const summary = eventSummary([confirmed], (id) => id, [], true);
   expect(summary.money).toMatchObject({ receivedCents: 8500, cashPortionCents: 5500, creditRedeemedCents: 3000 });
+  // A needs_attention order may have collected nothing, so it never counts as cash.
+  const unsettled = placed(order({ id: 'ord_unsettled', status: 'needs_attention' }));
+  const withUnsettled = eventSummary([confirmed, unsettled], (id) => id, [], true);
+  expect(withUnsettled.money).toMatchObject({ cashPortionCents: 5500, creditRedeemedCents: 3000 });
 });

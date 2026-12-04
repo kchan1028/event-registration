@@ -159,9 +159,12 @@ export function eventSummary(orders: readonly SummaryOrder[], riderKey: (orderId
     }
     for (const f of o.quote.fees) money.feeCents += f.cents;
     money.receivedCents += o.totalCents;
-    const redeemed = o.creditAllocation?.redeemedCents ?? 0;
-    money.cashPortionCents += o.totalCents - redeemed;
-    money.creditRedeemedCents += redeemed;
+    // Only confirmed orders have settled funding; a needs_attention order may have collected no cash at all.
+    if (o.status === 'confirmed') {
+      const redeemed = o.creditAllocation?.redeemedCents ?? 0;
+      money.cashPortionCents += o.totalCents - redeemed;
+      money.creditRedeemedCents += redeemed;
+    }
     for (const r of o.refunds) {
       if (!ACTIVE_REFUND_STATUSES.includes(r.status)) continue;
       if (r.duplicateCharge) money.duplicateChargeRefundedCents += r.amountCents;
