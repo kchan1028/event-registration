@@ -4,6 +4,7 @@ import { testApp, testDatabaseUrl } from './support/db';
 import { openDb } from '../src/server/db';
 import type { EventConfig } from '../src/shared/schema';
 import { publishReviewed } from './support/publish';
+import { REFUND_TEMPLATES } from '../src/shared/refundPolicy';
 
 /* Rider transfer to another person: offer and cancel (owner decisions, December 4, 2026). */
 
@@ -11,7 +12,7 @@ const RIDER = { firstName: 'Test', lastName: 'Rider', email: 'test.rider@example
 const RECIPIENT = 'next.rider@example.test';
 type Status = { offer: { id: string; recipientEmail: string; token: string; expiresAt: string } | null; canOffer: boolean; reasons: string[] };
 
-async function setup(opts: { enabled?: boolean } = {}) {
+async function setup(opts: { enabled?: boolean; creditOnly?: boolean } = {}) {
   let now = new Date('2027-03-01T18:00:00Z');
   const databaseUrl = await testDatabaseUrl();
   const { app } = await testApp({ databaseUrl, now: () => now, holdMinutes: 10 });
@@ -24,7 +25,10 @@ async function setup(opts: { enabled?: boolean } = {}) {
     expect((await app.inject({ method: 'PUT', url: `${url}/config`, payload: { revision: ev.revision, config } })).statusCode).toBe(200);
     expect((await publishReviewed(app, url, { acknowledgeWarnings: true, acknowledgeImpact: true, waiverChangeReason: 'Fictional addendum update' })).statusCode).toBe(200);
   };
-  await edit((c) => void (c.registration.riderTransfersEnabled = opts.enabled ?? true));
+  await edit((c) => {
+    c.registration.riderTransfersEnabled = opts.enabled ?? true;
+    if (opts.creditOnly) c.registration.refundRules = REFUND_TEMPLATES.credit_only.rules;
+  });
   const ev = (await app.inject({ method: 'GET', url })).json() as { config: EventConfig };
   const cat = ev.config.categories.find((c) => c.timingCode === 'RR-M35-34')!;
   const waiver = { version: ev.config.registration.waiverVersion, read: true, agreed: true, signatureName: 'Test Rider', signerRole: 'rider' };
@@ -304,5 +308,20 @@ describe('rider transfer offers', () => {
     } finally {
       await after.close();
     }
+  });
+
+  it('does not offer a credit-only withdrawal on a handed-over registration', async () => {
+    const s = await setup({ creditOnly: true });
+    expect((await s.pay()).statusCode).toBe(200);
+    const offer = (await s.offer()).json() as NonNullable<Status['offer']>;
+    const ev = (await s.app.inject({ method: 'GET', url: `/api/events/${s.eventId}` })).json() as { config: EventConfig };
+    const waiver = { version: ev.config.registration.waiverVersion, read: true, agreed: true, signatureName: 'Next Rider', signerRole: 'rider' };
+    const recipient = as(RECIPIENT);
+    const done = await s.app.inject({ method: 'POST', url: `/api/rider/transfers/${offer.token}/accept`, headers: recipient, payload: { rider: { ...RIDER, firstName: 'Next', email: RECIPIENT }, waiver, categoryIds: [s.cat.id] } });
+    expect(done.statusCode, done.body).toBe(200);
+    const entryId = (await s.app.inject({ method: 'GET', url: `/api/orders/${s.orderId}`, headers: recipient })).json().entries[0].id as string;
+    const preview = await s.app.inject({ method: 'GET', url: `/api/rider/order-entries/${entryId}/withdrawal`, headers: recipient });
+    expect(preview.statusCode).toBe(409);
+    expect(preview.json().error).toContain('cannot receive');
   });
 });

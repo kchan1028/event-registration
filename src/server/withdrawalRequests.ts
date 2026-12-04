@@ -7,6 +7,7 @@ import type { Db } from './db';
 import { recordWithdrawalDeclineNotice } from './email';
 import { paidLine, type Orders } from './orders';
 import { orderHasApprovedDeferral } from './deferralSettlement';
+import { orderWasTransferred } from './riderTransfers';
 import { eventLock, HttpError, type Repo } from './repo';
 
 /**
@@ -112,6 +113,11 @@ export function createWithdrawalRequests(db: Db, repo: Repo, orders: Orders, clo
     const amountPaidCents = paidLine(e.quote_json, e)?.totalCents ?? 0;
     const onDate = todayIn(config.event.timeZone, clock());
     const firstDay = config.days.map((d) => d.date).sort()[0];
+    const entitlement = refundPolicyEntitlement(config.registration.refundRules, firstDay, onDate, amountPaidCents, 'withdrawal');
+    // Money stays with whoever paid: a handed-over registration is never returned as credit, so do not offer a request staff cannot fulfil.
+    if (entitlement?.returnAs === 'credit' && await orderWasTransferred(db, e.order_id)) {
+      throw new HttpError(409, 'This registration was transferred to you, and its refund terms return credit, which a transferred registration cannot receive. Ask the organizer.');
+    }
     return {
       entryId,
       categoryId: e.category_id,
@@ -121,7 +127,7 @@ export function createWithdrawalRequests(db: Db, repo: Repo, orders: Orders, clo
         ?? 'This entry',
       amountPaidCents,
       onDate,
-      entitlement: refundPolicyEntitlement(config.registration.refundRules, firstDay, onDate, amountPaidCents, 'withdrawal'),
+      entitlement,
     };
   }
 
