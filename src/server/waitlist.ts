@@ -6,7 +6,7 @@ import type { EventConfig } from '../shared/schema';
 import { blocksPublicSale, effectiveWaitlistStatus, OFFER_HOURS, waitlistJoinSchema, type StoredWaitlistStatus, type WaitlistJoin, type WaitlistStatus } from '../shared/waitlist';
 import type { Db } from './db';
 import { recordWaitlistOfferEmail } from './email';
-import { requireCancellationOpen } from './cancellationClosure';
+import { cancellationClosed, requireCancellationOpen } from './cancellationClosure';
 import { eventLock, HttpError, type Repo } from './repo';
 
 /**
@@ -166,20 +166,21 @@ export function createWaitlist(db: Db, repo: Repo, clock: () => Date, email?: { 
       let offered = 0;
       const failures: unknown[] = [];
       for (const { event_id: eventId } of events) {
-        // Skip the event lock for events with no automatic category, so the worker does not queue their checkouts.
-        if (!(await published(eventId).catch(() => null))?.categories.some((c) => c.waitlistEnabled && c.waitlistAutoOffer)) continue;
         try {
+          // Skip the event lock for events with no automatic category, so the worker does not queue their checkouts.
+          // An event with no published version (HttpError) has nothing to offer; any other failure is reported.
+          const current = await published(eventId).catch((error: unknown) => {
+            if (error instanceof HttpError) return null;
+            throw error;
+          });
+          if (!current?.categories.some((c) => c.waitlistEnabled && c.waitlistAutoOffer)) continue;
           offered += await db.transaction(async () => {
             await db.lock(eventLock(eventId));
             const config = await published(eventId);
             let made = 0;
             for (const cat of config.categories) {
               if (!cat.waitlistEnabled || !cat.waitlistAutoOffer || cat.status === 'archived') continue;
-              try {
-                await requireCancellationOpen(db, eventId, config, [cat.id]);
-              } catch {
-                continue;
-              }
+              if (await cancellationClosed(db, eventId, config, [cat.id])) continue;
               const rows = await byCategory(eventId, cat.id);
               // A live offer ahead in line already holds its place; offer behind it only while room remains.
               for (const row of rows.filter((r) => status(r) === 'waiting')) {
