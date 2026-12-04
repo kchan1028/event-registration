@@ -423,6 +423,8 @@ test('the named rider accepts the offer and the sender loses the registration', 
 
   const after = await getOrder(api, order.id, recipient);
   expect(after).toMatchObject({ status: 'confirmed', totalCents: before.totalCents, rider: { firstName: 'Next', email: RECIPIENT } });
+  // The sender had a real code, so this proves acceptance replaced an existing credential.
+  expect(before.checkInCode).toMatch(/^[A-Z0-9]{5}-[A-Z0-9]{5}$/);
   expect(after.checkInCode).toBeTruthy();
   expect(after.checkInCode).not.toBe(before.checkInCode);
   expect(after.entries.map((entry) => ({ id: entry.id, status: entry.status, amountPaidCents: entry.amountPaidCents }))).toEqual(
