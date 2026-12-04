@@ -169,6 +169,7 @@ it('issues one fictional credit to a confirmed self-registering rider and refuse
     const evidenceRows = (kind: string) => evidence.filter((line) => line.includes(mixedPaid.json().id) && line.includes(`,${kind},`));
     expect(evidenceRows('credit_redemption')).toHaveLength(1);
     expect(evidenceRows('credit_restoration')).toHaveLength(2);
+    expect(evidenceRows('credit_restoration').join('\n')).not.toContain('partial-return-one');
     expect(returnedOrder.json().refunds.reduce((sum: number, refund: { amountCents: number }) => sum + refund.amountCents, 0)).toBe(3000);
     expect((await returnMixed('partial-return-three', 1)).statusCode).toBe(422);
     expect(await db.get("SELECT SUM(amount_cents)::int AS total FROM refunds WHERE entry_id = $1 AND status = 'succeeded'", [mixedEntryId]))

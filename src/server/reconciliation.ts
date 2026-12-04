@@ -34,7 +34,8 @@ export async function reconciliationCsv(db: Db, eventId: string, generatedAt: st
       FROM event_orders o JOIN order_entries e ON e.order_id=o.id
       JOIN rider_credit_reservations c ON c.entry_id=e.id WHERE c.redeemed_at IS NOT NULL
       UNION ALL
-      SELECT o.id,o.status,o.total_cents,'credit_restoration',t.credit_id||':'||t.request_id,'local_credit',NULL::text,
+      -- An opaque, stable ID: the client's request ID is not exported.
+      SELECT o.id,o.status,o.total_cents,'credit_restoration','restore_'||left(md5(t.credit_id||':'||t.request_id),16),'local_credit',NULL::text,
         NULL::text,NULL::text,t.entry_id,t.restored_cents,NULL::text,'restored',t.restored_at,NULL::timestamptz
       FROM event_orders o JOIN order_entries e ON e.order_id=o.id
       JOIN rider_credit_restorations t ON t.entry_id=e.id
