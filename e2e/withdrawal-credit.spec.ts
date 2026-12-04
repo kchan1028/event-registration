@@ -22,7 +22,12 @@ const HALF_CREDIT: RefundRules = {
 };
 
 type Config = { categories: { id: string; timingCode: string }[]; registration: { waiverVersion: string } };
-type PaidOrder = { id: string; totalCents: number; entries: { id: string }[]; headers: Record<string, string> };
+type PaidOrder = {
+  id: string;
+  totalCents: number;
+  entries: { id: string; code: string; amountPaidCents: number }[];
+  headers: Record<string, string>;
+};
 
 async function publishedDemo(page: Page, rules: RefundRules, isDemo = true) {
   const created = await page.request.post('/api/demo');
@@ -38,13 +43,13 @@ async function publishedDemo(page: Page, rules: RefundRules, isDemo = true) {
   return { eventId: eventId as string, eventUrl, config };
 }
 
-async function payFor(request: APIRequestContext, eventId: string, config: Config, email: string, requestId: string, creditId?: string): Promise<PaidOrder> {
+async function payFor(request: APIRequestContext, eventId: string, config: Config, email: string, requestId: string, creditId?: string, timingCodes = ['RR-M35-34']): Promise<PaidOrder> {
   const headers = { Authorization: `Bearer test:${email}` };
   const ordered = await request.post(`/api/rider/events/${eventId}/orders`, { headers, data: {
     clientRequestId: requestId,
     selfRegistrationConfirmed: true,
     ...(creditId ? { creditId } : {}),
-    categoryIds: [config.categories.find((row) => row.timingCode === 'RR-M35-34')!.id],
+    categoryIds: timingCodes.map((code) => config.categories.find((row) => row.timingCode === code)!.id),
     rider: {
       firstName: 'Withdrawal', lastName: 'Credit', email, team: '', racingAge: 40, licenseCategory: '3', licenseType: 'annual',
       competitionClass: 'men', collegiateDivision: null, guardian: null, emergencyContact: { name: 'Pat Fictional', phone: '555-555-0188' },
@@ -56,7 +61,7 @@ async function payFor(request: APIRequestContext, eventId: string, config: Confi
   const paid = await request.post(`/api/orders/${held.id}/payment`, { headers, data: { attemptId: `pay-${requestId}`.slice(0, 64), outcome: 'success' } });
   expect(paid.status(), await paid.text()).toBe(200);
   const body = await paid.json();
-  return { id: body.id as string, totalCents: body.totalCents as number, entries: body.entries as { id: string }[], headers };
+  return { id: body.id as string, totalCents: body.totalCents as number, entries: body.entries as PaidOrder['entries'], headers };
 }
 
 function issue(request: APIRequestContext, eventUrl: string, entryId: string, requestId: string, headers?: Record<string, string>, expiresAt = EXPIRES_AT) {
@@ -239,4 +244,65 @@ test('keeps a duplicate charge refundable and counts only the original cash refu
   const hidden = await issue(page.request, real.eventUrl, 'entry_missing', 'withdrawal-real-event');
   expect(hidden.status(), await hidden.text()).toBe(409);
   expect((await hidden.json()).error).toBe('Credit issuance is available only for published fictional events using simulated payments.');
+});
+
+test('keeps the other entry refundable after one entry is settled in full', async ({ page }) => {
+  const { eventId, eventUrl, config } = await publishedDemo(page, HALF_CREDIT);
+  const email = `withdrawal-split-${eventId}@example.test`;
+  const order = await payFor(page.request, eventId, config, email, `withdrawal-split-${eventId}`.slice(0, 64), undefined, ['RR-M35-34', 'CR-M35-34']);
+  expect(order.entries.map((entry) => entry.code).sort()).toEqual(['CR-M35-34', 'RR-M35-34']);
+  const creditedEntry = order.entries.find((entry) => entry.code === 'RR-M35-34')!;
+  const otherEntry = order.entries.find((entry) => entry.code === 'CR-M35-34')!;
+  expect(creditedEntry.amountPaidCents).toBeGreaterThan(otherEntry.amountPaidCents);
+  expect(otherEntry.amountPaidCents).toBeGreaterThan(0);
+  expect(creditedEntry.amountPaidCents + otherEntry.amountPaidCents).toBe(order.totalCents);
+  expect((await page.request.post(`/api/order-entries/${creditedEntry.id}/withdraw`, { data: { reason: 'Fictional split withdrawal' } })).status()).toBe(200);
+
+  const issuedResponse = await issue(page.request, eventUrl, creditedEntry.id, 'withdrawal-split-once');
+  expect(issuedResponse.status(), await issuedResponse.text()).toBe(201);
+  const issued = await issuedResponse.json();
+  expect(issued.issuedCents).toBe(Math.round(creditedEntry.amountPaidCents / 2));
+  expect(issued.issuedCents).toBeLessThan(creditedEntry.amountPaidCents);
+
+  const fundsOf = async () => (await (await page.request.get(`/api/orders/${order.id}/refunds`)).json()) as {
+    payments: { kind: string; remainingCents: number; amountCents: number }[];
+  };
+  const before = await fundsOf();
+  const orderPay = before.payments.find((row) => row.kind === 'order');
+  expect(orderPay).toMatchObject({ amountCents: order.totalCents, remainingCents: otherEntry.amountPaidCents });
+  // The balance drops by the entry's paid amount. A partial credit would have left more cash.
+  expect(orderPay!.remainingCents).toBeLessThan(order.totalCents - issued.issuedCents);
+
+  const creditedCash = await page.request.post(`/api/orders/${order.id}/refunds`, { data: {
+    clientRequestId: 'cash-credited-entry', entryId: creditedEntry.id, paymentRef: null, amountCents: 100, reason: 'Fictional cash on the credited entry',
+  } });
+  expect(creditedCash.status(), await creditedCash.text()).toBe(409);
+  expect((await creditedCash.json()).error).toBe('This purchase was already returned as credit. It cannot also be refunded in cash.');
+  const over = await page.request.post(`/api/orders/${order.id}/refunds`, { data: {
+    clientRequestId: 'cash-over-remainder', entryId: null, paymentRef: null, amountCents: otherEntry.amountPaidCents + 1, reason: 'Fictional cash beyond the remainder',
+  } });
+  expect(over.status(), await over.text()).toBe(409);
+  expect((await over.json()).error).toBe('This purchase was already returned as credit. It cannot also be refunded in cash.');
+
+  await page.goto(`/#/events/${eventId}/registrations`);
+  await page.getByRole('button', { name: 'Refund Withdrawal Credit', exact: true }).click();
+  const form = page.getByRole('form', { name: 'Refund Withdrawal Credit' });
+  await expect(form.getByText(`Up to ${formatCents(otherEntry.amountPaidCents)}`)).toBeVisible();
+  await expect(form.getByRole('button', { name: 'Refund', exact: true })).toBeEnabled();
+  await form.getByLabel('For', { exact: true }).selectOption(creditedEntry.id);
+  await expect(form.getByLabel('Amount (USD)')).toHaveValue(formatCents(otherEntry.amountPaidCents).replace('$', ''));
+  await form.getByLabel('Reason for the refund (required)').fill('Fictional cash on the credited entry');
+  await form.getByRole('button', { name: 'Refund', exact: true }).click();
+  await expect(page.getByRole('alert')).toHaveText('This purchase was already returned as credit. It cannot also be refunded in cash.');
+
+  const within = await page.request.post(`/api/orders/${order.id}/refunds`, { data: {
+    clientRequestId: 'cash-within-remainder', entryId: null, paymentRef: null, amountCents: 100, reason: 'Fictional cash within the remainder',
+  } });
+  expect(within.status(), await within.text()).toBe(200);
+  const sibling = await page.request.post(`/api/orders/${order.id}/refunds`, { data: {
+    clientRequestId: 'cash-other-entry', entryId: otherEntry.id, paymentRef: null, amountCents: otherEntry.amountPaidCents - 100, reason: 'Fictional cash for the other entry',
+  } });
+  expect(sibling.status(), await sibling.text()).toBe(200);
+  const after = await fundsOf();
+  expect(after.payments.find((row) => row.kind === 'order')!.remainingCents).toBe(0);
 });
