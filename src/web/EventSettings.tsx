@@ -257,6 +257,17 @@ export function EventSettings({ draft }: { draft: Draft }) {
             Demo event: let testers register outside the registration windows (real events always enforce them)
           </label>
         )}
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={config.registration.riderTransfersEnabled === true}
+            onChange={(e) => {
+              const riderTransfersEnabled = e.target.checked;
+              update((c) => ({ ...c, registration: { ...c.registration, riderTransfersEnabled } }));
+            }}
+          />
+          Allow riders to transfer paid registrations to another person
+        </label>
         <RefundRulesEditor config={config} update={update} />
         <Field label="Other refund notes shown before payment (optional)" hint="Shown after the rules, for anything they do not cover.">
           {(id, d) => (
