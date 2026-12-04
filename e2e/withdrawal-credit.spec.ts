@@ -171,7 +171,8 @@ test('keeps a duplicate charge refundable and counts only the original cash refu
   const orderPay = funds.payments.find((row) => row.kind === 'order');
   const duplicate = funds.payments.find((row) => row.kind === 'duplicate');
   expect(orderPay, JSON.stringify(funds.payments)).toBeTruthy();
-  expect(orderPay!.remainingCents).toBe(orderPay!.amountCents - issued.issuedCents);
+  // The credited entry is settled in full, so this single-entry order has no cash left to refund.
+  expect(orderPay!.remainingCents).toBe(0);
   expect(duplicate).toMatchObject({ ref: 'pi_fictional_duplicate', amountCents: 1500, remainingCents: 1400 });
 
   const duplicateRefund = await page.request.post(`/api/orders/${order.id}/refunds`, { data: {
@@ -193,8 +194,8 @@ test('keeps a duplicate charge refundable and counts only the original cash refu
   await expect(payment).toContainText(`Duplicate charge · ${formatCents(1500)} · ${formatCents(1400)} left`);
   await form.getByLabel('Amount (USD)').fill('1.00');
   await form.getByLabel('Reason for the refund (required)').fill('Fictional cash after credit');
-  await form.getByRole('button', { name: 'Refund', exact: true }).click();
-  await expect(page.getByRole('alert').filter({ hasText: 'already returned as credit' })).toBeVisible();
+  // Nothing is left on the order payment, so the form does not offer a cash refund.
+  await expect(form.getByRole('button', { name: 'Refund', exact: true })).toBeDisabled();
 
   const funded = await payFor(page.request, eventId, config, email, `withdrawal-funded-${eventId}`.slice(0, 64), standaloneCreditId);
   const fundedEntry = funded.entries[0].id;

@@ -61,7 +61,7 @@ export function createRefunds(db: Db, provider: PaymentProvider, clock: () => Da
 
   /** Every payment that brought money in for this order, with what is left to refund on each. */
   async function paymentsOf(orderId: string): Promise<RefundablePayment[]> {
-    const order = await db.get<{ total_cents: number }>(`SELECT total_cents FROM orders WHERE id = $1`, [orderId]);
+    const order = await db.get<{ total_cents: number; quote_json: Quote }>(`SELECT total_cents, quote_json FROM orders WHERE id = $1`, [orderId]);
     if (!order) throw new HttpError(404, 'Order not found.');
     const attempts = await db.all<{ provider: RefundablePayment['provider']; provider_ref: string | null; amount_cents: number | null }>(
       `SELECT provider, provider_ref, amount_cents FROM payment_attempts
@@ -87,8 +87,12 @@ export function createRefunds(db: Db, provider: PaymentProvider, clock: () => Da
     }
     const refunds = await rowsOf(orderId);
     // Value already returned as credit from this purchase can no longer be refunded in cash.
-    const credited = Number((await db.get<{ cents: string }>(
-      'SELECT COALESCE(SUM(issued_cents), 0)::text AS cents FROM rider_credits WHERE source_order_id = $1', [orderId]))?.cents ?? 0);
+    // An entry returned as credit is settled in full: none of its paid amount can also come back as cash.
+    const creditedEntries = await db.all<{ category_id: string; original_category_id: string | null }>(`
+      SELECT DISTINCT e.id, e.category_id, e.original_category_id FROM rider_credits c
+      JOIN order_entries e ON e.id = c.source_entry_id WHERE c.source_order_id = $1
+    `, [orderId]);
+    const credited = creditedEntries.reduce((sum, entry) => sum + (paidLine(order.quote_json, entry)?.totalCents ?? 0), 0);
     return found
       .filter((p) => p.amountCents > 0)
       .map((p) => {
@@ -172,8 +176,10 @@ export function createRefunds(db: Db, provider: PaymentProvider, clock: () => Da
       if (payments.length === 0) throw new HttpError(409, 'No payment has arrived for this order, so there is nothing to refund.');
       const pay = input.paymentRef === null ? (payments.find((p) => p.kind === 'order') ?? payments[0]) : payments.find((p) => p.ref === input.paymentRef);
       if (!pay) throw new HttpError(404, 'That payment is not part of this order.');
-      // Never return the same value as both credit and cash. A separate duplicate charge is not that value.
-      if (pay.kind === 'order' && await db.get('SELECT 1 FROM rider_credits WHERE source_order_id = $1 AND ($2::text IS NULL OR source_entry_id = $2 OR source_entry_id IS NULL) LIMIT 1', [orderId, input.entryId])) {
+      // Never return the same value as both credit and cash. A credited entry takes no cash refund; a whole-order
+      // refund is capped below by remainingCents, which already excludes credited value. Duplicate charges are other money.
+      if (pay.kind === 'order' && await db.get('SELECT 1 FROM rider_credits WHERE source_order_id = $1 AND ($2::text IS NULL OR source_entry_id = $2) LIMIT 1', [orderId, input.entryId])
+        && (input.entryId || input.amountCents > pay.remainingCents)) {
         throw new HttpError(409, 'This purchase was already returned as credit. It cannot also be refunded in cash.');
       }
       if (scope === 'deferral' && pay.provider !== 'simulated') throw new HttpError(409, 'This deferral requires payment reconciliation.');
