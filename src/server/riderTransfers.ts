@@ -5,6 +5,7 @@ import { checkSelection, checkSignature, localNow, profileOf, riderDetailsSchema
 import { newId } from '../shared/factory';
 import type { Db } from './db';
 import { orderHasApprovedDeferral } from './deferralSettlement';
+import { omitStaffEmergencyContact } from './emergencyContacts';
 import { checkInCode } from './orders';
 import { eventLock, HttpError, liveEntrySql, type Repo } from './repo';
 
@@ -42,6 +43,24 @@ const acceptBody = z.object({
 }).strict();
 
 type AcceptRow = OfferRow & { order_id: string; event_id: string; offered_by: string | null; cancelled_at: string | null; accepted_at: string | null };
+
+type PreviousRecord = Record<string, unknown> & {
+  rider_json?: { emergencyContact?: unknown };
+  corrections?: { reason: string; changes_json: { field: string; before: string; after: string }[] }[];
+};
+
+/** The staff audit hides emergency contacts exactly as staff order views do (omitStaffEmergencyContact). */
+function redactPrevious(previous: PreviousRecord): PreviousRecord {
+  const shown = omitStaffEmergencyContact({
+    rider: previous.rider_json ?? {},
+    corrections: (previous.corrections ?? []).map((c) => ({ ...c, changes: c.changes_json })),
+  });
+  return {
+    ...previous,
+    rider_json: shown.rider,
+    corrections: shown.corrections?.map(({ changes, ...c }) => ({ ...c, changes_json: changes })),
+  };
+}
 
 /** Open offer for the order: not cancelled, not accepted and not expired at `at`. */
 const openOffer = (db: Db, orderId: string, at: string) =>
@@ -218,7 +237,7 @@ export function createRiderTransfers(db: Db, repo: Repo, clock: () => Date) {
         `SELECT id, order_id, recipient_email, offered_at, accepted_at, previous_json, accepted_version, accepted_terms_json
          FROM rider_transfers WHERE event_id = $1 AND accepted_at IS NOT NULL ORDER BY seq DESC`, [eventId]);
       return rows.map((r) => ({ id: r.id, orderId: r.order_id, recipientEmail: r.recipient_email, offeredAt: r.offered_at, acceptedAt: r.accepted_at,
-        previous: r.previous_json, acceptedVersion: r.accepted_version, acceptedTerms: r.accepted_terms_json }));
+        previous: redactPrevious(r.previous_json as PreviousRecord), acceptedVersion: r.accepted_version, acceptedTerms: r.accepted_terms_json }));
     },
 
     /** What the managing rider sees: an open offer, or whether one can be made and why not. */

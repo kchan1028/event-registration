@@ -205,6 +205,8 @@ describe('rider transfer offers', () => {
     // Organizers see the accepted transfer with what it replaced; the recipient cannot.
     const audit = (await s.app.inject({ method: 'GET', url: `/api/events/${s.eventId}/rider-transfers` })).json() as { id: string; previous: { corrections: { id: string }[] } }[];
     expect(audit).toMatchObject([{ id: offer.id, recipientEmail: RECIPIENT, previous: { rider_json: { firstName: 'Test' }, corrections: [{ id: 'rc_before_transfer' }] } }]);
+    // As in staff order views, the previous rider's emergency contact is not shown.
+    expect(JSON.stringify(audit)).not.toContain('Test Contact');
     expect((await s.app.inject({ method: 'GET', url: `/api/events/${s.eventId}/rider-transfers`, headers: recipient })).statusCode).toBe(404);
     // Money stays with whoever paid: the transferred entry is never returned as credit.
     const entryId = (await s.app.inject({ method: 'GET', url: `/api/orders/${s.orderId}`, headers: recipient })).json().entries[0].id as string;
