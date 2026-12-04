@@ -37,6 +37,12 @@ export function TransferAccept({ token }: { token: string }) {
       .then(async (offer) => {
         const event = offer.status === 'open' ? await api.publicEvent(offer.eventId) : null;
         if (!active) return;
+        // The offer and the terms must come from one publication; a republish in between reads both again.
+        if (event && event.publishedVersion !== offer.publishedVersion) {
+          if (reload < 3) setReload((n) => n + 1);
+          else setLoadError('The organizer is updating this event. Reload the page in a moment.');
+          return;
+        }
         setView(offer);
         setConfig(event?.config ?? null);
         setShownVersion((previous) => {
@@ -112,7 +118,7 @@ export function TransferAccept({ token }: { token: string }) {
         A rider is transferring their paid registration for <strong>{view.eventName}</strong> to you. There is no fee and nothing is charged.
         The offer is open until {formatDate(view.expiresAt.slice(0, 10))} UTC.
       </p>
-      <ul aria-label="Races on this registration">{view.categories.map((c) => <li key={c.id}>{c.name}</li>)}</ul>
+      <ul aria-label="Races on this registration">{categories.map((c) => <li key={c.id}>{c.name}</li>)}</ul>
       <form className="reg__form" onSubmit={(e) => { e.preventDefault(); void accept(); }}>
         <h2>Your details</h2>
         <p className="muted small">Signed in as {session.email}. That is the rider email on the registration.</p>
