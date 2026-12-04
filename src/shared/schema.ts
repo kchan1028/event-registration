@@ -117,6 +117,8 @@ export const MAX_PACKAGE_RACES = 10;
 
 export const registrationSettingsSchema = z.object({
   directDeferralsEnabled: z.boolean().optional(),
+  /** Riders may hand a paid registration to another person without organizer approval (product.md). Off unless set. */
+  riderTransfersEnabled: z.boolean().optional(),
   /** Lowest eligible rider rate wins; category scope follows structured eligibility. */
   riderRates: z.array(z.object({
     eligibility: eligibilityPathSchema,

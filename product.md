@@ -283,7 +283,7 @@ Status: Planned documentation only. The current app does not support time trials
 
 ### Rider self-service
 
-Status: Partly Implemented locally (November 27, 2026): rider withdrawal and category-change requests with organizer approval. Direct changes without approval and transfers to another person are Planned; open decisions: [direct rider withdrawal](#direct-rider-withdrawal-without-approval) and [transfer to another person](#rider-transfer-to-another-person); organizer transfers and withdrawals already exist in the local build.
+Status: Partly Implemented locally (November 27, 2026): rider withdrawal and category-change requests with organizer approval. Direct changes without approval are Planned; open decision: [direct rider withdrawal](#direct-rider-withdrawal-without-approval). Transfers to another person were decided December 4, 2026 and are being built ([rules](#rider-transfer-to-another-person)); organizer transfers and withdrawals already exist in the local build.
 
 Rider-requested withdrawal, first slice (Implemented locally: API, the rider's request on the receipt page, and the organizer's **Withdrawal requests** section in Registrations, where an owner or registration manager approves after a confirm step that says no refund is sent, or declines with a reason). Category-change requests (Implemented locally: API, the rider's **Ask to move** form on the receipt, and move requests in the organizer's Withdrawal requests section): the rider sees every category the entry could move to now, labeled with its code and race because categories in different races can share a name, each passing the organizer transfer checks (eligibility, capacity, waitlist, schedule conflicts, guardian waiver), with its price that day and the difference from what was paid, and asks to move with a reason. The request carries the category and price the rider saw; a change is refused for review. Approval runs the existing organizer transfer, which records the difference as owed or due; nothing is charged or refunded. One open request per entry, of either kind. A decline emails the rider that the entry was kept, without the organizer's reason, through the same test-mode rider email path as other notices; owners and registration managers see its delivery status under the declined request in the Withdrawal requests section and can retry an uncertain send, as for other rider emails. On the receipt, each paid, active entry offers **Ask to withdraw**, which shows the policy sentence and a reason field and then shows the request as waiting for the organizer; the kiosk and a junior viewing their own registration do not offer it. A signed-in rider who manages a paid order sees, for one paid, active entry, the amount paid and what the accepted refund policy would return that day, then asks to withdraw with a reason. This follows the organizer-approval path: an owner or registration manager approves, which runs the existing organizer withdrawal and records the change and the rider notice, or declines with a reason, which leaves the entry, payment and readiness unchanged. One request per entry can be open; an exact retry returns the same request. Approval never refunds or issues credit: a refund stays a separate finance step. The rider's request carries the category and policy amount they were shown; if the entry moved to another category or the policy step changed since (for example, a refund deadline passed), the request is refused so they can review the new amount. The saved request keeps that amount. Unpaid or inactive entries have no withdrawal preview. If the organizer transfers the entry to another category before deciding, approval is refused; the organizer declines and checks with the rider. A direct self-withdrawal without approval, category changes and transfers stay Planned.
 
@@ -355,7 +355,7 @@ Status: Implemented locally and verified with unit, API, and representative brow
 - Include fictional success, duplicate notification, declined/retried, expired hold, and unresolved-license examples. Keep payment, entry, waiver, and readiness states separate and label every payment as simulated.
 - Provide one-scenario and full-collection loaders. Reruns must not duplicate events or orders. Reset must delete only records owned by the generated case-study organization and preserve unrelated local data.
 - Use reserved example addresses and phone numbers. Never load real rider data, contact a provider, or create live charges.
-- Represent unsupported workflows as documented future requirements, not fake working states. Cross-event packages, automated waitlist delivery, real refunds, rider-to-rider transfers, provider/credit cancellation fulfillment, and approved post-order waiver resolution remain Planned; limited atomic simulated cancellation is documented below.
+- Represent unsupported workflows as documented future requirements, not fake working states. Cross-event packages, real refunds, rider-to-rider transfer acceptance, provider/credit cancellation fulfillment, and approved post-order waiver resolution remain Planned; limited atomic simulated cancellation is documented below.
 
 Acceptance: two independent builds produce equal configurations and stable IDs; the full collection loads and reruns safely; collection reset preserves an unrelated organization; pricing boundaries, eligibility, shared capacity, package totals, atomic reservation, duplicate requests/notifications, recovery states, and readiness transitions pass automated tests; browser tests complete a rider decline/retry purchase and organizer license-review/export journey and render empty and 120-category organizer states. Exact cases and expected outcomes are in [fixture documentation](docs/fixtures/README.md#generated-race-case-studies).
 
@@ -964,17 +964,18 @@ Revisit when the project owner says whether direct withdrawal is allowed and wha
 
 ### Rider transfer to another person
 
-Open, raised November 27, 2026; owner: project owner. The requirement allows a rider to transfer an entry to another person only under an explicit event policy, with the recipient's separate consent and eligibility, and a new waiver signed by the recipient. It does not say who may offer a transfer (every event, or only events that turn it on), whether a fee or price difference applies, whether the recipient must already have an account, or what happens to a bib already issued.
+Answered December 4, 2026 (raised November 27, 2026); owner: project owner. Asked "Can a rider transfer a paid entry to another rider without the organizer? Is there a transfer fee, and who pays? Do price differences get charged or refunded? Up to when before the race?", the owner answered "yes", "no transfer fee", "no" and "before registration close".
 
-Why it matters: a transfer changes who holds a paid place and who has signed the waiver. Each open point changes money, personal data, or race-day records.
+The remaining points were chosen by the author as defaults the owner can change:
 
-Provisional assumption: no rider-to-person transfer. Organizer category transfers of the same rider stay as they are.
+- The event turns transfers on (`riderTransfersEnabled`); it is off by default, as the requirement asks for an explicit event policy.
+- The rider who manages the order hands over the whole order. The rider is recorded on the order, so every entry on it moves together.
+- The recipient must sign in with the email the rider named, enter their own details, pass eligibility for every category on the order, and sign a new waiver. Nothing changes until they accept.
+- On acceptance the order moves to the recipient's account. The payment record is unchanged: no fee, no charge or refund of a price difference, and a later cash refund still goes back to the original payment. A transferred order cannot be turned into new credit, so money stays with whoever paid.
+- Allowed only while registration is open for every category on the order, before any check-in, before the race's start list is locked, with no open withdrawal, category-change or deferral request, and not for junior registrations. A bib assigned before race day stays with the entry.
+- An offer lasts seven days or until cancelled. The replaced rider details are kept in the transfer record for organizers.
 
-What can proceed: withdrawal requests and category-change requests for the same rider.
-
-Rider-initiated transfers to another person are outside the current local scope. Organizer category transfers for the same rider stay available.
-
-Revisit when the project owner sets the transfer policy: who may offer it, money, recipient account and consent, and bib handling.
+Status: offer and cancel are Implemented locally (API). Acceptance, the credit guard, the rider and recipient screens, and the organizer setting are Planned in the following changes.
 
 ### Passkeys as an organizer second factor
 
