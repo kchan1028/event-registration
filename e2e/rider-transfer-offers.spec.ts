@@ -257,7 +257,7 @@ test('an approved direct deferral blocks a transfer of either linked registratio
 function openRegistrationWindows(config: EventConfig) {
   for (const category of config.categories) {
     category.registration.opensAt = '2020-01-01T00:00';
-    category.registration.closesAt = '2028-12-31T23:59';
+    category.registration.closesAt = null; // open-ended, so the test never ages out
   }
 }
 
