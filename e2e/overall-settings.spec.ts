@@ -181,3 +181,20 @@ test('an organizer cannot add the same package combination twice and can remove 
   await expect(form.getByRole('listitem')).toHaveCount(1);
   await expect(form.getByRole('listitem')).toContainText(second.map((c) => c.name).join(' · '));
 });
+
+test('an organizer can enable and disable rider transfers in event setup', async ({ page }) => {
+  const { eventId, url } = await programWithRaces(page, 2);
+  await page.goto(`/#/events/${eventId}/setup`);
+  const transfers = page.getByRole('checkbox', { name: 'Allow riders to transfer paid registrations to another person' });
+  await expect(transfers).not.toBeChecked();
+
+  for (const enabled of [true, false]) {
+    await transfers.setChecked(enabled);
+    await expect.poll(async () => {
+      const { config } = await (await page.request.get(url)).json() as { config: EventConfig };
+      return config.registration.riderTransfersEnabled;
+    }).toBe(enabled);
+    await page.reload();
+    await expect(transfers).toBeChecked({ checked: enabled });
+  }
+});
