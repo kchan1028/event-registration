@@ -102,7 +102,8 @@ export function createWithdrawalRequests(db: Db, repo: Repo, orders: Orders, clo
   }
 
   /** What the accepted policy would return for this one paid, active entry today. Read-only; reserves nothing. */
-  async function preview(entryId: string): Promise<WithdrawalPolicyPreview> {
+  /** `forTransfer`: a category change, which drops the refund entitlement, so refund limits do not apply. */
+  async function preview(entryId: string, forTransfer = false): Promise<WithdrawalPolicyPreview> {
     const e = await facts(entryId);
     if (e.order_status !== 'confirmed' || e.entry_status !== 'confirmed') throw new HttpError(409, 'Only a paid, active entry can be withdrawn.');
     // A deferred entry's refund terms come from the original purchase; the organizer settles it through the linked workflow.
@@ -116,7 +117,7 @@ export function createWithdrawalRequests(db: Db, repo: Repo, orders: Orders, clo
     const entitlement = refundPolicyEntitlement(config.registration.refundRules, firstDay, onDate, amountPaidCents, 'withdrawal');
     // Money stays with whoever paid: a handed-over registration is never returned as credit, so do not offer a request staff
     // cannot fulfil. (Withdrawal terms return cash or credit; rider's choice exists only for organizer cancellation.)
-    if (entitlement?.returnAs === 'credit' && await orderWasTransferred(db, e.order_id)) {
+    if (!forTransfer && entitlement?.returnAs === 'credit' && await orderWasTransferred(db, e.order_id)) {
       throw new HttpError(409, 'This registration was transferred to you, and its refund terms return credit, which a transferred registration cannot receive. Ask the organizer.');
     }
     return {
@@ -247,7 +248,7 @@ export function createWithdrawalRequests(db: Db, repo: Repo, orders: Orders, clo
 
     /** Categories this paid entry could move to now, each passing every organizer transfer check. Read-only. */
     async transferOptions(entryId: string): Promise<{ from: WithdrawalPolicyPreview; options: TransferOption[] }> {
-      const from = { ...(await preview(entryId)), entitlement: null };
+      const from = { ...(await preview(entryId, true)), entitlement: null };
       const { config } = await repo.getPublished((await facts(entryId)).event_id);
       const options: TransferOption[] = [];
       for (const c of config.categories) {
@@ -283,7 +284,7 @@ export function createWithdrawalRequests(db: Db, repo: Repo, orders: Orders, clo
           }
           return toView(same);
         }
-        const from = { ...(await preview(entryId)), entitlement: null };
+        const from = { ...(await preview(entryId, true)), entitlement: null };
         if (await db.get(`SELECT 1 FROM withdrawal_requests WHERE entry_id = $1 AND status = 'open'`, [entryId])) {
           throw new HttpError(409, 'A request for this entry is already waiting for the organizer.');
         }

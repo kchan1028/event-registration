@@ -323,5 +323,7 @@ describe('rider transfer offers', () => {
     const preview = await s.app.inject({ method: 'GET', url: `/api/rider/order-entries/${entryId}/withdrawal`, headers: recipient });
     expect(preview.statusCode).toBe(409);
     expect(preview.json().error).toContain('cannot receive');
+    // A category change returns no money, so it stays available.
+    expect((await s.app.inject({ method: 'GET', url: `/api/rider/order-entries/${entryId}/transfer-options`, headers: recipient })).statusCode).toBe(200);
   });
 });
