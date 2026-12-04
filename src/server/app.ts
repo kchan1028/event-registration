@@ -746,9 +746,10 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
   // Stripe hosted Checkout (test mode): opens or reuses the order's payment page.
   app.post('/api/orders/:id/checkout-session', async (req) => {
     const { id } = idParam.parse(req.params);
-    return asOrderRider(me(req), { orderId: id }, async () => {
-      return payments.startCheckout(id);
-    });
+    // Not under the event lock: the Stripe call can be slow. The answer is a payment link with no rider details,
+    // and a transferred (already paid) order cannot start checkout.
+    await access.requireOrderAccess(me(req), { orderId: id }, { rider: true });
+    return payments.startCheckout(id);
   });
 
   app.post('/api/events/:id/cancellation-confirmation-preview', async (req) => {

@@ -194,7 +194,10 @@ export function createRiderTransfers(db: Db, repo: Repo, clock: () => Date) {
         const { version } = await repo.getPublished(row.event_id);
         await db.run(`UPDATE rider_transfers SET accepted_at = $2, accepted_by = $3, previous_json = $4, accepted_version = $5, accepted_terms_json = $6 WHERE id = $1`,
           [row.id, at, account.id, JSON.stringify({ ...before, entries: reviews, corrections }), version,
-            JSON.stringify({ waiverVersion: waiver.version, addenda: (submitted.acceptedTerms ?? []).filter((t) => categoryIds.includes(t.categoryId)) })]);
+            // checkExtras matched each accepted addendum to the publication; store the published terms, not the request's copy.
+            JSON.stringify({ waiverVersion: waiver.version, addenda: config.categories
+              .filter((c) => categoryIds.includes(c.id) && c.addendum)
+              .map((c) => ({ categoryId: c.id, title: c.addendum!.title, text: c.addendum!.text })) })]);
         return { orderId: row.order_id, accepted: true };
       });
     },
