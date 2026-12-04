@@ -196,6 +196,12 @@ describe('rider transfer offers', () => {
       await db.close();
     }
 
+    // No further payment is recorded against a handed-over order.
+    expect((await s.app.inject({ method: 'POST', url: `/api/orders/${s.orderId}/payment`, headers: recipient, payload: { attemptId: 'after-transfer-pay', outcome: 'success' } })).statusCode).toBe(409);
+    // Organizers see the accepted transfer with what it replaced; the recipient cannot.
+    const audit = (await s.app.inject({ method: 'GET', url: `/api/events/${s.eventId}/rider-transfers` })).json() as { id: string; previous: { corrections: { id: string }[] } }[];
+    expect(audit).toMatchObject([{ id: offer.id, recipientEmail: RECIPIENT, previous: { rider_json: { firstName: 'Test' }, corrections: [{ id: 'rc_before_transfer' }] } }]);
+    expect((await s.app.inject({ method: 'GET', url: `/api/events/${s.eventId}/rider-transfers`, headers: recipient })).statusCode).toBe(404);
     // Money stays with whoever paid: the transferred entry is never returned as credit.
     const entryId = (await s.app.inject({ method: 'GET', url: `/api/orders/${s.orderId}`, headers: recipient })).json().entries[0].id as string;
     expect((await s.app.inject({ method: 'POST', url: `/api/order-entries/${entryId}/withdraw`, payload: { reason: 'Fictional withdrawal' } })).statusCode).toBe(200);

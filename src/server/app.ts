@@ -47,7 +47,7 @@ import { createOrders, isLiveOrder, type Orders } from './orders';
 import { createPayments, paymentsFromEnv, publicAppUrl, type PaymentProvider } from './payments';
 import { createRefunds } from './refunds';
 import { createWaitlist, type Waitlist } from './waitlist';
-import { createRiderTransfers } from './riderTransfers';
+import { createRiderTransfers, orderWasTransferred } from './riderTransfers';
 import { createRepo, eventLock, HttpError, liveEntrySql, type Repo } from './repo';
 import { type OrganizerRiderEmailKind, checkedWebhookSecret, createMailer, emailFromEnv, emailWebhookSecretFromEnv, recordResendDelivery, ResendWebhookRejected, type EmailSender } from './email';
 import { createJuniors } from './juniors';
@@ -737,8 +737,10 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
       await access.requireOrderAccess(account, { orderId: id }, { rider: true });
       throw new HttpError(409, 'This build takes payment through Stripe test mode. Use the payment page.');
     }
-    return asOrderRider(account, id, () => {
+    return asOrderRider(account, id, async () => {
       const body = z.object({ attemptId: z.string().min(8).max(64), outcome: z.enum(['success', 'failure']) }).parse(req.body);
+      // The order was paid by someone else and handed over; no further payment is recorded against it.
+      if (await orderWasTransferred(db, id)) throw new HttpError(409, 'This registration was transferred to you and is already paid.');
       return orders.pay(id, body.attemptId, body.outcome);
     });
   });
@@ -1080,6 +1082,12 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
   app.post('/api/rider/orders/:id/transfer/:offerId/cancel', async (req) => {
     const { id, offerId } = z.object({ id: idStr, offerId: idStr }).parse(req.params);
     return asOrderRider(me(req), id, () => riderTransfers.cancel(id, offerId));
+  });
+
+  // Organizer audit of accepted transfers, including the replaced rider details, corrections and change reasons.
+  app.get('/api/events/:id/rider-transfers', async (req, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    return riderTransfers.listAccepted((await onEvent(req, 'entries.manage')).id);
   });
 
   // The recipient's side: only the account signed in with the named email sees or accepts the offer.
