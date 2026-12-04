@@ -153,12 +153,13 @@ describe('rider transfer offers', () => {
     // A racing age is required, so nobody of unknown age is recorded as an adult taking over.
     expect((await accept({ rider: { ...next, racingAge: null }, waiver })).statusCode).toBe(400);
     // The recipient may not race twice in one category, counting an ordinary order they placed for themselves.
-    const own = await s.app.inject({ method: 'POST', url: `/api/rider/events/${s.eventId}/orders`, headers: recipient, payload: { clientRequestId: 'transfer-own-0001', categoryIds: [s.cat.id], rider: next, waiver } });
+    // Booked for them by another account, with their email as the rider's.
+    const own = await s.app.inject({ method: 'POST', url: `/api/rider/events/${s.eventId}/orders`, headers: as('teammate@example.test'), payload: { clientRequestId: 'transfer-own-0001', categoryIds: [s.cat.id], rider: next, waiver } });
     expect(own.statusCode, own.body).toBe(201);
     const twice = await accept({ rider: next, waiver });
     expect(twice.statusCode).toBe(409);
     expect(twice.json().error).toContain('already have an entry');
-    expect((await s.app.inject({ method: 'POST', url: `/api/orders/${(own.json() as { id: string }).id}/cancel`, headers: recipient })).statusCode).toBe(200);
+    expect((await s.app.inject({ method: 'POST', url: `/api/orders/${(own.json() as { id: string }).id}/cancel`, headers: as('teammate@example.test') })).statusCode).toBe(200);
     // A category list other than the one on the offer is refused.
     const stale = await accept({ rider: next, waiver, categoryIds: ['cat_other'] });
     expect(stale.statusCode).toBe(409);
