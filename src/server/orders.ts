@@ -235,13 +235,18 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
         )
       ).map((r) => [r.order_id, r.provider]),
     );
-    const orderCredits = new Map((await db.all<{ order_id: string; reserved: string; redeemed: string; reserved_until: string | null }>(`
+    const orderCredits = new Map((await db.all<{ order_id: string; reserved: string; redeemed: string; reserved_until: string | null; restored: string }>(`
       SELECT e.order_id,
         MIN(r.expires_at) FILTER (WHERE r.released_at IS NULL AND r.redeemed_at IS NULL AND r.expires_at > $2) AS reserved_until,
         COALESCE(SUM(r.reserved_cents) FILTER (WHERE r.released_at IS NULL AND r.redeemed_at IS NULL AND r.expires_at > $2), 0)::text AS reserved,
-        COALESCE(SUM(r.reserved_cents) FILTER (WHERE r.released_at IS NULL AND r.redeemed_at IS NOT NULL), 0)::text AS redeemed
+        COALESCE(SUM(r.reserved_cents) FILTER (WHERE r.released_at IS NULL AND r.redeemed_at IS NOT NULL), 0)::text AS redeemed,
+        COALESCE(SUM(s.restored_cents) FILTER (WHERE r.released_at IS NULL AND r.redeemed_at IS NOT NULL), 0)::text AS restored
       FROM rider_credit_reservations r
       JOIN order_entries e ON e.id = r.entry_id
+      LEFT JOIN LATERAL (
+        SELECT SUM(returns.restored_cents) AS restored_cents FROM rider_credit_restorations returns
+        WHERE returns.credit_id = r.credit_id AND returns.entry_id = r.entry_id
+      ) s ON true
       WHERE e.order_id = ANY($1)
       GROUP BY e.order_id
     `, [ids, nowIso()])).map((row) => [row.order_id, row]));
@@ -286,6 +291,7 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
       const creditAllocation = activeCredit ? {
         reservedCents: Number(appliedCredit.reserved),
         redeemedCents: Number(appliedCredit.redeemed),
+        ...(Number(appliedCredit.restored) > 0 && { restoredCents: Number(appliedCredit.restored) }),
         cashPortionCents: row.total_cents - Number(appliedCredit.reserved) - Number(appliedCredit.redeemed),
         // The reservation can end before the hold when the credit itself expires first.
         ...(appliedCredit.reserved_until && { reservedUntil: appliedCredit.reserved_until }),

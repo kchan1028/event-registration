@@ -4,7 +4,7 @@ import { as } from './support/auth';
 import { testApp, testDatabaseUrl } from './support/db';
 import { openDb } from '../src/server/db';
 import { reserveDemoCredit, settleDemoCredit } from '../src/server/creditReservations';
-import { restoreDemoCredit } from '../src/server/creditRestoration';
+import { REFUND_TEMPLATES } from '../src/shared/refundPolicy';
 import { publishReviewed } from './support/publish';
 
 it('issues one fictional credit to a confirmed self-registering rider and refuses other callers', async () => {
@@ -14,7 +14,10 @@ it('issues one fictional credit to a confirmed self-registering rider and refuse
   const demo = await app.inject({ method: 'POST', url: '/api/demo' });
   const { eventId, organizationId } = demo.json<{ eventId: string; organizationId: string }>();
   const event = `/api/events/${eventId}`;
-  const { config } = (await app.inject({ url: event })).json<{ config: EventConfig }>();
+  const { config, revision } = (await app.inject({ url: event })).json<{ config: EventConfig; revision: number }>();
+  config.registration.refundRules = REFUND_TEMPLATES.credit_only.rules;
+  const configured = await app.inject({ method: 'PUT', url: `${event}/config`, payload: { config, revision } });
+  expect(configured.statusCode, configured.body).toBe(200);
   expect((await publishReviewed(app, event, { acknowledgeWarnings: true })).statusCode).toBe(200);
   const headers = as('credit-recipient@example.test');
   const person = {
@@ -105,6 +108,11 @@ it('issues one fictional credit to a confirmed self-registering rider and refuse
     expect(refunded.statusCode, refunded.body).toBe(409);
     expect(refunded.json().error).toContain('This order used credit');
 
+    const later = (await app.inject({ url: event })).json<{ config: EventConfig; revision: number }>();
+    later.config.registration.refundRules = REFUND_TEMPLATES.full_until_deadline.rules;
+    const newPolicy = await app.inject({ method: 'PUT', url: `${event}/config`, payload: later });
+    expect(newPolicy.statusCode, newPolicy.body).toBe(200);
+    expect((await publishReviewed(app, event, { acknowledgeWarnings: true, acknowledgeImpact: true })).statusCode).toBe(200);
     const secondIssue = await issue({ ...payload, requestId: 'second-demo-credit', cents: 2000 }, finance);
     expect(secondIssue.statusCode).toBe(201);
     const secondCreditId = secondIssue.json().id as string;
@@ -137,6 +145,31 @@ it('issues one fictional credit to a confirmed self-registering rider and refuse
     expect(mixedPaid.json()).toMatchObject({ status: 'confirmed', creditAllocation: { redeemedCents: 2000, cashPortionCents: 3000 } });
     expect(await db.get('SELECT amount_cents FROM payment_attempts WHERE id = $1', ['confirm-demo-mixed-credit']))
       .toEqual({ amount_cents: 3000 });
+
+    const mixedEntryId = mixedPaid.json().entries[0].id as string;
+    const withdrawMixed = await app.inject({
+      method: 'POST', url: `/api/order-entries/${mixedEntryId}/withdraw`, payload: { reason: 'Fictional mixed return' },
+    });
+    expect(withdrawMixed.statusCode, withdrawMixed.body).toBe(200);
+    const returnMixed = (requestId: string, amountCents: number) => app.inject({
+      method: 'POST', url: `${event}/demo-mixed-returns`, headers: finance,
+      payload: { requestId, amountCents, entryId: mixedEntryId, reason: 'Fictional proportional return' },
+    });
+    const firstReturns = await Promise.all([returnMixed('partial-return-one', 1250), returnMixed('partial-return-one', 1250)]);
+    expect(firstReturns.map((row) => row.statusCode).sort()).toEqual([200, 201]);
+    for (const row of firstReturns) expect(row.json()).toMatchObject({ cashCents: 750, creditCents: 500 });
+    expect((await returnMixed('partial-return-one', 1000)).statusCode).toBe(409);
+    const finalReturn = await returnMixed('partial-return-two', 3750);
+    expect(finalReturn.statusCode, finalReturn.body).toBe(201);
+    expect(finalReturn.json()).toMatchObject({ cashCents: 2250, creditCents: 1500 });
+    const returnedOrder = await app.inject({ url: `/api/orders/${mixedPaid.json().id}`, headers });
+    expect(returnedOrder.json().creditAllocation).toMatchObject({ restoredCents: 2000 });
+    expect(returnedOrder.json().refunds.reduce((sum: number, refund: { amountCents: number }) => sum + refund.amountCents, 0)).toBe(3000);
+    expect((await returnMixed('partial-return-three', 1)).statusCode).toBe(422);
+    expect(await db.get("SELECT SUM(amount_cents)::int AS total FROM refunds WHERE entry_id = $1 AND status = 'succeeded'", [mixedEntryId]))
+      .toEqual({ total: 3000 });
+    const fundedBalance = await app.inject({ url: '/api/rider/demo-credits', headers });
+    expect(fundedBalance.json()).toEqual(expect.arrayContaining([expect.objectContaining({ id: secondCreditId, availableCents: 2000 })]));
 
     // A failed credit order saved before declines cancelled it still holds its credit; it must read as closed.
     const legacyIssue = await issue({ ...payload, requestId: 'legacy-failed-credit', cents: 700 }, finance);
@@ -171,11 +204,20 @@ it('issues one fictional credit to a confirmed self-registering rider and refuse
     expect(lapsedPayment.statusCode).toBe(409);
 
     now = new Date('2027-03-01T20:00:00Z');
-    const restoration = { creditId, entryId, requestId: 'restore-one', cents: 3000 };
-    const restored = await Promise.all([restoreDemoCredit(db, restoration, now), restoreDemoCredit(db, restoration, now)]);
-    expect(restored.map((row) => row.reused).sort()).toEqual([false, true]);
-    await expect(restoreDemoCredit(db, { ...restoration, requestId: 'restore-too-much' }, now))
-      .rejects.toMatchObject({ status: 422 });
+    const returnCredit = (requestId: string, caller = finance) => app.inject({
+      method: 'POST', url: `/api/events/${eventIds[winner]}/demo-credit-returns`, headers: caller,
+      payload: { entryId, requestId },
+    });
+    expect((await returnCredit('restore-one')).statusCode).toBe(404);
+    const withdrawn = await app.inject({
+      method: 'POST', url: `/api/order-entries/${entryId}/withdraw`, payload: { reason: 'Fictional credit withdrawal' },
+    });
+    expect(withdrawn.statusCode, withdrawn.body).toBe(200);
+    expect((await returnCredit('restore-one', headers)).statusCode).toBe(404);
+    const restored = await Promise.all([returnCredit('restore-one'), returnCredit('restore-one')]);
+    expect(restored.map((row) => row.statusCode).sort()).toEqual([200, 201]);
+    for (const row of restored) expect(row.json()).toMatchObject({ restoredCents: 5000 });
+    expect((await returnCredit('restore-too-much')).statusCode).toBe(422);
     expect(await db.get('SELECT expires_at FROM rider_credits WHERE id = $1', [creditId]))
       .toEqual({ expires_at: '2027-03-01T19:00:00.000Z' });
     const afterExpiry = await hold('after-original-credit-expiry', eventId, config, creditId);

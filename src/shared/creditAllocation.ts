@@ -26,3 +26,17 @@ export function allocateCredit(
   const creditCents = availableCents - remaining;
   return { lines, creditCents, cashCents: quote.totalCents - creditCents };
 }
+
+/** Split a return by original entry funding. Round the cumulative credit total for repeat-safe partial returns. */
+export function proportionalEntryRefund(input: {
+  entryCents: number;
+  originalCreditCents: number;
+  priorCashCents: number;
+  priorCreditCents: number;
+  amountCents: number;
+}): { cashCents: number; creditCents: number } {
+  const totalReturned = input.priorCashCents + input.priorCreditCents + input.amountCents;
+  const creditTarget = Math.round(totalReturned * input.originalCreditCents / input.entryCents);
+  const creditCents = creditTarget - input.priorCreditCents;
+  return { cashCents: input.amountCents - creditCents, creditCents };
+}

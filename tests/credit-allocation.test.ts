@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { allocateCredit } from '../src/shared/creditAllocation';
+import { allocateCredit, proportionalEntryRefund } from '../src/shared/creditAllocation';
 import { buildBerkeleyOmniumEvent } from '../src/shared/berkeleyOmnium';
 import { quote } from '../src/shared/pricing';
 
@@ -29,4 +29,16 @@ it('leaves unavailable categories payable in cash and can use a partial balance'
   });
   expect(allocateCredit(weekend, 3000, new Set())).toEqual({ lines: [], creditCents: 0, cashCents: 13000 });
   expect(allocateCredit(weekend, 13000, new Set(categoryIds)).cashCents).toBe(0);
+});
+
+it('rounds mixed refunds cumulatively and returns exactly the original sources at the full amount', () => {
+  const entryCents = 7;
+  const originalCreditCents = 3;
+  const funding = { entryCents, originalCreditCents };
+  const first = proportionalEntryRefund({ ...funding, priorCashCents: 0, priorCreditCents: 0, amountCents: 1 });
+  const second = proportionalEntryRefund({ ...funding, priorCashCents: first.cashCents, priorCreditCents: first.creditCents, amountCents: 1 });
+  const returned = { cashCents: first.cashCents + second.cashCents, creditCents: first.creditCents + second.creditCents };
+  expect(returned).toEqual(proportionalEntryRefund({ ...funding, priorCashCents: 0, priorCreditCents: 0, amountCents: 2 }));
+  const last = proportionalEntryRefund({ ...funding, priorCashCents: returned.cashCents, priorCreditCents: returned.creditCents, amountCents: 5 });
+  expect([returned.cashCents + last.cashCents, returned.creditCents + last.creditCents]).toEqual([4, 3]);
 });

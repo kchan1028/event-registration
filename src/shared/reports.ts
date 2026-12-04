@@ -46,6 +46,7 @@ export interface MoneySummary {
   receivedCents: number;
   cashPortionCents: number;
   creditRedeemedCents: number;
+  creditRestoredCents: number;
   /** Active refunds of order money (asked for, on the way, or done). */
   refundedCents: number;
   /** Active refunds of a second, duplicate charge. They return extra money, not order money. */
@@ -122,7 +123,7 @@ export function eventSummary(orders: readonly SummaryOrder[], riderKey: (orderId
   let licenseReviews = 0;
   const waitlist: Record<WaitlistStatus, number> = { waiting: 0, offered: 0, expired: 0, accepted: 0, removed: 0 };
   for (const w of waitlistStatuses) waitlist[w]++;
-  const money: MoneySummary = { entryPriceCents: 0, discountCents: 0, feeCents: 0, receivedCents: 0, cashPortionCents: 0, creditRedeemedCents: 0, refundedCents: 0, duplicateChargeRefundedCents: 0, netCents: 0, needsAttention: { orders: 0, cents: 0 } };
+  const money: MoneySummary = { entryPriceCents: 0, discountCents: 0, feeCents: 0, receivedCents: 0, cashPortionCents: 0, creditRedeemedCents: 0, creditRestoredCents: 0, refundedCents: 0, duplicateChargeRefundedCents: 0, netCents: 0, needsAttention: { orders: 0, cents: 0 } };
 
   for (const o of orders) {
     if (o.status === 'confirmed') counts.confirmed++;
@@ -164,6 +165,7 @@ export function eventSummary(orders: readonly SummaryOrder[], riderKey: (orderId
       const redeemed = o.creditAllocation?.redeemedCents ?? 0;
       money.cashPortionCents += o.totalCents - redeemed;
       money.creditRedeemedCents += redeemed;
+      money.creditRestoredCents += o.creditAllocation?.restoredCents ?? 0;
     }
     for (const r of o.refunds) {
       if (!ACTIVE_REFUND_STATUSES.includes(r.status)) continue;
@@ -225,7 +227,7 @@ export function financeSummaryCsv(summary: EventSummary, eventId: string, genera
       discount: money.discountCents,
       fee: money.feeCents,
       received: money.receivedCents,
-      ...(money.creditRedeemedCents > 0 ? { cash_portion: money.cashPortionCents, credit_redeemed: money.creditRedeemedCents } : {}),
+      ...(money.creditRedeemedCents > 0 ? { cash_portion: money.cashPortionCents, credit_redeemed: money.creditRedeemedCents, credit_restored: money.creditRestoredCents } : {}),
       refunded: money.refundedCents,
       duplicate_charge_refunded: money.duplicateChargeRefundedCents,
       net: money.netCents,

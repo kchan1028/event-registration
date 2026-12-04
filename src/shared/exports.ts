@@ -37,7 +37,7 @@ export interface ExportOrder {
   waiver: { signatureName: string };
   quote: Quote;
   totalCents: number;
-  creditAllocation?: { redeemedCents: number; cashPortionCents: number };
+  creditAllocation?: { redeemedCents: number; cashPortionCents: number; restoredCents?: number };
   couponCode: string | null;
   entries: ExportEntry[];
   /** Answers to per-category questions; exported on that category's entry row. */

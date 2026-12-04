@@ -1095,6 +1095,30 @@ export const MIGRATIONS: string[] = [
   );
   CREATE INDEX rider_credit_restorations_by_entry ON rider_credit_restorations (credit_id, entry_id);
   `,
+  // 75: record the staff account that approved a credit return.
+  `ALTER TABLE rider_credit_restorations ADD COLUMN restored_by_account_id text REFERENCES accounts(id);`,
+  // 76: link the cash and credit portions of one repeat-safe mixed refund.
+  `
+  CREATE TABLE demo_credit_refunds (
+    credit_id text NOT NULL,
+    entry_id text NOT NULL,
+    request_id text NOT NULL CHECK (length(request_id) BETWEEN 1 AND 120),
+    issued_by_account_id text NOT NULL REFERENCES accounts(id),
+    requested_at timestamptz NOT NULL,
+    reason text NOT NULL CHECK (length(btrim(reason)) BETWEEN 1 AND 500),
+    cash_cents integer NOT NULL CHECK (cash_cents >= 0),
+    credit_cents integer NOT NULL CHECK (credit_cents >= 0),
+    cash_refund_id text REFERENCES refunds(id),
+    credit_restoration_request_id text,
+    PRIMARY KEY (credit_id, request_id),
+    FOREIGN KEY (credit_id, entry_id) REFERENCES rider_credit_reservations (credit_id, entry_id),
+    FOREIGN KEY (credit_id, credit_restoration_request_id) REFERENCES rider_credit_restorations (credit_id, request_id),
+    CHECK (cash_cents > 0 OR credit_cents > 0),
+    CHECK ((cash_cents > 0) = (cash_refund_id IS NOT NULL)),
+    CHECK ((credit_cents > 0) = (credit_restoration_request_id IS NOT NULL))
+  );
+  CREATE INDEX demo_credit_refunds_by_entry ON demo_credit_refunds (entry_id);
+  `,
 ];
 
 /** timestamptz values come back as ISO 8601 UTC strings instead of Date objects. */
