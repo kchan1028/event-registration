@@ -575,7 +575,7 @@ Priority: P2. Estimates follow pilot evidence.
 
 Planned expansion and candidate improvements; sequence within this phase depends on pilot evidence:
 
-1. Automated waitlist offers with expiring reservations and explicit payment consent.
+1. Automated waitlist offers with expiring reservations and explicit payment consent. Started December 4, 2026: opt-in automatic offers to the next rider in line are Implemented locally in the server ([product rule](product.md#3-capacity-and-entry-integrity)); the rider still pays through the offer link, and the category-editor control is next.
 2. Broader self-service and participant-to-participant transfers beyond the core Phase 2 policy flow, with recipient consent and new waivers.
 3. Cross-organization bundles and season passes: explicit race list, participating-organizer approvals, fixed pricing and financial allocations, all-component reservations, per-organization data isolation, Stripe reconciliation, partial-cancellation policies, and repeat-safe fulfillment. Extend credits/deferrals across organizations only after every affected organization agrees to eligibility, liability, funding, reporting, and settlement rules; never treat a credit as reserved race capacity. First settle the multi-organization merchant/Connect model in a further ADR. Verify two organizations selling one pass without overselling, duplicate payouts, or unauthorized data access.
 4. Referral promotions, count-based price tiers, and reusable season bib assignments.

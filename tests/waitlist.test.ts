@@ -17,7 +17,7 @@ type Entry = { id: string; status: string; position: number | null; offerToken: 
 async function setup(email?: EmailSender) {
   let now = new Date('2027-03-01T18:00:00Z');
   const databaseUrl = await testDatabaseUrl();
-  const { app } = await testApp({ databaseUrl, now: () => now, holdMinutes: 10, email, appUrl: 'https://registration.example.test' });
+  const { app, waitlist } = await testApp({ databaseUrl, now: () => now, holdMinutes: 10, email, appUrl: 'https://registration.example.test' });
   const { eventId } = (await app.inject({ method: 'POST', url: '/api/demo' })).json() as { eventId: string };
   const get = async () => (await app.inject({ method: 'GET', url: `/api/events/${eventId}` })).json() as { config: EventConfig; revision: number; entries: { categoryId: string }[] };
   let ev = await get();
@@ -27,12 +27,13 @@ async function setup(email?: EmailSender) {
   if (!ev.entries.some((e) => e.categoryId === cat.id)) await app.inject({ method: 'POST', url: `/api/events/${eventId}/test-entries`, payload: { categoryId: cat.id, count: 1 } });
   ev = await get();
   const used = ev.entries.filter((e) => e.categoryId === cat.id).length;
-  const setCap = async (cap: number, waitlistEnabled = true) => {
+  const setCap = async (cap: number, waitlistEnabled = true, waitlistAutoOffer = false) => {
     const cur = await get();
     const config = structuredClone(cur.config);
     const c = config.categories.find((x) => x.id === cat.id)!;
     c.cap = cap;
     c.waitlistEnabled = waitlistEnabled;
+    c.waitlistAutoOffer = waitlistAutoOffer;
     // Keep the start group and pools from limiting below the cap.
     const sg = config.startGroups.find((g) => g.id === c.startGroupId);
     if (sg) sg.fieldLimit = null;
@@ -55,7 +56,7 @@ async function setup(email?: EmailSender) {
   const remove = (id: string) => app.inject({ method: 'POST', url: `/api/events/${eventId}/waitlist/${id}/remove` });
   const publicEvent = async () => (await app.inject({ method: 'GET', url: `/api/public/events/${eventId}` })).json() as { remaining: Record<string, number | null>; waitlist: Record<string, { waiting: number }> };
   const advanceHours = (h: number) => (now = new Date(now.getTime() + h * 3_600_000));
-  return { app, databaseUrl, now: () => now, eventId, cat, used, setCap, order, pay, join, list, offer, remove, publicEvent, advanceHours };
+  return { app, waitlist, databaseUrl, now: () => now, eventId, cat, used, setCap, order, pay, join, list, offer, remove, publicEvent, advanceHours };
 }
 
 describe('waitlist rules', () => {
@@ -261,6 +262,49 @@ describe('organizer-managed waitlist API', () => {
     expect((await s.list()).find((e) => e.id === a.id)?.status).toBe('expired');
     expect((await s.order({ offerToken: offered.offerToken })).statusCode).toBe(409); // expired link
     expect((await s.offer(b.id)).statusCode).toBe(200);
+  });
+
+  it('offers freed places automatically, in order, only where the organizer turned it on', async () => {
+    const s = await setup();
+    const a = (await s.join(joiner(1))).json() as Entry;
+    const b = (await s.join(joiner(2))).json() as Entry;
+    const c = (await s.join(joiner(3))).json() as Entry;
+    const statusOf = async () => Object.fromEntries((await s.list()).map((e) => [e.id, e.status]));
+
+    // Off by default: a freed place waits for the organizer.
+    await s.setCap(s.used + 1);
+    expect(await s.waitlist.autoOfferDue()).toBe(0);
+    expect((await statusOf())[a.id]).toBe('waiting');
+
+    // On: the first rider in line gets the place, with the same 24-hour hold, and nobody behind is offered without room.
+    await s.setCap(s.used + 1, true, true);
+    expect(await s.waitlist.autoOfferDue()).toBe(1);
+    expect(await statusOf()).toMatchObject({ [a.id]: 'offered', [b.id]: 'waiting', [c.id]: 'waiting' });
+    expect(await s.waitlist.autoOfferDue()).toBe(0);
+
+    // When that offer expires, the place goes to the next rider; two more places go to the rest in order.
+    s.advanceHours(24);
+    expect(await s.waitlist.autoOfferDue()).toBe(1);
+    expect(await statusOf()).toMatchObject({ [a.id]: 'expired', [b.id]: 'offered', [c.id]: 'waiting' });
+    await s.setCap(s.used + 2, true, true);
+    expect(await s.waitlist.autoOfferDue()).toBe(1);
+    expect((await statusOf())[c.id]).toBe('offered');
+  });
+
+  it('never skips a rider in line who cannot be offered a place now', async () => {
+    const s = await setup();
+    const a = (await s.join(joiner(1))).json() as Entry;
+    const b = (await s.join(joiner(2))).json() as Entry;
+    await s.setCap(s.used + 2, true, true);
+    // Registration closes before the worker runs: nobody is offered, so the organizer decides.
+    const ev = (await s.app.inject({ method: 'GET', url: `/api/events/${s.eventId}` })).json() as { config: EventConfig; revision: number };
+    const config = structuredClone(ev.config);
+    config.registration.demoIgnoreWindows = false;
+    config.categories.find((x) => x.id === s.cat.id)!.registration.closesAt = '2027-03-01T08:00';
+    expect((await s.app.inject({ method: 'PUT', url: `/api/events/${s.eventId}/config`, payload: { revision: ev.revision, config } })).statusCode).toBe(200);
+    expect((await publishReviewed(s.app, `/api/events/${s.eventId}`, { acknowledgeWarnings: true, acknowledgeImpact: true })).statusCode).toBe(200);
+    expect(await s.waitlist.autoOfferDue()).toBe(0);
+    expect((await s.list()).filter((e) => [a.id, b.id].includes(e.id)).map((e) => e.status)).toEqual(['waiting', 'waiting']);
   });
 
   it('removing the last waiting rider puts the category back on public sale', async () => {

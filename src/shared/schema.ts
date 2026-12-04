@@ -78,6 +78,8 @@ export const categorySchema = z.object({
   startGroupId: id.nullable(),
   /** Organizer-managed waitlist when the category is full (product.md capacity rules). Off unless set. */
   waitlistEnabled: z.boolean().optional(),
+  /** With the waitlist on, freed places are offered to the next rider in line without the organizer (product.md). Off unless set. */
+  waitlistAutoOffer: z.boolean().optional(),
   /** Extra questions riders in this category answer at checkout. Free text when there are no options. */
   questions: z
     .array(z.object({ id, label: z.string().max(120), required: z.boolean(), options: z.array(z.string().trim().min(1).max(60)).max(10) }))
