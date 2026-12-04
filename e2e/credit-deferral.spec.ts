@@ -386,6 +386,12 @@ test('credit deferral stays closed until the purchased registration allows it, a
   const headers = { Authorization: `Bearer test:${email}` };
   const held = await placeOrder(page.request, eventId, config, email, `credit-deferral-closed-${eventId}`, ['RR-M35-34']);
   const blocked = await payOrder(page.request, held.orderId, headers, `credit-deferral-closed-${eventId}`);
+  const closedStatus = await page.request.get(creditUrl(blocked.entries[0].id), { headers });
+  const closedStatusText = await closedStatus.text();
+  expect(closedStatus.status(), closedStatusText).toBe(200);
+  expect(JSON.parse(closedStatusText)).toEqual({
+    status: 'none', eligible: false, entryCents: blocked.entries[0].amountPaidCents, reason: 'This purchase did not allow deferral.',
+  });
   const closed = await ask(page.request, blocked.entries[0].id, headers, blocked.entries[0].amountPaidCents);
   expect(closed.status()).toBe(409);
   expect((await closed.json()).error).toBe('This purchase did not allow deferral.');
@@ -494,6 +500,12 @@ test('approval waits for staff to confirm no later place, and credit or a prior 
   const fundedHeld = await placeOrder(page.request, eventId, config, email, `credit-deferral-funded-${eventId}`, ['RR-D23'], undefined, creditId);
   const funded = await payOrder(page.request, fundedHeld.orderId, headers, `credit-deferral-funded-${eventId}`);
   expect(funded.entries[0].amountPaidCents).toBeGreaterThan(0);
+  const fundedStatus = await page.request.get(creditUrl(funded.entries[0].id), { headers });
+  const fundedStatusText = await fundedStatus.text();
+  expect(fundedStatus.status(), fundedStatusText).toBe(200);
+  expect(JSON.parse(fundedStatusText)).toEqual({
+    status: 'none', eligible: false, entryCents: funded.entries[0].amountPaidCents, reason: CREDIT_PURCHASE_MESSAGE,
+  });
   const fundedAsk = await ask(page.request, funded.entries[0].id, headers, funded.entries[0].amountPaidCents);
   expect(fundedAsk.status(), await fundedAsk.text()).toBe(409);
   expect((await fundedAsk.json()).error).toBe(CREDIT_PURCHASE_MESSAGE);
