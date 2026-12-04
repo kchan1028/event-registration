@@ -276,6 +276,16 @@ export function financeSummaryCsv(summary: EventSummary, eventId: string, genera
       }, 'usd_cents');
     }
     if (unallocatedOrderRefunds > 0) add('event', eventId, '', { unallocated_order_refunds: unallocatedOrderRefunds }, 'usd_cents');
+
+    // Safety check for the final reconciliation: value returned (cash refunds plus restored credit) must never exceed
+    // what the order was accepted for. Checkout and refund guards prevent it; this surfaces any record that slipped by.
+    const exceptions = orders.flatMap((order) => {
+      const returned = order.refunds.filter((r) => !r.duplicateCharge && ACTIVE_REFUND_STATUSES.includes(r.status)).reduce((sum, r) => sum + r.amountCents, 0)
+        + (order.creditAllocation?.restoredCents ?? 0);
+      return returned > order.totalCents ? [{ id: order.id, excess: returned - order.totalCents }] : [];
+    });
+    add('event', eventId, '', { orders_returned_over_accepted: exceptions.length });
+    for (const { id, excess } of exceptions.sort((a, b) => a.id.localeCompare(b.id))) add('order_exception', id, '', { returned_over_accepted: excess }, 'usd_cents');
   }
   return writeCsv(rows);
 }
