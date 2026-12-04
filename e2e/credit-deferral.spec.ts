@@ -2,6 +2,7 @@
 // @covers src/server/app.ts
 // @covers src/server/db.ts
 // @covers src/server/refunds.ts
+import { creditDeferralExpiry } from '../src/server/creditDeferral';
 import type { APIRequestContext } from '@playwright/test';
 import { expect, test, type Page } from './fixtures';
 import { publishReviewed } from './support/publish';
@@ -41,16 +42,6 @@ function category(config: Config, timingCode: string) {
   const found = config.categories.find((item) => item.timingCode === timingCode);
   if (!found) throw new Error(`Missing ${timingCode}`);
   return found;
-}
-
-/** The approval clock, recovered from a 12-month expiry that clamps to the month's last day. */
-function approvedAtMillis(expiresAt: string) {
-  const expires = new Date(expiresAt);
-  const approved = new Date(Date.UTC(expires.getUTCFullYear(), expires.getUTCMonth() - 12, 1,
-    expires.getUTCHours(), expires.getUTCMinutes(), expires.getUTCSeconds(), expires.getUTCMilliseconds()));
-  const lastDay = new Date(Date.UTC(approved.getUTCFullYear(), approved.getUTCMonth() + 1, 0)).getUTCDate();
-  approved.setUTCDate(Math.min(expires.getUTCDate(), lastDay));
-  return approved.getTime();
 }
 
 async function publishedDemo(page: Page, alter: (config: Config) => void = () => {}) {
@@ -180,7 +171,6 @@ test('staff issue one 12-month credit after the rider acknowledges a cash-paid e
     await anonymous.close();
   }
 
-  const before = Date.now();
   const requested = await requestOf(riderHeaders);
   const requestedText = await requested.text();
   expect(requested.status(), requestedText).toBe(201);
@@ -212,7 +202,9 @@ test('staff issue one 12-month credit after the rider acknowledges a cash-paid e
     data: { reason: 'Fictional finance cannot decline' },
   })).status()).toBe(403);
 
+  const approvalStart = new Date();
   const [firstApproval, secondApproval] = await Promise.all([approve(), approve()]);
+  const approvalEnd = new Date();
   const firstText = await firstApproval.text();
   const secondText = await secondApproval.text();
   expect(firstApproval.status(), firstText).toBe(200);
@@ -223,8 +215,9 @@ test('staff issue one 12-month credit after the rider acknowledges a cash-paid e
   expect(approved).toMatchObject({
     id: requestId, status: 'approved', issuedCents: entry.amountPaidCents, creditId: expect.stringMatching(/^credit_[0-9a-f]{12}$/),
   });
-  expect(Math.abs(approvedAtMillis(approved.expiresAt) - before)).toBeLessThan(15_000);
-  expect(approved.expiresAt > new Date(before).toISOString()).toBe(true);
+  // Expiry is twelve calendar months after approval (clamped at month end), so check it forward from the approval window.
+  expect(approved.expiresAt >= creditDeferralExpiry(new Date(approvalStart.getTime() - 1000)).toISOString()).toBe(true);
+  expect(approved.expiresAt <= creditDeferralExpiry(new Date(approvalEnd.getTime() + 1000)).toISOString()).toBe(true);
   const financeReplay = await approve(financeHeaders);
   expect(financeReplay.status(), await financeReplay.text()).toBe(200);
   expect(await financeReplay.json()).toEqual(approved);
