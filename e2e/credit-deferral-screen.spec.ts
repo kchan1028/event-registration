@@ -2,7 +2,7 @@
 // @covers src/web/Register.tsx
 // @covers src/web/api.ts
 import type { Browser, Page } from '@playwright/test';
-import { formatDollars } from '../src/shared/format';
+import { formatDate, formatDollars } from '../src/shared/format';
 import { expect, test } from './fixtures';
 import { publishReviewed } from './support/publish';
 
@@ -125,10 +125,14 @@ test('a rider defers a paid entry as credit only after ticking the no-place ackn
 
     const [request] = await (await page.request.get(`${eventUrl}/demo-credit-deferral-requests`)).json();
     const approved = await page.request.post(`${eventUrl}/demo-credit-deferral-requests/${request.id}/approve`, { data: { confirmNoSuitablePlace: true } });
-    expect(approved.status(), await approved.text()).toBe(200);
+    const approvedText = await approved.text();
+    expect(approved.status(), approvedText).toBe(200);
+    const { expiresAt } = JSON.parse(approvedText) as { expiresAt: string };
     await rider.reload();
+    const credited = rider.getByRole('status').filter({ hasText: 'Deferred as credit' });
     await expect(rider.getByText(`Deferred as credit: ${formatDollars(amount)} toward a later event by this organizer`, { exact: false })).toBeVisible();
-    await expect(rider.getByRole('status').filter({ hasText: 'Deferred as credit' })).toContainText('usable until');
+    await expect(credited).toContainText('usable until');
+    await expect(credited).toHaveText(`Deferred as credit: ${formatDollars(amount)} toward a later event by this organizer, usable until ${formatDate(expiresAt.slice(0, 10))} UTC.`);
   } finally {
     await context.close();
   }
@@ -180,6 +184,81 @@ test('a sent credit deferral stays waiting when the later status read fails', { 
     ]);
   } finally {
     releasePost();
+    await context.close();
+  }
+});
+
+test('a lost credit deferral response shows the saved request instead of an error', async ({ page, browser, baseURL }) => {
+  const { eventId, eventUrl, config } = await publishedDeferral(page);
+  const category = config.categories.find((row) => row.timingCode === 'RR-M35-34')!;
+  const { email, headers, orderId, order } = await payCategories(page, eventId, config, 'defer-lost-response', ['RR-M35-34']);
+  const entry = order.entries[0];
+  const { context, rider } = await openRider(browser, baseURL, email, headers);
+  await rider.route(STATUS_URL, async (route) => {
+    if (route.request().method() !== 'POST') {
+      await route.continue();
+      return;
+    }
+    // The server saved the request; the browser never receives that response.
+    const saved = await route.fetch();
+    expect(saved.status()).toBe(201);
+    await route.abort('failed');
+  });
+  try {
+    await rider.goto(`/#/orders/${orderId}`);
+    await rider.getByRole('button', { name: `Ask to defer ${category.name} as credit` }).click();
+    const panel = rider.getByRole('group', { name: `Defer ${category.name} as credit` });
+    await panel.getByLabel(ACKNOWLEDGEMENT).check();
+    await panel.getByRole('button', { name: 'Send request' }).click();
+    await expect(rider.getByRole('status').filter({ hasText: 'not decided yet' })).toHaveText(`You asked to defer ${category.name} as credit. The organizer has not decided yet, and this entry still races until they do.`);
+    await expect(rider.getByRole('alert')).toHaveCount(0);
+    await expect(rider.getByRole('button', { name: 'Send request' })).toHaveCount(0);
+    await expect(rider.getByRole('button', { name: `Ask to defer ${category.name} as credit` })).toHaveCount(0);
+    expect(await (await page.request.get(`${eventUrl}/demo-credit-deferral-requests`)).json()).toEqual([
+      expect.objectContaining({ sourceEntryId: entry.id, entryCents: entry.amountPaidCents }),
+    ]);
+  } finally {
+    await context.close();
+  }
+});
+
+test('a refused credit deferral stops offering the request once the entry is no longer eligible', async ({ page, browser, baseURL }) => {
+  const { eventId, eventUrl, config } = await publishedDeferral(page);
+  const category = config.categories.find((row) => row.timingCode === 'RR-M35-34')!;
+  const paid = await payCategories(page, eventId, config, 'defer-became-ineligible', ['RR-M35-34']);
+  const entry = paid.order.entries[0];
+  const { context, rider } = await openRider(browser, baseURL, paid.email, paid.headers);
+  const blocked = 'The rider has an open withdrawal or transfer request for this entry. Resolve it first.';
+  try {
+    await rider.goto(`/#/orders/${paid.orderId}`);
+    await rider.getByRole('button', { name: `Ask to defer ${category.name} as credit` }).click();
+    const panel = rider.getByRole('group', { name: `Defer ${category.name} as credit` });
+    await panel.getByLabel(ACKNOWLEDGEMENT).check();
+    const preview = await page.request.get(`/api/rider/order-entries/${entry.id}/withdrawal`, { headers: paid.headers });
+    const previewText = await preview.text();
+    expect(preview.status(), previewText).toBe(200);
+    const shown = (JSON.parse(previewText) as { preview: { categoryId: string; entitlement: { returnAs: string; amountCents: number } | null } }).preview;
+    const withdrawal = await page.request.post(`/api/rider/order-entries/${entry.id}/withdrawal-requests`, {
+      headers: paid.headers,
+      data: {
+        clientRequestId: `defer-became-ineligible-${entry.id}`.slice(0, 64),
+        reason: 'Fictional change of plans',
+        expectedCategoryId: shown.categoryId,
+        expectedReturnAs: shown.entitlement?.returnAs ?? null,
+        expectedAmountCents: shown.entitlement?.amountCents ?? null,
+      },
+    });
+    expect(withdrawal.status(), await withdrawal.text()).toBe(201);
+    await panel.getByRole('button', { name: 'Send request' }).click();
+    const unavailable = rider.locator('[data-credit-deferral="unavailable"]');
+    await expect(unavailable).toHaveText(blocked);
+    await expect(unavailable).toHaveRole('alert');
+    await expect(rider.getByRole('group', { name: `Defer ${category.name} as credit` })).toHaveCount(0);
+    await expect(rider.getByRole('button', { name: 'Send request' })).toHaveCount(0);
+    await expect(rider.getByRole('button', { name: `Ask to defer ${category.name} as credit` })).toHaveCount(0);
+    await expect(rider.getByRole('status').filter({ hasText: 'not decided yet' })).toHaveCount(0);
+    expect(await (await page.request.get(`${eventUrl}/demo-credit-deferral-requests`)).json()).toEqual([]);
+  } finally {
     await context.close();
   }
 });
