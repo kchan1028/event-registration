@@ -54,7 +54,9 @@ it('defers a cash-paid entry as 12-month credit after the rider acknowledges it 
   expect((await app.inject({ url: `${event}/demo-credit-deferral-requests` })).json()).toEqual([expect.objectContaining({ id: requestId, sourceEntryId: entryId })]);
 
   // Staff approval issues one credit for the full entry charge, expiring 12 months later, and withdraws the entry.
-  const approve = (caller?: Record<string, string>) => app.inject({ method: 'POST', url: `${event}/demo-credit-deferral-requests/${requestId}/approve`, headers: caller });
+  const approve = (caller?: Record<string, string>) => app.inject({ method: 'POST', url: `${event}/demo-credit-deferral-requests/${requestId}/approve`, headers: caller, payload: { confirmNoSuitablePlace: true } });
+  // Staff must confirm no suitable later place exists before credit is issued.
+  expect((await app.inject({ method: 'POST', url: `${event}/demo-credit-deferral-requests/${requestId}/approve` })).statusCode).toBe(400);
   expect((await approve(headers)).statusCode).toBe(404);
   const approvals = await Promise.all([approve(), approve()]);
   for (const result of approvals) expect(result.statusCode, result.body).toBe(200);
@@ -80,7 +82,7 @@ it('defers a cash-paid entry as 12-month credit after the rider acknowledges it 
   expect(secondRequest.statusCode, secondRequest.body).toBe(201);
   const secondPath = `${event}/demo-credit-deferral-requests/${secondRequest.json().id}`;
   expect((await app.inject({ method: 'POST', url: `${secondPath}/decline`, payload: { reason: 'Fictional later event is available' } })).statusCode).toBe(200);
-  expect((await app.inject({ method: 'POST', url: `${secondPath}/approve` })).statusCode).toBe(409);
+  expect((await app.inject({ method: 'POST', url: `${secondPath}/approve`, payload: { confirmNoSuitablePlace: true } })).statusCode).toBe(409);
   expect((await app.inject({ url: secondUrl, headers })).json()).toMatchObject({ status: 'declined', creditId: null });
   expect((await app.inject({ url: `/api/orders/${second.id}`, headers })).json().entries[0].status).toBe('confirmed');
 });

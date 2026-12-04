@@ -194,7 +194,7 @@ test('staff issue one 12-month credit after the rider acknowledges a cash-paid e
   expect((await page.request.get(queueUrl, { headers: strangerHeaders })).status()).toBe(404);
 
   const approveUrl = `${queueUrl}/${requestId}/approve`;
-  const approve = (headers?: Record<string, string>) => page.request.post(approveUrl, headers ? { headers } : {});
+  const approve = (headers?: Record<string, string>) => page.request.post(approveUrl, { ...(headers ? { headers } : {}), data: { confirmNoSuitablePlace: true } });
   expect((await approve(riderHeaders)).status()).toBe(404);
   expect((await approve(managerHeaders)).status()).toBe(403);
   expect((await page.request.post(`${queueUrl}/${requestId}/decline`, {
@@ -263,7 +263,7 @@ test('staff issue one 12-month credit after the rider acknowledges a cash-paid e
   const rewritten = await page.request.post(declineUrl, { data: { reason: 'A different fictional reason' } });
   expect(rewritten.status()).toBe(409);
   expect((await rewritten.json()).error).toBe('This request has already been declined.');
-  const lateApproval = await page.request.post(`${queueUrl}/${secondId}/approve`);
+  const lateApproval = await page.request.post(`${queueUrl}/${secondId}/approve`, { data: { confirmNoSuitablePlace: true } });
   expect(lateApproval.status()).toBe(409);
   expect((await lateApproval.json()).error).toBe('This request was already declined.');
   expect((await (await page.request.get(`/api/orders/${second.id}`, { headers: riderHeaders })).json()).entries[0].status).toBe('confirmed');
@@ -339,14 +339,14 @@ test('a check-in blocks credit deferral only on that entry\'s race day', { tag: 
   const blocked = await ask(page.request, saturday.id, headers, saturday.amountPaidCents);
   expect(blocked.status()).toBe(409);
   expect((await blocked.json()).error).toBe(CHECKED_IN_MESSAGE);
-  const approval = await page.request.post(`${eventUrl}/demo-credit-deferral-requests/${saturdayRequestId}/approve`);
+  const approval = await page.request.post(`${eventUrl}/demo-credit-deferral-requests/${saturdayRequestId}/approve`, { data: { confirmNoSuitablePlace: true } });
   expect(approval.status(), await approval.text()).toBe(409);
   expect((await approval.json()).error).toBe(CHECKED_IN_MESSAGE);
 
   const sundayRequest = await ask(page.request, sunday.id, headers, sunday.amountPaidCents);
   expect(sundayRequest.status(), await sundayRequest.text()).toBe(201);
   const sundayRequestId = (await sundayRequest.json()).id as string;
-  const issued = await page.request.post(`${eventUrl}/demo-credit-deferral-requests/${sundayRequestId}/approve`);
+  const issued = await page.request.post(`${eventUrl}/demo-credit-deferral-requests/${sundayRequestId}/approve`, { data: { confirmNoSuitablePlace: true } });
   const issuedText = await issued.text();
   expect(issued.status(), issuedText).toBe(200);
   expect(JSON.parse(issuedText)).toMatchObject({ status: 'approved', issuedCents: sunday.amountPaidCents });

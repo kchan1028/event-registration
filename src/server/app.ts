@@ -1036,6 +1036,8 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
   app.post('/api/events/:id/demo-credit-deferral-requests/:requestId/approve', async (req, reply) => {
     if (creditDeferralsOff()) throw new HttpError(404, 'Credit deferral is unavailable.');
     const { id, requestId } = await onEvent(req, 'payments.refund', z.object({ id: idStr, requestId: idStr }));
+    // Credit deferral is the fallback when no suitable later place exists; staff confirm that before credit is issued.
+    z.object({ confirmNoSuitablePlace: z.literal(true, { message: 'Confirm that no suitable later place is available.' }) }).strict().parse(req.body ?? {});
     const account = me(req);
     reply.header('Cache-Control', 'no-store');
     return approveCreditDeferral(db, orders, id, requestId, account.id, clock, () => access.requireEventUntilSaved(account, id, 'payments.refund'));
