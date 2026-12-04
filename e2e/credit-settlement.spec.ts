@@ -118,6 +118,12 @@ test('redeems confirmed fictional credit and releases it after a final failed pa
     expect(await reservationOf(secondCreditId, failedOrder.id)).toMatchObject({ redeemed_at: null, released_at: expect.any(String) });
     await expect(settleDemoCredit(db, eventId, failedOrder.id, 'redeem', () => now)).rejects.toMatchObject({ status: 409 });
     expect(await settleDemoCredit(db, eventId, failedOrder.id, 'release', () => now)).toBe(2000);
+    // The rider can still cancel the declined order; it moves to cancelled and its credit stays released.
+    const cancelledFailed = await page.request.post(`/api/orders/${failedOrder.id}/cancel`, { headers: failedOrder.headers });
+    expect(cancelledFailed.status(), await cancelledFailed.text()).toBe(200);
+    expect(await cancelledFailed.json()).toMatchObject({ status: 'cancelled' });
+    expect(await reservationOf(secondCreditId, failedOrder.id)).toMatchObject({ redeemed_at: null, released_at: expect.any(String) });
+    expect(await settleDemoCredit(db, eventId, failedOrder.id, 'release', () => now)).toBe(2000);
 
     // Cancelling a held credit order also releases its credit.
     const cancelledOrder = await heldOrder(page.request, eventId, config, riderEmail, `settle-cancel-${eventId}`.slice(0, 64));
