@@ -222,6 +222,9 @@ it('issues one fictional credit to a confirmed self-registering rider and refuse
     expect(restored.map((row) => row.statusCode).sort()).toEqual([200, 201]);
     for (const row of restored) expect(row.json()).toMatchObject({ restoredCents: 3000 });
     expect((await returnCredit('restore-too-much')).statusCode).toBe(409);
+    // The storage helper itself still refuses any amount above what remains redeemed.
+    await expect(restoreDemoCredit(db, { creditId, entryId, requestId: 'restore-over-cap', cents: 1, actorAccountId: financeAccount!.id }, now))
+      .rejects.toMatchObject({ status: 422 });
     expect(await db.get('SELECT expires_at FROM rider_credits WHERE id = $1', [creditId]))
       .toEqual({ expires_at: '2027-03-01T19:00:00.000Z' });
     const afterExpiry = await hold('after-original-credit-expiry', eventId, config, creditId);
