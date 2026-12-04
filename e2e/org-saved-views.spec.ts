@@ -102,9 +102,12 @@ test('a portable registrations view can be used in every event of the organizati
   await sibling.getByLabel('Entry status').selectOption('cancelled');
   await sibling.getByRole('checkbox', { name: SHARE }).check();
   await sibling.getByLabel('View name').fill('Withdrawn everywhere');
-  const replacing = page.waitForRequest((req) => req.method() === 'POST' && req.url().endsWith('/saved-views'));
+  // Wait for the save to finish, not just to be sent, before reading the view from another event.
+  const replacing = page.waitForResponse((res) => res.request().method() === 'POST' && res.url().endsWith('/saved-views'));
   await sibling.getByRole('button', { name: 'Save view' }).click();
-  expect((await replacing).postDataJSON()).toMatchObject({ name: 'Withdrawn everywhere', scope: 'organization', filter: { entryStatus: 'cancelled' } });
+  const replaced = await replacing;
+  expect(replaced.ok(), await replaced.text()).toBe(true);
+  expect(replaced.request().postDataJSON()).toMatchObject({ name: 'Withdrawn everywhere', scope: 'organization', filter: { entryStatus: 'cancelled' } });
   await expect(sibling.getByLabel('Saved view').locator('option')).toHaveText(['Choose a view', ORG_LABEL]);
 
   await page.goto(`/#/events/${outsideId}/registrations`);
