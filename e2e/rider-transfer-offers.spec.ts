@@ -3,6 +3,7 @@
 // @covers src/server/db.ts
 // @covers src/shared/schema.ts
 // @covers src/server/deferralSettlement.ts
+// @covers src/server/creditDeferral.ts
 // @covers src/shared/checkout.ts
 import type { APIRequestContext } from '@playwright/test';
 import type { EventConfig } from '../src/shared/schema';
@@ -47,6 +48,7 @@ test('a rider offers a paid registration once and a repeated cancel leaves the n
   expect(await transferStatus(api, paid.id, headers)).toEqual({ offer: null, canOffer: true, reasons: [] });
   expect((await offerTransfer(api, paid.id, headers, { recipientEmail: RECIPIENT })).status()).toBe(400);
   expect((await offerTransfer(api, paid.id, headers, { recipientEmail: 'not-an-email', acknowledgeHandover: true })).status()).toBe(400);
+  expect((await offerTransfer(api, paid.id, headers, { recipientEmail: RECIPIENT, acknowledgeHandover: true, note: 'not a field' })).status()).toBe(400);
   const ownEmail = await offerTransfer(api, paid.id, headers, { recipientEmail: `  ${riderEmail.toUpperCase()} `, acknowledgeHandover: true });
   expect(ownEmail.status()).toBe(422);
   expect((await ownEmail.json()).error).toContain('not your own');
@@ -225,6 +227,14 @@ test('an approved direct deferral blocks a transfer of either linked registratio
     waiver: { version: later.config.registration.waiverVersion, read: true, agreed: true, signatureName: 'Fictional Rider', signerRole: 'rider' },
   } });
   expect(requested.status(), await requested.text()).toBe(201);
+  const pendingTransfer = await offerTransfer(api, source.id, headers);
+  expect(pendingTransfer.status()).toBe(409);
+  expect((await pendingTransfer.json()).error).toContain('open deferral');
+  expect(await transferStatus(api, source.id, headers)).toMatchObject({
+    offer: null,
+    canOffer: false,
+    reasons: [expect.stringContaining('open deferral')],
+  });
   const approved = await api.post(`${eventUrl}/demo-deferral-requests/${(await requested.json()).id}/approve`);
   expect(approved.status(), await approved.text()).toBe(200);
   const destinationEntryId = (await approved.json()).destinationEntryId as string;
@@ -252,6 +262,85 @@ test('an approved direct deferral blocks a transfer of either linked registratio
   expect(destination.entries.map((entry) => ({ id: entry.id, status: entry.status }))).toEqual([
     { id: destinationEntryId, status: 'confirmed' },
   ]);
+});
+
+test('a junior registration cannot be offered, including by the guardian who manages it', { tag: '@smoke' }, async ({ page }) => {
+  const api = page.request;
+  const { eventId, eventUrl } = await publishedDemo(api);
+  const config = await publishChange(api, eventUrl, (draft) => {
+    draft.registration.riderTransfersEnabled = true;
+    openRegistrationWindows(draft);
+  });
+  const parent = `transfer-guardian-${eventId}@example.test`;
+  const juniorEmail = `transfer-junior-${eventId}@example.test`;
+  const headers = { Authorization: `Bearer test:${parent}` };
+  const created = await api.post(`/api/rider/events/${eventId}/orders`, { headers, data: {
+    clientRequestId: `xfer-junior-${eventId}`.slice(0, 64),
+    categoryIds: [categoryByTiming(config, 'RR-J1516').id],
+    rider: {
+      firstName: 'Sam', lastName: 'Fictional', email: '', team: '', racingAge: 16, licenseCategory: null, licenseType: 'annual',
+      competitionClass: 'men', collegiateDivision: null, guardian: { name: 'Pat Fictional', relationship: 'Parent', email: parent, phone: '' },
+      emergencyContact: { name: 'Pat Fictional', phone: '555-555-0199' },
+    },
+    waiver: { version: config.registration.waiverVersion, read: true, agreed: true, signatureName: 'Pat Fictional', signerRole: 'guardian' },
+  } });
+  expect(created.status(), await created.text()).toBe(201);
+  const paid = await pay(api, ((await created.json()) as OrderView).id, headers);
+  const [profile] = await (await api.get('/api/rider/juniors', { headers })).json() as { id: string }[];
+  expect((await api.post(`/api/rider/juniors/${profile.id}/viewer`, { headers, data: { email: juniorEmail } })).ok()).toBe(true);
+
+  const juniorHeaders = { Authorization: `Bearer test:${juniorEmail}` };
+  expect((await api.get(`/api/rider/orders/${paid.id}/transfer`, { headers: juniorHeaders })).status()).toBe(404);
+  expect((await offerTransfer(api, paid.id, juniorHeaders)).status()).toBe(404);
+  const blocked = await transferStatus(api, paid.id, headers);
+  expect(blocked).toMatchObject({ offer: null, canOffer: false, reasons: ['A junior registration cannot be transferred here. Contact the organizer.'] });
+  const refused = await offerTransfer(api, paid.id, headers);
+  expect(refused.status()).toBe(409);
+  expect((await refused.json()).error).toBe('A junior registration cannot be transferred here. Contact the organizer.');
+  const after = await getOrder(api, paid.id, headers);
+  expect(after.status).toBe('confirmed');
+  expect(after.rider.email).toBe('');
+  expect(after.entries.map((entry) => entry.status)).toEqual(['confirmed']);
+});
+
+test('an open credit deferral request blocks a transfer offer until staff decline it', async ({ page }) => {
+  test.setTimeout(90_000);
+  const api = page.request;
+  const { eventId, eventUrl } = await publishedDemo(api);
+  const config = await publishChange(api, eventUrl, (draft) => {
+    draft.registration.directDeferralsEnabled = true;
+    draft.registration.riderTransfersEnabled = true;
+    openRegistrationWindows(draft);
+  });
+  const riderEmail = `transfer-credit-${eventId}@example.test`;
+  const headers = { Authorization: `Bearer test:${riderEmail}` };
+  const order = await placeOrder(api, eventId, config, riderEmail, ['RR-M35-34'], true, true);
+  const entry = order.entries[0] as EntryView & { amountPaidCents: number };
+  const asked = await api.post(`/api/rider/order-entries/${entry.id}/demo-credit-deferral-requests`, {
+    headers,
+    data: { expectedEntryCents: entry.amountPaidCents, acknowledgeCreditOnly: true },
+  });
+  expect(asked.status(), await asked.text()).toBe(201);
+  const blocked = await offerTransfer(api, order.id, headers);
+  expect(blocked.status()).toBe(409);
+  expect((await blocked.json()).error).toContain('open deferral');
+  expect(await transferStatus(api, order.id, headers)).toMatchObject({
+    offer: null,
+    canOffer: false,
+    reasons: [expect.stringContaining('open deferral')],
+  });
+
+  const declined = await api.post(`${eventUrl}/demo-credit-deferral-requests/${(await asked.json()).id}/decline`, {
+    data: { reason: 'Fictional credit request declined' },
+  });
+  expect(declined.status(), await declined.text()).toBe(200);
+  expect(await transferStatus(api, order.id, headers)).toEqual({ offer: null, canOffer: true, reasons: [] });
+  const made = await offerTransfer(api, order.id, headers);
+  expect(made.status(), await made.text()).toBe(201);
+  const after = await getOrder(api, order.id, headers);
+  expect(after.status).toBe('confirmed');
+  expect(after.rider.email).toBe(riderEmail);
+  expect(after.entries.map((item) => ({ id: item.id, status: item.status }))).toEqual([{ id: entry.id, status: 'confirmed' }]);
 });
 
 function openRegistrationWindows(config: EventConfig) {
