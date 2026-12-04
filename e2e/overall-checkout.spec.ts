@@ -4,6 +4,7 @@
 import { expect, test, type Page } from './fixtures';
 import { openDb } from '../src/server/db';
 import { publishReviewed } from './support/publish';
+import { REFUND_TEMPLATES } from '../src/shared/refundPolicy';
 
 const DATABASE_URL = process.env.E2E_DATABASE_URL ?? 'postgres://cyclereg:cyclereg@127.0.0.1:5432/cyclereg_e2e';
 
@@ -33,9 +34,9 @@ async function chooseMastersPair(page: Page) {
   await expect(page.locator('.tray .quote__saved')).toContainText('You save $10');
 }
 
-async function payFor(page: Page, firstName: string, email: string, creditId?: string) {
+async function payFor(page: Page, firstName: string, email: string, creditId?: string, expectedCash = creditId ? 100 : 130) {
   await reviewOrder(page, firstName, email, creditId);
-  await page.getByRole('button', { name: `Complete simulated payment ($${creditId ? 100 : 130})`, exact: true }).click();
+  await page.getByRole('button', { name: `Complete simulated payment ($${expectedCash})`, exact: true }).click();
   await expect(page.getByRole('heading', { name: 'You’re entered' })).toBeVisible();
 }
 
@@ -208,8 +209,10 @@ async function issuedCredit(page: Page, expiresAt = '2099-01-01T00:00:00Z') {
   expect(created.status(), await created.text()).toBe(201);
   const { eventId } = await created.json() as { eventId: string };
   const eventUrl = `/api/events/${eventId}`;
+  const { config, revision } = await (await page.request.get(eventUrl)).json() as { config: import('../src/shared/schema').EventConfig; revision: number };
+  config.registration.refundRules = REFUND_TEMPLATES.full_until_deadline.rules;
+  expect((await page.request.put(`${eventUrl}/config`, { data: { config, revision } })).status()).toBe(200);
   expect((await publishReviewed(page.request, eventUrl, { acknowledgeWarnings: true })).status()).toBe(200);
-  const { config } = await (await page.request.get(eventUrl)).json() as { config: import('../src/shared/schema').EventConfig };
   const seed = await page.request.post(`/api/rider/events/${eventId}/orders`, { data: {
     clientRequestId: `fictional-credit-receiving-${eventId}`.slice(0, 64), selfRegistrationConfirmed: true,
     categoryIds: [config.categories.find((category) => category.timingCode === 'RR-M35-34')!.id],
@@ -235,12 +238,31 @@ async function issuedCredit(page: Page, expiresAt = '2099-01-01T00:00:00Z') {
 
 test('a fictional rider selects credit, pays the simulated remainder and sees the split on the receipt', async ({ page }) => {
   const { eventId, creditId } = await issuedCredit(page);
+  const eventUrl = `/api/events/${eventId}`;
   await page.goto(`/#/register/${eventId}`);
-  await chooseMastersPair(page);
-  await payFor(page, 'Parker', 'organizer@example.test', creditId);
+  await page.getByLabel('Racing age').fill('40');
+  await page.getByLabel('License category').selectOption('3');
+  await page.getByRole('checkbox', { name: /RR-M35-34/ }).click();
+  const paidResponse = page.waitForResponse((response) => response.request().method() === 'POST' && /\/api\/orders\/[^/]+\/payment$/.test(new URL(response.url()).pathname));
+  await payFor(page, 'Parker', 'organizer@example.test', creditId, 50);
   const breakdown = page.getByRole('list', { name: 'Payment breakdown' });
   await expect(breakdown).toContainText('Credit used$30');
-  await expect(breakdown).toContainText('Simulated cash portion$100');
+  await expect(breakdown).toContainText('Simulated cash portion$50');
+
+  const order = await (await paidResponse).json() as { entries: { id: string }[] };
+  const entryId = order.entries[0].id;
+  const withdrawn = await page.request.post(`/api/order-entries/${entryId}/withdraw`, { data: { reason: 'Fictional withdrawal' } });
+  expect(withdrawn.status(), await withdrawn.text()).toBe(200);
+  const refunded = await page.request.post(`${eventUrl}/demo-mixed-returns`, { data: {
+    entryId, requestId: 'fictional-receipt-return', amountCents: 4000, reason: 'Fictional partial return',
+  } });
+  expect(refunded.status(), await refunded.text()).toBe(201);
+  expect(await refunded.json()).toMatchObject({ cashCents: 2500, creditCents: 1500 });
+  await page.reload();
+  const receipt = page.getByRole('region', { name: 'Demo receipt' });
+  await expect(receipt).toContainText('Cash refunded−$25');
+  await expect(receipt).toContainText('Credit returned−$15');
+  await expect(receipt.getByText('Net paid').locator('..')).toHaveText('Net paid$40');
 });
 
 test('a declined credit payment returns the credit and sends the rider back to start checkout again', async ({ page }) => {

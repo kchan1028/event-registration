@@ -1796,7 +1796,9 @@ export function OrderPage({ orderId, kiosk = false }: { orderId: string; kiosk?:
   // How this order was paid; before payment, only a return from Stripe tells us the mode.
   const mode: PaymentMode | null = order.paidWith ?? (returned ? 'stripe_test' : null);
   // Display only: money returned or on its way back. Entries and readiness do not change with a refund.
-  const refunded = confirmed ? refundedCents(order.totalCents, order.refunds) : 0;
+  const cashRefunded = confirmed ? refundedCents(order.totalCents, order.refunds) : 0;
+  const creditReturned = confirmed ? order.creditAllocation?.restoredCents ?? 0 : 0;
+  const refunded = cashRefunded + creditReturned;
   return (
     <div className="reg">
       <RegHeader demo={order.isDemo} mode={mode} kiosk={kiosk} />
@@ -1922,10 +1924,18 @@ export function OrderPage({ orderId, kiosk = false }: { orderId: string; kiosk?:
                 <span>{order.paidWith === 'stripe_test' ? 'Total paid (Stripe test mode)' : 'Total paid (simulated, not charged)'}</span>
                 <span className="num">{formatCents(order.totalCents)}</span>
               </li>
-              <li>
-                <span>Refunded</span>
-                <span className="num">−{formatCents(refunded)}</span>
-              </li>
+              {cashRefunded > 0 && (
+                <li>
+                  <span>{creditReturned > 0 ? 'Cash refunded' : 'Refunded'}</span>
+                  <span className="num">−{formatCents(cashRefunded)}</span>
+                </li>
+              )}
+              {creditReturned > 0 && (
+                <li>
+                  <span>Credit returned</span>
+                  <span className="num">−{formatCents(creditReturned)}</span>
+                </li>
+              )}
             </ul>
           )}
           <p className="quote__total">

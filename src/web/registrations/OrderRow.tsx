@@ -29,7 +29,7 @@ const STATUS_TONE: Record<OrderStatus, string> = {
 export function OrderRow({ order, categories, canManage, canRefund, onChange, participantHistory }: { order: OrderView; categories: Category[]; canManage: boolean; canRefund: boolean; onChange: (o: OrderView) => void; participantHistory?: ReactNode }) {
   // Display only: money returned or on its way back. Readiness and entry status do not change with a refund.
   const session = useSession();
-  const refunded = refundedCents(order.totalCents, order.refunds);
+  const refunded = refundedCents(order.totalCents, order.refunds) + (order.creditAllocation?.restoredCents ?? 0);
   return (
     <li className="order">
       <div className="order__head">
