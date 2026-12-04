@@ -835,17 +835,21 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
 
     /** Adult orders placed by this account, explicitly managed juniors, and read-only junior viewing. */
     async listForAccount(account: { id: string; email: string }) {
-      const rows = await db.all<OrderRow & { can_manage: boolean | null }>(
-        `SELECT o.*,${orderManagerSql('$1')} AS can_manage FROM orders o LEFT JOIN junior_profiles j ON j.id = o.junior_profile_id WHERE ${orderManagerSql('$1')} OR ${juniorViewerSql('$2')} ORDER BY o.created_at DESC, o.seq DESC`,
-        [account.id, account.email.toLowerCase()],
-      );
-      const views = await viewsOf(rows);
-      return views.map((v, i) => {
-        const row = rows[i];
-        const placedByYou = row.account_id === account.id;
-        const canManage = row.can_manage === true;
-        const canViewParticipantHistory = placedByYou && canManage && row.self_registration_account_id === account.id && v.status === 'confirmed';
-        return { ...v, placedByYou, canManage, ...(canViewParticipantHistory && { canViewParticipantHistory: true }) } satisfies RegistrationAccess;
+      // One snapshot for the access filter and every detail read: a rider transfer may commit between statements.
+      return db.transaction(async () => {
+        await db.run('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+        const rows = await db.all<OrderRow & { can_manage: boolean | null }>(
+          `SELECT o.*,${orderManagerSql('$1')} AS can_manage FROM orders o LEFT JOIN junior_profiles j ON j.id = o.junior_profile_id WHERE ${orderManagerSql('$1')} OR ${juniorViewerSql('$2')} ORDER BY o.created_at DESC, o.seq DESC`,
+          [account.id, account.email.toLowerCase()],
+        );
+        const views = await viewsOf(rows);
+        return views.map((v, i) => {
+          const row = rows[i];
+          const placedByYou = row.account_id === account.id;
+          const canManage = row.can_manage === true;
+          const canViewParticipantHistory = placedByYou && canManage && row.self_registration_account_id === account.id && v.status === 'confirmed';
+          return { ...v, placedByYou, canManage, ...(canViewParticipantHistory && { canViewParticipantHistory: true }) } satisfies RegistrationAccess;
+        });
       });
     },
 

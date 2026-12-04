@@ -170,12 +170,12 @@ export function createRiderTransfers(db: Db, repo: Repo, clock: () => Date) {
         // Required questions and each category's waiver addendum, as shown, are the recipient's to answer and accept.
         const extraProblems = checkExtras(config, categoryIds, submitted);
         if (extraProblems.length) throw new HttpError(422, extraProblems[0].message, extraProblems);
-        // The recipient may not race twice in one category. Their own entries are the ones they registered for themselves,
-        // not orders they manage for someone else, such as a junior.
+        // The recipient may not race twice in one category. Their own entries are the ones they registered for themselves
+        // (confirmed as self-registration, or placed by them with their own email), not orders they manage for someone else.
         // A live checkout hold counts too, or paying for it afterwards would leave two places.
         if (await db.get(`SELECT 1 FROM order_entries oe JOIN orders o ON o.id = oe.order_id
-            WHERE o.self_registration_account_id = $1 AND o.event_id = $2 AND o.id <> $3 AND ${liveEntrySql('$5')} AND oe.category_id = ANY($4::text[]) LIMIT 1`,
-          [account.id, row.event_id, row.order_id, categoryIds, at])) {
+            WHERE (o.self_registration_account_id = $1 OR (o.account_id = $1 AND lower(o.rider_json ->> 'email') = $6)) AND o.event_id = $2 AND o.id <> $3 AND ${liveEntrySql('$5')} AND oe.category_id = ANY($4::text[]) LIMIT 1`,
+          [account.id, row.event_id, row.order_id, categoryIds, at, account.email.toLowerCase()])) {
           throw new HttpError(409, 'You already have an entry in a category on this registration.');
         }
 
