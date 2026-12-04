@@ -47,8 +47,10 @@ export function CreditDeferralControl({ entryId, categoryName, amountPaidCents, 
     setBusy(true);
     setError(null);
     try {
-      await api.requestCreditDeferral(entryId, amountPaidCents);
-      setStatus(await api.creditDeferralStatus(entryId));
+      const sent = await api.requestCreditDeferral(entryId, amountPaidCents);
+      // The request is saved: show it as waiting from this response, then refresh quietly if the read works.
+      setStatus({ id: sent.id, status: 'requested', entryCents: sent.entryCents, requestedAt: new Date().toISOString(), decisionAt: null, creditId: null, creditExpiresAt: null });
+      api.creditDeferralStatus(entryId).then(setStatus).catch(() => undefined);
     } catch (e) {
       setError((e as ApiError).message);
     } finally {
