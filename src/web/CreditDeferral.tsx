@@ -35,7 +35,8 @@ export function CreditDeferralControl({ entryId, categoryName, amountPaidCents, 
     );
   }
   // Offer the action only when the server says submission would succeed; a withdrawn entry only shows earlier outcomes.
-  if (!canRequest || !status.eligible || amountPaidCents <= 0) return null;
+  // The empty marker records that eligibility loaded, so an absent button is a decision, not a page still loading.
+  if (!canRequest || !status.eligible || amountPaidCents <= 0) return <span hidden data-credit-deferral="unavailable" />;
   if (!open) {
     return (
       <button type="button" className="btn btn--ghost btn--small" aria-label={`Ask to defer ${categoryName} as credit`} onClick={() => setOpen(true)}>

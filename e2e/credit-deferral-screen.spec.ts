@@ -73,6 +73,8 @@ async function expectNoDeferralOffer(rider: Page, orderId: string, entryId: stri
   expect(await (await seen).json()).toEqual({ status: 'none', eligible: false, entryCents, reason });
   await expect(rider.getByRole('heading', { name: 'Demo receipt' })).toBeVisible();
   await expect(rider.getByRole('button', { name: `Ask to withdraw from ${categoryName}` })).toBeVisible();
+  // The receipt has rendered the ineligible answer for this entry before the button's absence is checked.
+  await expect(rider.locator('[data-credit-deferral="unavailable"]')).toHaveCount(1);
   await expect(rider.getByRole('button', { name: `Ask to defer ${categoryName} as credit` })).toHaveCount(0);
 }
 
