@@ -162,6 +162,8 @@ export function createRiderTransfers(db: Db, repo: Repo, clock: () => Date) {
         }
         const check = checkSelection(config, categoryIds, profileOf(rider), { nowLocal: localNow(config.event.timeZone, clock()) });
         if (!check.ok) throw new HttpError(422, check.problems[0], check.problems);
+        // The recipient takes it over as themselves: the rider email is the one they signed in with.
+        if (rider.email.trim().toLowerCase() !== account.email.toLowerCase()) throw new HttpError(422, 'Use the email address you signed in with as the rider email.');
         // riderDetailsSchema requires a racing age, so the recipient is a known adult once this passes.
         if (check.needsGuardian || rider.guardian) throw new HttpError(422, 'A rider who needs a parent or guardian cannot take over a registration here. Contact the organizer.');
         const signatureProblem = checkSignature(rider, waiver, false);

@@ -148,6 +148,8 @@ describe('rider transfer offers', () => {
     } finally {
       await earlier.close();
     }
+    // They take it over as themselves, with the email they signed in with.
+    expect((await accept({ rider: { ...next, email: 'someone.else@example.test' }, waiver })).statusCode).toBe(422);
     // A racing age is required, so nobody of unknown age is recorded as an adult taking over.
     expect((await accept({ rider: { ...next, racingAge: null }, waiver })).statusCode).toBe(400);
     // The recipient may not race twice in one category, counting an ordinary order they placed for themselves.
