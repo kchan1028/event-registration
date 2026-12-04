@@ -887,6 +887,10 @@ test('a registration with withdrawal or category-change requests on record canno
   };
   const asked = await api.post(`/api/rider/order-entries/${entryId}/withdrawal-requests`, { headers: sender, data: withdrawal });
   expect(asked.status(), await asked.text()).toBe(201);
+  // While the request is open, the registration cannot be offered.
+  const whileOpen = await offerTransfer(api, order.id, sender);
+  expect(whileOpen.status()).toBe(409);
+  expect((await whileOpen.json()).error).toContain('request on record');
   const declined = await api.post(`${eventUrl}/withdrawal-requests/${(await asked.json()).id}/decline`, { data: { reason: 'Private organizer note' } });
   expect(declined.status(), await declined.text()).toBe(200);
 
