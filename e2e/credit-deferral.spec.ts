@@ -65,6 +65,7 @@ async function placeOrder(
   key: string,
   timingCodes: string[],
   bundleId?: string,
+  creditId?: string,
 ) {
   const headers = { Authorization: `Bearer test:${email}` };
   const ordered = await request.post(`/api/rider/events/${eventId}/orders`, {
@@ -74,6 +75,7 @@ async function placeOrder(
       selfRegistrationConfirmed: true,
       categoryIds: timingCodes.map((code) => category(config, code).id),
       ...(bundleId ? { bundleIntent: bundleId } : {}),
+      ...(creditId ? { creditId } : {}),
       rider: rider(email),
       waiver: { version: config.registration.waiverVersion, read: true, agreed: true, signatureName: 'Fictional Rider', signerRole: 'rider' },
     },
@@ -242,6 +244,23 @@ test('staff issue one 12-month credit after the rider acknowledges a cash-paid e
   });
   expect(cash.status()).toBe(409);
   expect((await cash.json()).error).toBe('This purchase was already returned as credit. It cannot also be refunded in cash.');
+  const funds = await (await page.request.get(`/api/orders/${first.id}/refunds`)).json() as {
+    payments: { kind: string; amountCents: number; remainingCents: number }[];
+  };
+  expect(funds.payments).toEqual([expect.objectContaining({ kind: 'order', amountCents: first.totalCents, remainingCents: 0 })]);
+  const orderCash = await page.request.post(`/api/orders/${first.id}/refunds`, {
+    data: {
+      entryId: null, paymentRef: null, amountCents: 100,
+      reason: 'Fictional order cash after credit deferral',
+      clientRequestId: `order-cash-after-credit-deferral-${eventId}`.slice(0, 64),
+    },
+  });
+  expect(orderCash.status()).toBe(409);
+  expect((await orderCash.json()).error).toBe('This purchase was already returned as credit. It cannot also be refunded in cash.');
+  const lateDecline = await page.request.post(`${queueUrl}/${requestId}/decline`, { data: { reason: 'Fictional too late to decline' } });
+  expect(lateDecline.status()).toBe(409);
+  expect((await lateDecline.json()).error).toBe('This request was already approved.');
+  expect(await (await page.request.get('/api/rider/demo-credits', { headers: riderHeaders })).json()).toHaveLength(1);
 
   const secondHeld = await placeOrder(page.request, eventId, config, riderEmail, `credit-deferral-b-${eventId}`, ['CR-M35-34']);
   const second = await payOrder(page.request, secondHeld.orderId, riderHeaders, `credit-deferral-b-${eventId}`);
@@ -406,4 +425,75 @@ test('credit deferral stays closed until the purchased registration allows it, a
   expect((await refused.json()).error).toBe('The rider has an open withdrawal or transfer request for this entry. Resolve it first.');
   expect((await (await page.request.get(`/api/orders/${open.id}`, { headers: openHeaders })).json()).entries[0].status).toBe('confirmed');
   expect(await (await page.request.get(`${eventUrl}/demo-credit-deferral-requests`)).json()).toEqual([]);
+});
+
+const CONFIRM_MESSAGE = 'Confirm that no suitable later place is available.';
+const CREDIT_PURCHASE_MESSAGE = 'This purchase used credit or a deferral. Settle it through that workflow instead.';
+const RECONCILE_MESSAGE = 'Reconcile the original payment first.';
+
+test('approval waits for staff to confirm no later place, and credit or a prior refund cannot be deferred', async ({ page }) => {
+  const { eventId, eventUrl, config } = await publishedDemo(page, (draft) => {
+    draft.registration.directDeferralsEnabled = true;
+  });
+  const email = `credit-deferral-refused-${eventId}@example.test`;
+  const headers = { Authorization: `Bearer test:${email}` };
+  const queueUrl = `${eventUrl}/demo-credit-deferral-requests`;
+
+  const held = await placeOrder(page.request, eventId, config, email, `credit-deferral-confirm-${eventId}`, ['RR-M35-34']);
+  const order = await payOrder(page.request, held.orderId, headers, `credit-deferral-confirm-${eventId}`);
+  const requested = await ask(page.request, order.entries[0].id, headers, order.entries[0].amountPaidCents);
+  expect(requested.status(), await requested.text()).toBe(201);
+  const requestId = (await requested.json()).id as string;
+  const approveUrl = `${queueUrl}/${requestId}/approve`;
+  for (const data of [{}, { confirmNoSuitablePlace: false }]) {
+    const refused = await page.request.post(approveUrl, { data });
+    expect(refused.status(), await refused.text()).toBe(400);
+    expect(JSON.stringify(await refused.json())).toContain(CONFIRM_MESSAGE);
+  }
+  const extra = await page.request.post(approveUrl, { data: { confirmNoSuitablePlace: true, note: 'Fictional extra' } });
+  expect(extra.status(), await extra.text()).toBe(400);
+  expect((await extra.json()).error).toBe('Some fields are not valid.');
+  const unknown = await page.request.post(`${queueUrl}/creditdefer_missing/approve`, { data: { confirmNoSuitablePlace: true } });
+  expect(unknown.status()).toBe(404);
+  expect((await unknown.json()).error).toBe('Credit deferral request not found.');
+  expect((await (await page.request.get(`/api/orders/${order.id}`, { headers })).json()).entries[0].status).toBe('confirmed');
+  expect(await (await page.request.get(queueUrl)).json()).toEqual([expect.objectContaining({ id: requestId })]);
+  expect(await (await page.request.get('/api/rider/demo-credits', { headers })).json()).toEqual([]);
+
+  const refundedHeld = await placeOrder(page.request, eventId, config, email, `credit-deferral-refunded-${eventId}`, ['CR-M35-34']);
+  const refunded = await payOrder(page.request, refundedHeld.orderId, headers, `credit-deferral-refunded-${eventId}`);
+  const partial = await page.request.post(`/api/orders/${refunded.id}/refunds`, {
+    data: {
+      clientRequestId: `credit-deferral-partial-${eventId}`.slice(0, 64),
+      paymentRef: null,
+      entryId: refunded.entries[0].id,
+      amountCents: 100,
+      reason: 'Fictional partial refund',
+    },
+  });
+  expect(partial.status(), await partial.text()).toBe(200);
+  const afterRefund = await ask(page.request, refunded.entries[0].id, headers, refunded.entries[0].amountPaidCents);
+  expect(afterRefund.status()).toBe(409);
+  expect((await afterRefund.json()).error).toBe(RECONCILE_MESSAGE);
+  expect((await (await page.request.get(`/api/orders/${refunded.id}`, { headers })).json()).entries[0].status).toBe('confirmed');
+
+  const issued = await page.request.post(`${eventUrl}/demo-credits`, {
+    data: {
+      requestId: `credit-deferral-grant-${eventId}`.slice(0, 120),
+      recipientOrderId: order.id,
+      cents: order.entries[0].amountPaidCents,
+      expiresAt: '2030-10-01T00:00:00Z',
+      reason: 'Fictional credit for a later purchase',
+    },
+  });
+  expect(issued.status(), await issued.text()).toBe(201);
+  const creditId = (await issued.json()).id as string;
+  const fundedHeld = await placeOrder(page.request, eventId, config, email, `credit-deferral-funded-${eventId}`, ['RR-D23'], undefined, creditId);
+  const funded = await payOrder(page.request, fundedHeld.orderId, headers, `credit-deferral-funded-${eventId}`);
+  expect(funded.entries[0].amountPaidCents).toBeGreaterThan(0);
+  const fundedAsk = await ask(page.request, funded.entries[0].id, headers, funded.entries[0].amountPaidCents);
+  expect(fundedAsk.status(), await fundedAsk.text()).toBe(409);
+  expect((await fundedAsk.json()).error).toBe(CREDIT_PURCHASE_MESSAGE);
+  expect((await (await page.request.get(`/api/orders/${funded.id}`, { headers })).json()).entries[0].status).toBe('confirmed');
+  expect(await (await page.request.get(queueUrl)).json()).toEqual([expect.objectContaining({ id: requestId })]);
 });
