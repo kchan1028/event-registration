@@ -306,6 +306,8 @@ function SavedViews({ eventId, filter, onApply }: { eventId: string; filter: Reg
   const [everyEvent, setEveryEvent] = useState(false);
   // Only filters no single event owns can be shared across the organization's events.
   const portable = isPortableFilter(filter);
+  // A hidden choice must not come back ticked: clear it whenever the filters stop being shareable.
+  if (!portable && everyEvent) setEveryEvent(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   // While a save or delete is running, the picker and both buttons are disabled, so no pick or second request can race it.
   const [busy, setBusy] = useState(false);
@@ -334,13 +336,22 @@ function SavedViews({ eventId, filter, onApply }: { eventId: string; filter: Reg
             if (view) onApply(view.filter);
           }}>
             <option value="">Choose a view</option>
-            {views.map((v) => <option key={v.id} value={v.id}>{v.scope === 'organization' ? `${v.name} (all events)` : v.name}</option>)}
+            {views.some((v) => v.scope === 'event') && (
+              <optgroup label="This event">
+                {views.filter((v) => v.scope === 'event').map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+              </optgroup>
+            )}
+            {views.some((v) => v.scope === 'organization') && (
+              <optgroup label="All events in this organization">
+                {views.filter((v) => v.scope === 'organization').map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+              </optgroup>
+            )}
           </select>
         </label>
       )}
       {selected && (
         <button type="button" className="btn btn--ghost btn--small" disabled={busy} onClick={() => { const id = selected; void run(async () => ({ views: await api.deleteView(eventId, id) }), 'View deleted.'); }}>
-          Delete view
+          {chosen?.scope === 'organization' ? 'Delete view from all events' : 'Delete view'}
         </button>
       )}
       {isFilterActive(filter) && (
@@ -354,7 +365,7 @@ function SavedViews({ eventId, filter, onApply }: { eventId: string; filter: Reg
               <input type="checkbox" checked={everyEvent} onChange={(e) => setEveryEvent(e.target.checked)} /> Use in every event of this organization
             </label>
           )}
-          <button type="button" className="btn btn--secondary btn--small" disabled={busy || !name.trim()} onClick={() => void run(() => api.saveView(eventId, name.trim(), filter, portable && everyEvent ? 'organization' : 'event'), `Saved “${name.trim()}”.`)}>
+          <button type="button" className="btn btn--secondary btn--small" disabled={busy || !name.trim()} onClick={() => { const scope = portable && everyEvent ? 'organization' : 'event'; setEveryEvent(false); void run(() => api.saveView(eventId, name.trim(), filter, scope), `Saved “${name.trim()}”.`); }}>
             Save view
           </button>
         </span>

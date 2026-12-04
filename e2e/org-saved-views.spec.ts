@@ -9,7 +9,7 @@ import { ENTRY_COLUMNS } from '../src/shared/exports';
 import { expect, test } from './fixtures';
 
 const SHARE = 'Use in every event of this organization';
-const ORG_LABEL = 'Withdrawn everywhere (all events)';
+const ORG_LABEL = 'Withdrawn everywhere';
 const REFUSED = 'A view for every event can only use entry status, waiver, license review, sort and columns.';
 
 function filtersOf(page: Page): Locator {
@@ -53,6 +53,12 @@ test('a portable registrations view can be used in every event of the organizati
   await expect(share).toHaveCount(0);
   await filters.getByRole('combobox', { name: 'Package', exact: true }).selectOption('');
   await expect(share).not.toBeChecked();
+  // A ticked choice that an event-only filter hides comes back unticked, so a later save cannot share by mistake.
+  await share.check();
+  await filters.getByRole('combobox', { name: 'Category', exact: true }).selectOption({ index: 1 });
+  await expect(share).toHaveCount(0);
+  await filters.getByRole('combobox', { name: 'Category', exact: true }).selectOption('');
+  await expect(share).not.toBeChecked();
 
   await filters.getByRole('checkbox', { name: 'Missing waiver or guardian signature' }).check();
   await filters.getByRole('checkbox', { name: 'Entries awaiting license review' }).check();
@@ -90,7 +96,9 @@ test('a portable registrations view can be used in every event of the organizati
   await page.goto(`/#/events/${siblingId}/registrations`);
   const sibling = filtersOf(page);
   await expect(sibling.getByLabel('Saved view').locator('option')).toHaveText(['Choose a view', ORG_LABEL]);
+  await expect(sibling.getByLabel('Saved view').locator('optgroup')).toHaveAttribute('label', 'All events in this organization');
   await sibling.getByLabel('Saved view').selectOption({ label: ORG_LABEL });
+  await expect(sibling.getByRole('button', { name: 'Delete view from all events' })).toBeVisible();
   await expect(sibling.getByLabel('Entry status')).toHaveValue('withdrawn');
   await expect(sibling.getByLabel('Sort by')).toHaveValue('name');
   await expect(sibling.getByRole('checkbox', { name: 'Missing waiver or guardian signature' })).toBeChecked();
