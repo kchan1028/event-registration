@@ -42,6 +42,8 @@ const acceptBody = z.object({
   extras: z.unknown().optional(),
   /** The categories the recipient reviewed on the offer page; they must still be the order's entries. */
   categoryIds: z.array(z.string().max(64)).min(1).max(20),
+  /** The publication the offer page showed; a republish since (schedule, race, terms) needs a fresh look. */
+  reviewedVersion: z.number().int().positive(),
 }).strict();
 
 type AcceptRow = OfferRow & { order_id: string; event_id: string; offered_by: string | null; cancelled_at: string | null; accepted_at: string | null };
@@ -135,7 +137,7 @@ export function createRiderTransfers(db: Db, repo: Repo, clock: () => Date) {
     /** What the recipient sees when opening the link: the event and categories they would take over. No rider details. */
     async recipientView(token: string, account: { email: string }) {
       const first = await byToken(token, account);
-      const { config } = await repo.getPublished(first.event_id);
+      const { config, version } = await repo.getPublished(first.event_id);
       // State and categories from one statement. A used, cancelled or expired link shows nothing more about the order,
       // which may since belong to someone else.
       const at = nowIso();
@@ -156,6 +158,7 @@ export function createRiderTransfers(db: Db, repo: Repo, clock: () => Date) {
         expiresAt: row.expires_at,
         categories: entries.map((e) => ({ id: e.category_id, name: config.categories.find((c) => c.id === e.category_id)?.name ?? 'Removed category' })),
         waiverVersion: config.registration.waiverVersion,
+        publishedVersion: version,
       };
     },
 
@@ -185,7 +188,8 @@ export function createRiderTransfers(db: Db, repo: Repo, clock: () => Date) {
         const reasons = await blockers(order);
         if (reasons.length) throw new HttpError(409, reasons[0], { reasons });
 
-        const { config } = await repo.getPublished(row.event_id);
+        const { config, version: liveVersion } = await repo.getPublished(row.event_id);
+        if (body.reviewedVersion !== liveVersion) throw new HttpError(409, 'The organizer updated this event since you opened the offer. Review it again before accepting.');
         if (waiver.version !== config.registration.waiverVersion) throw new HttpError(409, 'The waiver changed. Read the current version and accept it again.');
         if (await repo.waiverVersionHasOtherText(row.event_id, config)) throw new HttpError(409, 'Transfers are paused: this waiver version was published with more than one text. Ask the organizer.');
         const categoryIds = (await db.all<{ category_id: string }>(`SELECT category_id FROM order_entries WHERE order_id = $1 AND status = 'confirmed'`, [row.order_id])).map((e) => e.category_id);
@@ -236,7 +240,7 @@ export function createRiderTransfers(db: Db, repo: Repo, clock: () => Date) {
         await db.run(`UPDATE order_entries SET license_reviewed = false, license_review_note = NULL, license_reviewed_at = NULL WHERE order_id = $1`, [row.order_id]);
         // The order keeps the publication it was sold under (price and refund rules), so the waiver and addenda the
         // recipient accepted are recorded here with their publication.
-        const { version } = await repo.getPublished(row.event_id);
+        const version = liveVersion;
         await db.run(`UPDATE rider_transfers SET accepted_at = $2, accepted_by = $3, previous_json = $4, accepted_version = $5, accepted_terms_json = $6 WHERE id = $1`,
           [row.id, at, account.id, JSON.stringify({ ...before, entries: reviews, corrections, entryChanges }), version,
             // checkExtras matched each accepted addendum to the publication; store the published terms, not the request's copy.

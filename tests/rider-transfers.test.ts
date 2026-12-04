@@ -44,6 +44,11 @@ async function setup(opts: { enabled?: boolean; refundRules?: EventConfig['regis
   return { app, databaseUrl, eventId, orderId, cat, edit, pay, status, offer, cancel, transferUrl, advanceDays: (d: number) => (now = new Date(now.getTime() + d * 86_400_000)) };
 }
 
+/** The publication an offer page shows, which acceptance must name. */
+async function liveVersion(app: { inject: (o: { method: 'GET'; url: string }) => Promise<{ json: () => unknown }> }, eventId: string) {
+  return ((await app.inject({ method: 'GET', url: `/api/events/${eventId}` })).json() as { publishedVersion: number }).publishedVersion;
+}
+
 describe('rider transfer offers', () => {
   it('stays off unless the event allows it', async () => {
     const s = await setup({ enabled: false });
@@ -143,7 +148,7 @@ describe('rider transfer offers', () => {
     const ev = (await s.app.inject({ method: 'GET', url: `/api/events/${s.eventId}` })).json() as { config: EventConfig };
     const next = { ...RIDER, firstName: 'Next', lastName: 'Rider', email: RECIPIENT, racingAge: 45 };
     const waiver = { version: ev.config.registration.waiverVersion, read: true, agreed: true, signatureName: 'Next Rider', signerRole: 'rider' };
-    const accept = (payload: Record<string, unknown>) => s.app.inject({ method: 'POST', url: `${link}/accept`, headers: recipient, payload: { categoryIds: [s.cat.id], ...payload } });
+    const accept = async (payload: Record<string, unknown>) => s.app.inject({ method: 'POST', url: `${link}/accept`, headers: recipient, payload: { categoryIds: [s.cat.id], reviewedVersion: await liveVersion(s.app, s.eventId), ...payload } });
 
     // Their own eligibility, adulthood and signature are checked first; nothing changes on a refusal.
     expect((await accept({ rider: { ...next, racingAge: 25 }, waiver })).statusCode).toBe(422);
@@ -173,6 +178,8 @@ describe('rider transfer offers', () => {
     expect(twice.statusCode).toBe(409);
     expect(twice.json().error).toContain('already have an entry');
     expect((await s.app.inject({ method: 'POST', url: `/api/orders/${(own.json() as { id: string }).id}/cancel`, headers: as('teammate@example.test') })).statusCode).toBe(200);
+    // A publication other than the one on the offer page is refused.
+    expect((await accept({ rider: next, waiver, reviewedVersion: 999 })).statusCode).toBe(409);
     // A category list other than the one on the offer is refused.
     const stale = await accept({ rider: next, waiver, categoryIds: ['cat_other'] });
     expect(stale.statusCode).toBe(409);
@@ -224,7 +231,7 @@ describe('rider transfer offers', () => {
     expect(again.statusCode, again.body).toBe(201);
     const thirdRider = { ...next, firstName: 'Third', email: third };
     const thirdDone = await s.app.inject({ method: 'POST', url: `/api/rider/transfers/${(again.json() as { token: string }).token}/accept`, headers: as(third),
-      payload: { rider: thirdRider, waiver: { ...waiver, signatureName: 'Third Rider' }, categoryIds: [s.cat.id] } });
+      payload: { rider: thirdRider, waiver: { ...waiver, signatureName: 'Third Rider' }, categoryIds: [s.cat.id], reviewedVersion: await liveVersion(s.app, s.eventId) } });
     expect(thirdDone.statusCode, thirdDone.body).toBe(200);
     const audits = (await s.app.inject({ method: 'GET', url: `/api/events/${s.eventId}/rider-transfers` })).json() as { previous: { rider_json: { firstName: string }; corrections: unknown[]; entryChanges: unknown[] } }[];
     expect(audits).toHaveLength(2);
@@ -256,7 +263,7 @@ describe('rider transfer offers', () => {
       await db.run(`UPDATE orders SET account_id = (SELECT id FROM accounts WHERE id <> $2 LIMIT 1) WHERE id = $1`, [s.orderId, owner!.account_id]);
       const ev = (await s.app.inject({ method: 'GET', url: `/api/events/${s.eventId}` })).json() as { config: EventConfig };
       const waiver = { version: ev.config.registration.waiverVersion, read: true, agreed: true, signatureName: 'Next Rider', signerRole: 'rider' };
-      const moved = await s.app.inject({ method: 'POST', url: `/api/rider/transfers/${second.token}/accept`, headers: recipient, payload: { rider: { ...RIDER, firstName: 'Next', email: RECIPIENT }, waiver, categoryIds: [s.cat.id] } });
+      const moved = await s.app.inject({ method: 'POST', url: `/api/rider/transfers/${second.token}/accept`, headers: recipient, payload: { rider: { ...RIDER, firstName: 'Next', email: RECIPIENT }, waiver, categoryIds: [s.cat.id], reviewedVersion: await liveVersion(s.app, s.eventId) } });
       expect(moved.statusCode, moved.body).toBe(409);
       expect(moved.json().error).toContain('changed hands');
       // The link shows nothing more of the order once it has changed hands.
@@ -284,7 +291,7 @@ describe('rider transfer offers', () => {
     }
     expect((await s.pay()).statusCode).toBe(200);
     const offer = (await s.offer()).json() as NonNullable<Status['offer']>;
-    const accept = (extras?: unknown) => s.app.inject({ method: 'POST', url: `/api/rider/transfers/${offer.token}/accept`, headers: as(RECIPIENT), payload: { rider: { ...RIDER, firstName: 'Next', email: RECIPIENT }, waiver, extras, categoryIds: [s.cat.id] } });
+    const accept = async (extras?: unknown) => s.app.inject({ method: 'POST', url: `/api/rider/transfers/${offer.token}/accept`, headers: as(RECIPIENT), payload: { rider: { ...RIDER, firstName: 'Next', email: RECIPIENT }, waiver, extras, categoryIds: [s.cat.id], reviewedVersion: await liveVersion(s.app, s.eventId) } });
     const missing = await accept();
     expect(missing.statusCode).toBe(422);
     expect(missing.json().error).toContain('Fictional course terms');
@@ -317,7 +324,7 @@ describe('rider transfer offers', () => {
     const ev = (await s.app.inject({ method: 'GET', url: `/api/events/${s.eventId}` })).json() as { config: EventConfig };
     const waiver = { version: ev.config.registration.waiverVersion, read: true, agreed: true, signatureName: 'Next Rider', signerRole: 'rider' };
     const recipient = as(RECIPIENT);
-    const done = await s.app.inject({ method: 'POST', url: `/api/rider/transfers/${offer.token}/accept`, headers: recipient, payload: { rider: { ...RIDER, firstName: 'Next', email: RECIPIENT }, waiver, categoryIds: [s.cat.id] } });
+    const done = await s.app.inject({ method: 'POST', url: `/api/rider/transfers/${offer.token}/accept`, headers: recipient, payload: { rider: { ...RIDER, firstName: 'Next', email: RECIPIENT }, waiver, categoryIds: [s.cat.id], reviewedVersion: await liveVersion(s.app, s.eventId) } });
     expect(done.statusCode, done.body).toBe(200);
     const entryId = (await s.app.inject({ method: 'GET', url: `/api/orders/${s.orderId}`, headers: recipient })).json().entries[0].id as string;
     const preview = await s.app.inject({ method: 'GET', url: `/api/rider/order-entries/${entryId}/withdrawal`, headers: recipient });
@@ -341,7 +348,7 @@ describe('rider transfer offers', () => {
     const ev = (await s.app.inject({ method: 'GET', url: `/api/events/${s.eventId}` })).json() as { config: EventConfig };
     const waiver = { version: ev.config.registration.waiverVersion, read: true, agreed: true, signatureName: 'Next Rider', signerRole: 'rider' };
     const recipient = as(RECIPIENT);
-    expect((await s.app.inject({ method: 'POST', url: `/api/rider/transfers/${offer.token}/accept`, headers: recipient, payload: { rider: { ...RIDER, firstName: 'Next', email: RECIPIENT }, waiver, categoryIds: [s.cat.id] } })).statusCode).toBe(200);
+    expect((await s.app.inject({ method: 'POST', url: `/api/rider/transfers/${offer.token}/accept`, headers: recipient, payload: { rider: { ...RIDER, firstName: 'Next', email: RECIPIENT }, waiver, categoryIds: [s.cat.id], reviewedVersion: await liveVersion(s.app, s.eventId) } })).statusCode).toBe(200);
     const replay = await s.app.inject({ method: 'POST', url: `/api/rider/order-entries/${entryId}/withdrawal-requests`, headers: recipient, payload: request });
     expect(replay.statusCode).toBe(409);
     expect(replay.body).not.toContain('Private organizer note');

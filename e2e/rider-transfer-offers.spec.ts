@@ -39,6 +39,7 @@ type OrderView = {
 };
 type TransferLinkView = {
   status: string; eventId: string; eventName: string; expiresAt: string; waiverVersion: string;
+  publishedVersion: number;
   categories: { id: string; name: string }[];
 };
 type TransferAudit = {
@@ -406,6 +407,7 @@ test('the named rider accepts the offer and the sender loses the registration', 
     eventName: config.event.name,
     expiresAt: offer.expiresAt,
     waiverVersion: config.registration.waiverVersion,
+    publishedVersion: (await eventBodyVersion(api, eventUrl)),
     categories: [{ id: road.id, name: road.name }],
   } satisfies TransferLinkView);
 
@@ -832,6 +834,7 @@ test('acceptance keeps earlier change reasons in the organizer audit and refuses
       rider: { ...nextRider(), firstName: 'Third', email: third },
       waiver: { version: config.registration.waiverVersion, read: true, agreed: true, signatureName: 'Third Rider', signerRole: 'rider' },
       categoryIds: [crit.id],
+      reviewedVersion: ((await (await api.get(`/api/rider/transfers/${thirdToken}`, { headers: { Authorization: `Bearer test:${third}` } })).json()) as { publishedVersion: number }).publishedVersion,
     },
   });
   expect(thirdDone.status(), await thirdDone.text()).toBe(200);
@@ -1074,10 +1077,15 @@ function nextRider(racingAge = 45) {
   };
 }
 
-function acceptTransfer(api: APIRequestContext, token: string, config: EventConfig, categoryIds: string[], patch: { rider?: Record<string, unknown>; waiver?: Record<string, unknown>; extras?: unknown } = {}) {
+async function acceptTransfer(api: APIRequestContext, token: string, config: EventConfig, categoryIds: string[], patch: { rider?: Record<string, unknown>; waiver?: Record<string, unknown>; extras?: unknown } = {}) {
+  const headers = { Authorization: `Bearer test:${RECIPIENT}` };
+  // The recipient opens the offer page first; acceptance names the publication it showed.
+  const view = await api.get(`/api/rider/transfers/${token}`, { headers });
+  const reviewedVersion = view.ok() ? ((await view.json()) as { publishedVersion: number }).publishedVersion : 1;
   return api.post(`/api/rider/transfers/${token}/accept`, {
-    headers: { Authorization: `Bearer test:${RECIPIENT}` },
+    headers,
     data: {
+      reviewedVersion,
       rider: patch.rider ?? nextRider(),
       waiver: patch.waiver ?? { version: config.registration.waiverVersion, read: true, agreed: true, signatureName: 'Next Rider', signerRole: 'rider' },
       categoryIds,
@@ -1112,4 +1120,8 @@ async function findOrderId(api: APIRequestContext, eventId: string, email: strin
   const match = orders.find((order) => order.rider.email === email);
   if (!match) throw new Error(`No order for ${email}`);
   return match.id;
+}
+
+async function eventBodyVersion(api: APIRequestContext, eventUrl: string) {
+  return ((await (await api.get(eventUrl)).json()) as { publishedVersion: number }).publishedVersion;
 }
