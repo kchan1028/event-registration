@@ -85,7 +85,7 @@ test('staff compare confirmed order totals with a prior-year event in Registrati
   const prior = await publishWeekend(page.request, orgId, 2027);
   const current = await publishWeekend(page.request, orgId, 2028);
   const held = await holdOrder(page.request, current, 'pace-example-reservation', 'Chris', 'chris.pace@example.test');
-  const paid = await page.request.post(`/api/orders/${held.id}/payment`, { data: { attemptId: 'pace-example-payment', outcome: 'success' } });
+  const paid = await page.request.post(`/api/orders/${held.id}/payment`, { data: { attemptId: `pace-example-payment-${held.id}`, outcome: 'success' } });
   expect(paid.status(), await paid.text()).toBe(200);
 
   await page.setViewportSize({ width: 390, height: 850 });
@@ -160,9 +160,9 @@ test('registration pace follows the prior-year event you choose and clears when 
   const later = await publishWeekend(page.request, orgId, 2027, 'Fictional Later Pace 2027', '2027-09-12');
   const current = await publishWeekend(page.request, orgId, 2028, 'Fictional Current Pace 2028');
   const currentOrder = await holdOrder(page.request, current, 'pace-switch-current', 'Current', 'current.switch@example.test');
-  expect((await page.request.post(`/api/orders/${currentOrder.id}/payment`, { data: { attemptId: 'pace-switch-current-pay', outcome: 'success' } })).status()).toBe(200);
+  expect((await page.request.post(`/api/orders/${currentOrder.id}/payment`, { data: { attemptId: `pace-switch-current-pay-${currentOrder.id}`, outcome: 'success' } })).status()).toBe(200);
   const laterOrder = await holdOrder(page.request, later, 'pace-switch-later', 'Later', 'later.switch@example.test');
-  expect((await page.request.post(`/api/orders/${laterOrder.id}/payment`, { data: { attemptId: 'pace-switch-later-pay', outcome: 'success' } })).status()).toBe(200);
+  expect((await page.request.post(`/api/orders/${laterOrder.id}/payment`, { data: { attemptId: `pace-switch-later-pay-${laterOrder.id}`, outcome: 'success' } })).status()).toBe(200);
 
   await page.goto(`/#/events/${current.id}/registrations`);
   const pace = await openPace(page);
@@ -252,10 +252,10 @@ test('registration pace counts a withdrawn order, leaves out an unpaid hold, and
   await expect(pace).not.toContainText('unpaid.pace@example.test');
 
   const currentOrder = await holdOrder(page.request, current, 'pace-current-paid', 'Current', 'current.pace@example.test');
-  const currentPaid = await page.request.post(`/api/orders/${currentOrder.id}/payment`, { data: { attemptId: 'pace-current-payment', outcome: 'success' } });
+  const currentPaid = await page.request.post(`/api/orders/${currentOrder.id}/payment`, { data: { attemptId: `pace-current-payment-${currentOrder.id}`, outcome: 'success' } });
   expect(currentPaid.status(), await currentPaid.text()).toBe(200);
   const priorOrder = await holdOrder(page.request, prior, 'pace-prior-paid', 'Prior', 'prior.pace@example.test');
-  const priorPaid = await page.request.post(`/api/orders/${priorOrder.id}/payment`, { data: { attemptId: 'pace-prior-payment', outcome: 'success' } });
+  const priorPaid = await page.request.post(`/api/orders/${priorOrder.id}/payment`, { data: { attemptId: `pace-prior-payment-${priorOrder.id}`, outcome: 'success' } });
   expect(priorPaid.status(), await priorPaid.text()).toBe(200);
 
   let failPace = true;

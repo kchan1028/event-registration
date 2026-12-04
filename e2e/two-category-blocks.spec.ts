@@ -91,7 +91,7 @@ test('ten dates can publish two independent five-day category and start blocks',
   const held = await secondBlock.json();
   expect(held).toMatchObject({ totalCents: 5200, quote: { bundle: null }, entries: [{ categoryId: after.categories[5].id }] });
   const paid = await page.request.post(`/api/orders/${held.id}/payment`, {
-    headers, data: { attemptId: 'fictional-block-payment', outcome: 'success' },
+    headers, data: { attemptId: `fictional-block-payment-${held.id}`, outcome: 'success' },
   });
   expect(paid.status(), await paid.text()).toBe(200);
   expect(await paid.json()).toMatchObject({ status: 'confirmed', entries: [{ categoryId: after.categories[5].id }] });

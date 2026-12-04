@@ -13,7 +13,7 @@ test('previews published cancellation impact with recovery and discards older re
   const rider = { firstName: 'Cancellation', lastName: 'Fictional', email: 'cancellation@example.test', team: '', racingAge: 40, licenseCategory: '3', licenseType: 'annual', competitionClass: 'men', collegiateDivision: null, guardian: null, emergencyContact: { name: 'Fictional Contact', phone: '555-555-0199' } };
   const created = await page.request.post(`/api/rider/events/${eventId}/orders`, { data: { clientRequestId: 'cancellation-preview-browser', categoryIds: [rr.id, cr.id], rider, waiver: { version: config.registration.waiverVersion, read: true, agreed: true, signatureName: 'Cancellation Fictional', signerRole: 'rider' } } });
   expect(created.status()).toBe(201); const order = await created.json();
-  const paid = await page.request.post(`/api/orders/${order.id}/payment`, { data: { attemptId: 'cancellation-preview-browser-payment', outcome: 'success' } });
+  const paid = await page.request.post(`/api/orders/${order.id}/payment`, { data: { attemptId: `cancellation-preview-browser-payment-${order.id}`, outcome: 'success' } });
   expect(paid.status()).toBe(200); const before = await paid.json();
   config.races[0].name = 'UNPUBLISHED DRAFT RACE';
   const latest = await (await page.request.get(`/api/events/${eventId}`)).json();

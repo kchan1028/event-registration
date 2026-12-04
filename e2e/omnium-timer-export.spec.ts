@@ -74,7 +74,7 @@ async function place(page: Page, event: CheckoutEvent, key: string, categoryIds:
   const created = await reserve(page, event, key, categoryIds, person, bundle);
   expect(created.status(), await created.text()).toBe(201);
   const held = await created.json() as HeldOrder;
-  const paid = await page.request.post(`/api/orders/${held.id}/payment`, { data: { attemptId: `export-pay-${key}`, outcome: 'success' } });
+  const paid = await page.request.post(`/api/orders/${held.id}/payment`, { data: { attemptId: `export-pay-${key}-${held.id}`.slice(0, 64), outcome: 'success' } });
   expect(paid.status(), await paid.text()).toBe(200);
   return paid.json() as Promise<HeldOrder>;
 }
@@ -366,7 +366,7 @@ test('a fictional three-day $160 package reserves all stages and exports the rev
   const juniorOrder = await juniorHold.json() as HeldOrder;
   expect(juniorOrder.totalCents).toBe(14000);
   const juniorPaid = await page.request.post(`/api/orders/${juniorOrder.id}/payment`, {
-    data: { attemptId: 'junior-simulated-payment', outcome: 'success' },
+    data: { attemptId: `junior-simulated-payment-${juniorOrder.id}`, outcome: 'success' },
   });
   expect(juniorPaid.status(), await juniorPaid.text()).toBe(200);
   const juniorEntries = (await juniorPaid.json() as HeldOrder).entries;
