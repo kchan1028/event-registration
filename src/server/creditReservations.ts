@@ -1,5 +1,6 @@
 import { allocateCredit } from '../shared/creditAllocation';
 import type { Quote } from '../shared/pricing';
+import { availableCreditCentsSql } from './creditBalance';
 import type { Db } from './db';
 import { eventLock, HttpError } from './repo';
 
@@ -11,13 +12,14 @@ type HeldOrder = {
   quote_json: Quote;
 };
 
-type Credit = { issued_cents: number; expires_at: string };
+type Credit = { available_cents: string; expires_at: string };
 
-export async function reserveDemoCredit(db: Db, eventId: string, orderId: string, creditId: string, now: Date) {
-  const timestamp = now.toISOString();
+export async function reserveDemoCredit(db: Db, eventId: string, orderId: string, creditId: string, now: Date | (() => Date)) {
   return db.transaction(async () => {
     await db.lock(eventLock(eventId));
     await db.lock(`credit:${creditId}`);
+    // Read the time after the credit lock, so a request that waited past expiry cannot reserve unusable credit.
+    const timestamp = (typeof now === 'function' ? now() : now).toISOString();
     const order = await db.get<HeldOrder>(`
       SELECT e.organization_id, o.self_registration_account_id, o.status, o.hold_expires_at, o.quote_json
       FROM orders o
@@ -27,9 +29,9 @@ export async function reserveDemoCredit(db: Db, eventId: string, orderId: string
     `, [orderId, eventId]);
     if (!order || order.status !== 'held' || order.hold_expires_at <= timestamp) throw new HttpError(409, 'This order has no active demo hold.');
     const credit = await db.get<Credit>(`
-      SELECT issued_cents, expires_at FROM rider_credits
-      WHERE id = $1 AND organization_id = $2 AND rider_account_id = $3 AND restrictions_json = '{}'::jsonb
-    `, [creditId, order.organization_id, order.self_registration_account_id]);
+      SELECT expires_at, (${availableCreditCentsSql})::text AS available_cents FROM rider_credits c
+      WHERE id = $1 AND organization_id = $3 AND rider_account_id = $4 AND restrictions_json = '{}'::jsonb
+    `, [creditId, timestamp, order.organization_id, order.self_registration_account_id]);
     if (!credit) throw new HttpError(404, 'Credit is unavailable for this order.');
     if (credit.expires_at <= timestamp) throw new HttpError(422, 'This credit has expired.');
 
@@ -46,19 +48,11 @@ export async function reserveDemoCredit(db: Db, eventId: string, orderId: string
       return { creditCents, cashCents: order.quote_json.totalCents - creditCents };
     }
 
-    const reserved = await db.get<{ cents: string }>(`
-      SELECT (
-        COALESCE((SELECT SUM(reserved_cents) FROM rider_credit_reservations
-          WHERE credit_id = $1 AND released_at IS NULL AND (redeemed_at IS NOT NULL OR expires_at > $2)), 0)
-        - COALESCE((SELECT SUM(restored_cents) FROM rider_credit_restorations WHERE credit_id = $1), 0)
-      )::text AS cents
-    `, [creditId, timestamp]);
     const entries = await db.all<{ id: string; category_id: string }>(`
       SELECT id, category_id FROM order_entries WHERE order_id = $1 AND status = 'held'
     `, [orderId]);
     const entryByCategory = new Map(entries.map((entry) => [entry.category_id, entry.id]));
-    const available = credit.issued_cents - Number(reserved?.cents ?? 0);
-    const allocation = allocateCredit(order.quote_json, available, new Set(entryByCategory.keys()));
+    const allocation = allocateCredit(order.quote_json, Number(credit.available_cents), new Set(entryByCategory.keys()));
     if (!allocation.creditCents) throw new HttpError(422, 'There is no eligible credit to reserve.');
     const expiresAt = credit.expires_at < order.hold_expires_at ? credit.expires_at : order.hold_expires_at;
     for (const line of allocation.lines) {
@@ -86,9 +80,9 @@ export async function settleDemoCredit(db: Db, eventId: string, orderId: string,
     await db.lock(eventLock(eventId));
     const order = await db.get<{ status: string }>('SELECT status FROM orders WHERE id = $1 AND event_id = $2', [orderId, eventId]);
     if (!order) throw new HttpError(404, 'Order not found.');
-    // Release only once the order can never be confirmed. A failed or expired hold can still be paid and confirmed,
-    // and its reservation already stops counting against the balance when the hold time passes.
-    if (action === 'redeem' ? order.status !== 'confirmed' : order.status !== 'cancelled') {
+    // Release only once the order can never be confirmed. orders.pay() refuses any further payment on a credit order
+    // once it leaves 'held', so a failed credit payment is final; the rider starts checkout again.
+    if (action === 'redeem' ? order.status !== 'confirmed' : !['cancelled', 'payment_failed'].includes(order.status)) {
       throw new HttpError(409, 'This order cannot settle a credit reservation in its current state.');
     }
     const credits = await db.all<{ credit_id: string }>(`

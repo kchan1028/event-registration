@@ -130,6 +130,9 @@ export interface OrganizerRefundView {
 export interface OrderView {
   /** How the order was paid: the simulated button or Stripe test mode. Null until paid. */
   paidWith: PaymentMode | null;
+  creditAllocation?: { reservedCents: number; redeemedCents: number; cashPortionCents: number; reservedUntil?: string };
+  /** The credit this order used was released or expired, so it cannot be paid; start checkout again. */
+  creditCheckoutEnded?: boolean;
   /** Refunds, oldest first (no reason: riders see this too). */
   /** duplicateCharge: the refund returned a second charge for this order, not the order's own payment. */
   refunds: { id: string; entryId: string | null; amountCents: number; status: RefundStatus; at: string; duplicateCharge: boolean }[];
@@ -518,7 +521,8 @@ export const api = {
   releaseReservation: (eventId: string, input: { reference: string; reason: string; riderRequested: true }) =>
     request<ReservationLookupResult>('POST', `/api/events/${eventId}/reservation-release`, input),
   publicEvent: (id: string) => request<PublicEvent>('GET', `/api/public/events/${id}`),
-  createOrder: (eventId: string, body: { clientRequestId: string; categoryIds: string[]; selfRegistrationConfirmed?: true; bundleIntent?: string | null; rider: RiderDetails; waiver: WaiverAcceptance; offerToken?: string | null; extras?: OrderExtras; couponCode?: string | null }) =>
+  demoCreditsForEvent: (eventId: string) => request<{ id: string; availableCents: number; expiresAt: string }[]>('GET', `/api/rider/events/${eventId}/demo-credits`),
+  createOrder: (eventId: string, body: { clientRequestId: string; categoryIds: string[]; selfRegistrationConfirmed?: true; creditId?: string; bundleIntent?: string | null; rider: RiderDetails; waiver: WaiverAcceptance; offerToken?: string | null; extras?: OrderExtras; couponCode?: string | null }) =>
     request<OrderView>('POST', `/api/rider/events/${eventId}/orders`, body),
   checkCoupon: (eventId: string, code: string) => request<CouponTerms>('POST', `/api/rider/events/${eventId}/coupons/check`, { code }),
   coupons: (eventId: string) => request<CouponView[]>('GET', `/api/events/${eventId}/coupons`),

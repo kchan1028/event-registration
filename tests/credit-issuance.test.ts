@@ -22,10 +22,10 @@ it('issues one fictional credit to a confirmed self-registering rider and refuse
     team: '', racingAge: 40, licenseCategory: '3', licenseType: 'annual', competitionClass: 'men',
     collegiateDivision: null, guardian: null, emergencyContact: { name: 'Fictional Contact', phone: '555-555-0180' },
   };
-  const hold = (clientRequestId: string, targetEventId = eventId, target = config) => app.inject({
+  const hold = (clientRequestId: string, targetEventId = eventId, target = config, creditId?: string) => app.inject({
     method: 'POST', url: `/api/rider/events/${targetEventId}/orders`, headers,
     payload: {
-      clientRequestId, selfRegistrationConfirmed: true,
+      clientRequestId, selfRegistrationConfirmed: true, creditId,
       categoryIds: [target.categories.find((category) => category.timingCode === 'RR-M35-34')!.id], rider: person,
       waiver: { version: target.registration.waiverVersion, read: true, agreed: true, signatureName: 'Fictional Rider', signerRole: 'rider' },
     },
@@ -53,7 +53,7 @@ it('issues one fictional credit to a confirmed self-registering rider and refuse
   const visible = await app.inject({ url: '/api/rider/demo-credits', headers });
   expect(visible.statusCode).toBe(200);
   expect(visible.headers['cache-control']).toBe('no-store');
-  expect(visible.json()).toEqual([expect.objectContaining({ id: concurrent[0].json().id, issuedCents: 5000, expired: false })]);
+  expect(visible.json()).toEqual([expect.objectContaining({ id: concurrent[0].json().id, issuedCents: 5000, availableCents: 5000, expired: false })]);
   expect(visible.json()[0]).not.toHaveProperty('reason');
   expect((await app.inject({ url: '/api/rider/demo-credits', headers: finance })).json()).toEqual([]);
 
@@ -62,54 +62,113 @@ it('issues one fictional credit to a confirmed self-registering rider and refuse
   const otherEvent = copied.json<{ id: string; config: EventConfig }>();
   expect((await publishReviewed(app, `/api/events/${otherEvent.id}`, { acknowledgeWarnings: true, acknowledgeCopiedReview: true })).statusCode).toBe(200);
   const eventIds = [eventId, otherEvent.id];
-  const pending = await Promise.all([hold('credit-hold-one'), hold('credit-hold-two', otherEvent.id, otherEvent.config)]);
-  for (const response of pending) expect(response.statusCode, response.body).toBe(201);
   const creditId = concurrent[0].json().id as string;
-  const orderIds = pending.map((response) => response.json().id as string);
+  const pending = await Promise.all([
+    hold('credit-hold-one', eventId, config, creditId),
+    hold('credit-hold-two', otherEvent.id, otherEvent.config, creditId),
+  ]);
+  expect(pending.map((response) => response.statusCode).sort()).toEqual([201, 422]);
+  const winner = pending.findIndex((response) => response.statusCode === 201);
+  const confirmedOrderId = pending[winner].json().id as string;
   const db = openDb(databaseUrl);
   try {
-    const outcomes = await Promise.allSettled(orderIds.map((id, index) => reserveDemoCredit(db, eventIds[index], id, creditId, now)));
-    expect(outcomes.map((result) => result.status).sort()).toEqual(['fulfilled', 'rejected']);
-    const winner = outcomes.findIndex((result) => result.status === 'fulfilled');
-    expect(await reserveDemoCredit(db, eventIds[winner], orderIds[winner], creditId, now)).toMatchObject({ creditCents: 5000 });
+    expect(await db.get("SELECT COUNT(*)::int AS count FROM orders WHERE client_request_id IN ('credit-hold-one', 'credit-hold-two')"))
+      .toEqual({ count: 1 });
+    expect(await reserveDemoCredit(db, eventIds[winner], confirmedOrderId, creditId, now)).toMatchObject({ creditCents: 5000 });
+    const heldView = await app.inject({ url: `/api/orders/${confirmedOrderId}`, headers });
+    expect(heldView.json().creditAllocation).toEqual({ reservedCents: 5000, redeemedCents: 0, cashPortionCents: 0, reservedUntil: heldView.json().holdExpiresAt });
     const rows = await db.all<{ reserved_cents: number; entry_id: string }>(
       'SELECT reserved_cents, entry_id FROM rider_credit_reservations WHERE credit_id = $1', [creditId],
     );
     expect(rows).toEqual([expect.objectContaining({ reserved_cents: 5000 })]);
     const entryId = rows[0].entry_id;
-    await expect(settleDemoCredit(db, eventIds[winner], orderIds[winner], 'redeem', () => now))
+    await expect(settleDemoCredit(db, eventIds[winner], confirmedOrderId, 'redeem', () => now))
       .rejects.toMatchObject({ status: 409 });
     const simulated = await app.inject({
-      method: 'POST', url: `/api/orders/${orderIds[winner]}/payment`, headers,
+      method: 'POST', url: `/api/orders/${confirmedOrderId}/payment`, headers,
       payload: { attemptId: 'settle-demo-credit-test', outcome: 'success' },
     });
     expect(simulated.statusCode, simulated.body).toBe(200);
-    expect(await settleDemoCredit(db, eventIds[winner], orderIds[winner], 'redeem', () => now)).toBe(5000);
-    expect(await settleDemoCredit(db, eventIds[winner], orderIds[winner], 'redeem', () => now)).toBe(5000);
+    expect(await settleDemoCredit(db, eventIds[winner], confirmedOrderId, 'redeem', () => now)).toBe(5000);
+    expect(await settleDemoCredit(db, eventIds[winner], confirmedOrderId, 'redeem', () => now)).toBe(5000);
+    const paidView = await app.inject({ url: `/api/orders/${confirmedOrderId}`, headers });
+    expect(paidView.json().creditAllocation).toEqual({ reservedCents: 0, redeemedCents: 5000, cashPortionCents: 0 });
+    // A fully credit-funded order recorded zero cash, so the refund panel shows no cash payment to refund.
+    const funds = await app.inject({ url: `/api/orders/${confirmedOrderId}/refunds` });
+    expect(funds.json().payments).toEqual([]);
+    expect(await db.get('SELECT amount_cents, provider_ref FROM payment_attempts WHERE id = $1', ['settle-demo-credit-test']))
+      .toEqual({ amount_cents: 0, provider_ref: null });
+    const refunded = await app.inject({
+      method: 'POST', url: `/api/orders/${confirmedOrderId}/refunds`, headers: finance,
+      payload: { clientRequestId: 'cash-refund-guard', entryId, amountCents: 500, reason: 'Fictional cash refusal' },
+    });
+    expect(refunded.statusCode, refunded.body).toBe(409);
+    expect(refunded.json().error).toContain('This order used credit');
 
-    const failure = 1 - winner;
     const secondIssue = await issue({ ...payload, requestId: 'second-demo-credit', cents: 2000 }, finance);
     expect(secondIssue.statusCode).toBe(201);
     const secondCreditId = secondIssue.json().id as string;
-    expect(await reserveDemoCredit(db, eventIds[failure], orderIds[failure], secondCreditId, now))
-      .toMatchObject({ creditCents: 2000 });
+    const mixed = await hold('credit-mixed-decline', eventId, config, secondCreditId);
+    expect(mixed.statusCode, mixed.body).toBe(201);
+    expect(mixed.json().creditAllocation).toMatchObject({ reservedCents: 2000, cashPortionCents: 3000 });
+    const mixedOrderId = mixed.json().id as string;
     const declined = await app.inject({
-      method: 'POST', url: `/api/orders/${orderIds[failure]}/payment`, headers,
+      method: 'POST', url: `/api/orders/${mixedOrderId}/payment`, headers,
       payload: { attemptId: 'decline-demo-credit-test', outcome: 'failure' },
     });
-    expect(declined.json()).toMatchObject({ status: 'payment_failed' });
-    // A failed payment can still be retried, so its credit stays reserved until the order is cancelled.
-    await expect(settleDemoCredit(db, eventIds[failure], orderIds[failure], 'release', () => now)).rejects.toMatchObject({ status: 409 });
-    const blocked = await hold('credit-before-release');
-    expect(blocked.statusCode, blocked.body).toBe(201);
-    await expect(reserveDemoCredit(db, eventId, blocked.json().id, secondCreditId, now)).rejects.toThrow('There is no eligible credit');
-    const cancelled = await app.inject({ method: 'POST', url: `/api/orders/${orderIds[failure]}/cancel`, headers });
-    expect(cancelled.json()).toMatchObject({ status: 'cancelled' });
-    expect(await settleDemoCredit(db, eventIds[failure], orderIds[failure], 'release', () => now)).toBe(2000);
-    expect(await settleDemoCredit(db, eventIds[failure], orderIds[failure], 'release', () => now)).toBe(2000);
-    const retry = await hold('credit-after-release');
+    expect(declined.json()).toMatchObject({ status: 'cancelled' });
+    expect(declined.json().entries.every((entry: { status: string }) => entry.status === 'released')).toBe(true);
+    expect(declined.json()).not.toHaveProperty('creditAllocation');
+    expect(declined.json()).toMatchObject({ creditCheckoutEnded: true });
+    // Releasing on failure is safe only because a failed credit order can never be paid again.
+    const latePayment = await app.inject({
+      method: 'POST', url: `/api/orders/${mixedOrderId}/payment`, headers,
+      payload: { attemptId: 'retry-after-credit-release', outcome: 'success' },
+    });
+    expect(latePayment.statusCode).toBe(409);
+    expect(latePayment.json().error).toContain('Start checkout again');
+    const retry = await hold('credit-after-release', eventId, config, secondCreditId);
     expect(retry.statusCode, retry.body).toBe(201);
-    expect(await reserveDemoCredit(db, eventId, retry.json().id, secondCreditId, now)).toMatchObject({ creditCents: 2000 });
+    const mixedPaid = await app.inject({
+      method: 'POST', url: `/api/orders/${retry.json().id}/payment`, headers,
+      payload: { attemptId: 'confirm-demo-mixed-credit', outcome: 'success' },
+    });
+    expect(mixedPaid.statusCode, mixedPaid.body).toBe(200);
+    expect(mixedPaid.json()).toMatchObject({ status: 'confirmed', creditAllocation: { redeemedCents: 2000, cashPortionCents: 3000 } });
+    expect(await db.get('SELECT amount_cents FROM payment_attempts WHERE id = $1', ['confirm-demo-mixed-credit']))
+      .toEqual({ amount_cents: 3000 });
+
+    // A failed credit order saved before declines cancelled it still holds its credit; it must read as closed.
+    const legacyIssue = await issue({ ...payload, requestId: 'legacy-failed-credit', cents: 700 }, finance);
+    expect(legacyIssue.statusCode, legacyIssue.body).toBe(201);
+    const legacy = await hold('credit-legacy-failed', eventId, config, legacyIssue.json().id);
+    expect(legacy.statusCode, legacy.body).toBe(201);
+    await db.run(`UPDATE orders SET status = 'payment_failed' WHERE id = $1`, [legacy.json().id]);
+    expect((await app.inject({ url: `/api/orders/${legacy.json().id}`, headers })).json()).toMatchObject({ creditCheckoutEnded: true });
+
+    // When the hold (and so the credit reservation) runs out, the order reads as ended and cannot be paid.
+    const thirdIssue = await issue({ ...payload, requestId: 'third-demo-credit', cents: 1000 }, finance);
+    expect(thirdIssue.statusCode, thirdIssue.body).toBe(201);
+    // Checkout lists only credits it can reserve; a restricted credit stays in the rider's general list.
+    const restricted = await issue({ ...payload, requestId: 'restricted-demo-credit', cents: 500 }, finance);
+    expect(restricted.statusCode, restricted.body).toBe(201);
+    await db.run(`UPDATE rider_credits SET restrictions_json = '{"categoryIds":["fictional"]}'::jsonb WHERE id = $1`, [restricted.json().id]);
+    const checkoutList = (await app.inject({ url: `/api/rider/events/${eventId}/demo-credits`, headers })).json() as { id: string }[];
+    expect(checkoutList.map((c) => c.id)).toContain(thirdIssue.json().id);
+    expect(checkoutList.map((c) => c.id)).not.toContain(restricted.json().id);
+    expect(((await app.inject({ url: '/api/rider/demo-credits', headers })).json() as { id: string }[]).map((c) => c.id)).toContain(restricted.json().id);
+    const lapsing = await hold('credit-hold-lapses', eventId, config, thirdIssue.json().id);
+    expect(lapsing.statusCode, lapsing.body).toBe(201);
+    expect(lapsing.json().creditAllocation).toMatchObject({ reservedCents: 1000, reservedUntil: lapsing.json().holdExpiresAt });
+    now = new Date(now.getTime() + 11 * 60_000);
+    const lapsed = await app.inject({ url: `/api/orders/${lapsing.json().id}`, headers });
+    expect(lapsed.json()).toMatchObject({ creditCheckoutEnded: true });
+    expect(lapsed.json()).not.toHaveProperty('creditAllocation');
+    const lapsedPayment = await app.inject({
+      method: 'POST', url: `/api/orders/${lapsing.json().id}/payment`, headers,
+      payload: { attemptId: 'pay-after-credit-lapse', outcome: 'success' },
+    });
+    expect(lapsedPayment.statusCode).toBe(409);
 
     now = new Date('2027-03-01T20:00:00Z');
     const restoration = { creditId, entryId, requestId: 'restore-one', cents: 3000 };
@@ -119,10 +178,11 @@ it('issues one fictional credit to a confirmed self-registering rider and refuse
       .rejects.toMatchObject({ status: 422 });
     expect(await db.get('SELECT expires_at FROM rider_credits WHERE id = $1', [creditId]))
       .toEqual({ expires_at: '2027-03-01T19:00:00.000Z' });
-    const afterExpiry = await hold('after-original-credit-expiry');
-    expect(afterExpiry.statusCode, afterExpiry.body).toBe(201);
-    await expect(reserveDemoCredit(db, eventId, afterExpiry.json().id, creditId, now))
-      .rejects.toThrow('This credit has expired.');
+    const afterExpiry = await hold('after-original-credit-expiry', eventId, config, creditId);
+    expect(afterExpiry.statusCode, afterExpiry.body).toBe(422);
+    expect(afterExpiry.json().error).toBe('This credit has expired.');
+    const balance = await app.inject({ url: '/api/rider/demo-credits', headers });
+    expect(balance.json()).toEqual(expect.arrayContaining([expect.objectContaining({ id: creditId, issuedCents: 5000, availableCents: 0, expired: true })]));
   } finally {
     await db.close();
   }

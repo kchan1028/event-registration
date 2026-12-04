@@ -1374,6 +1374,15 @@ function Waiver({ ev, draft, update, goTo, setEvent, selfRegistrationIdentity }:
   const confirmedForDifferentAccount = pending?.request.selfRegistrationConfirmed === true && pending.selfRegistrationIdentity !== selfRegistrationIdentity;
   const [confirmedRequestId, setConfirmedRequestId] = useState<string | null>(null);
   const selfRegistrationConfirmed = canConfirmSelf && confirmedRequestId === draft.clientRequestId;
+  const creditScope = selfRegistrationConfirmed && config.event.isDemo && ev.paymentMode === 'simulated'
+    ? `${ev.eventId}:${selfRegistrationIdentity}` : null;
+  const [creditChoice, setCreditChoice] = useState<{ scope: string; id: string } | null>(null);
+  const { data: creditResult } = useLoad(async () => ({
+    scope: creditScope,
+    credits: creditScope ? (await api.demoCreditsForEvent(ev.eventId)).filter((credit) => credit.availableCents > 0) : [],
+  }), [creditScope]);
+  const credits = creditScope && creditResult?.scope === creditScope ? creditResult.credits : [];
+  const creditId = creditChoice?.scope === creditScope && credits.some((credit) => credit.id === creditChoice.id) ? creditChoice.id : '';
 
   const signer = needsGuardian ? (draft.details.guardian?.name ?? '') : `${draft.details.firstName} ${draft.details.lastName}`.trim();
   const [busy, setBusy] = useState(false);
@@ -1429,6 +1438,7 @@ function Waiver({ ev, draft, update, goTo, setEvent, selfRegistrationIdentity }:
       request: {
         clientRequestId: draft.clientRequestId,
         ...(selfRegistrationConfirmed && { selfRegistrationConfirmed: true as const }),
+        ...(creditId && { creditId }),
         categoryIds: draft.selected,
         bundleIntent: draft.bundleIntent,
         rider: riderFrom(draft, needsGuardian) as RiderDetails,
@@ -1557,6 +1567,19 @@ function Waiver({ ev, draft, update, goTo, setEvent, selfRegistrationIdentity }:
           </p>
         </div>
       )}
+      {credits.length > 0 && creditScope && (
+        <Field label="Demo credit" hint="Credit can pay discounted entry charges. Fees stay in the simulated cash portion.">
+          {(id, describedBy) => (
+            <select id={id} aria-describedby={describedBy} className="input" value={creditId} disabled={busy}
+              onChange={(event) => setCreditChoice({ scope: creditScope, id: event.target.value })}>
+              <option value="">Do not use credit</option>
+              {credits.map((credit) => (
+                <option key={credit.id} value={credit.id}>{formatCents(credit.availableCents)} until {formatDate(credit.expiresAt.slice(0, 10))} UTC</option>
+              ))}
+            </select>
+          )}
+        </Field>
+      )}
       {pending?.request.selfRegistrationConfirmed && (
         <p className="note">
           {confirmedForDifferentAccount
@@ -1603,6 +1626,7 @@ function Review({ orderId, eventId, goTo, paymentMode, onKioskOrder }: {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const left = useCountdown(order?.holdExpiresAt ?? null);
+  const creditLeft = useCountdown(order?.creditAllocation?.reservedUntil ?? null);
   useEffect(() => {
     api.order(orderId).then(setOrder).catch((e: ApiError) => setErr(e.message));
   }, [orderId]);
@@ -1621,6 +1645,9 @@ function Review({ orderId, eventId, goTo, paymentMode, onKioskOrder }: {
 
   const cancelled = order.status === 'cancelled';
   const expired = cancelled || order.status === 'expired' || (left === 0 && (order.status === 'held' || order.status === 'payment_failed'));
+  // A credit order cannot be paid once its credit is released or its hold runs out, even before the page reloads.
+  const creditEnded = Boolean(order.creditCheckoutEnded || (expired && order.creditAllocation)
+    || (order.creditAllocation?.reservedUntil && creditLeft === 0));
   const pay = async (outcome: 'success' | 'failure') => {
     setBusy(true);
     setErr(null);
@@ -1628,6 +1655,8 @@ function Review({ orderId, eventId, goTo, paymentMode, onKioskOrder }: {
       setOrder(await api.pay(order.id, crypto.randomUUID(), outcome));
     } catch (e) {
       setErr((e as ApiError).message);
+      // A refused payment may mean the hold or credit ended; refresh so the controls match the server.
+      if ((e as ApiError).status === 409) setOrder(await api.order(order.id).catch(() => order));
     } finally {
       setBusy(false);
     }
@@ -1661,7 +1690,9 @@ function Review({ orderId, eventId, goTo, paymentMode, onKioskOrder }: {
         <p className="note note--warn" role="alert">
           {cancelled ? (order.releasedByStaff
             ? 'The organizer released your hold. Change your entries to start again.'
-            : 'Your reservation was cancelled. Change your entries to start again.') : stripe
+            : order.creditCheckoutEnded
+              ? 'This order was cancelled and any credit it used was returned to your balance. Change your entries to start again.'
+              : 'Your reservation was cancelled. Change your entries to start again.') : stripe || creditEnded
             ? 'Your hold has ended and the places were released. Start a new registration to pay.'
             : 'Your hold has ended and the places were released. You can still complete the simulated payment: if every place is still free, your entry is confirmed. Otherwise nothing is charged and the organizer is told.'}
         </p>
@@ -1677,7 +1708,15 @@ function Review({ orderId, eventId, goTo, paymentMode, onKioskOrder }: {
           <RefundLines lines={order.refundPolicy} />
         </details>
       )}
-      {order.status === 'payment_failed' && !expired && (
+      {creditEnded && !cancelled ? (
+        <p className="note note--error" role="alert">
+          {order.status === 'payment_failed'
+            ? (order.creditAllocation?.reservedCents
+              ? 'The simulated payment was declined. Your credit is still set aside for this order: change your entries to cancel it and return the credit to your balance.'
+              : 'The simulated payment was declined and your credit was returned to your balance.')
+            : 'The time to use your credit on this order ran out.'} This order can no longer be paid. Change your entries to start checkout again.
+        </p>
+      ) : order.status === 'payment_failed' && !expired && (
         <p className="note note--error" role="alert">
           {stripe ? 'The payment did not go through.' : 'The simulated payment was declined.'} Your places are still held. Try again before the timer runs out.
         </p>
@@ -1692,7 +1731,7 @@ function Review({ orderId, eventId, goTo, paymentMode, onKioskOrder }: {
           <p className="paybox__title">Pay on Stripe (test mode)</p>
           <p className="muted small">You will pay on Stripe’s page and come back here. Card details never reach CycleReg. This is test mode: only Stripe test cards work and no real money moves.</p>
           <div className="form-actions">
-            <button className="btn btn--primary" disabled={busy || expired} onClick={payWithStripe}>
+            <button className="btn btn--primary" disabled={busy || expired || creditEnded} onClick={payWithStripe}>
               {busy ? 'Opening Stripe…' : `Pay ${formatCents(order.totalCents)} on Stripe`}
             </button>
           </div>
@@ -1703,10 +1742,10 @@ function Review({ orderId, eventId, goTo, paymentMode, onKioskOrder }: {
         <p className="muted small">A real event would open the payment provider’s page here. This simulated payment asks for no card details and contacts no provider.</p>
         <PaymentNote mode="simulated" />
         <div className="form-actions">
-          <button className="btn btn--primary" disabled={busy || cancelled} onClick={() => pay('success')}>
-            {busy ? 'Processing…' : `Complete simulated payment (${formatCents(order.totalCents)})`}
+          <button className="btn btn--primary" disabled={busy || cancelled || creditEnded} onClick={() => pay('success')}>
+            {busy ? 'Processing…' : `Complete simulated payment (${formatCents(order.creditAllocation?.cashPortionCents ?? order.totalCents)})`}
           </button>
-          <button className="btn btn--secondary" disabled={busy || cancelled} onClick={() => pay('failure')}>
+          <button className="btn btn--secondary" disabled={busy || cancelled || creditEnded} onClick={() => pay('failure')}>
             Simulate a declined payment
           </button>
         </div>
@@ -1869,6 +1908,12 @@ export function OrderPage({ orderId, kiosk = false }: { orderId: string; kiosk?:
                   {r.entryId ? ` for ${order.entries.find((e) => e.id === r.entryId)?.categoryName ?? 'an entry'}` : ''} · {formatDate(r.at.slice(0, 10))}
                 </li>
               ))}
+            </ul>
+          )}
+          {confirmed && order.creditAllocation && order.creditAllocation.redeemedCents > 0 && (
+            <ul className="receipt__lines" aria-label="Payment breakdown">
+              <li><span>Credit used</span><span className="num">{formatCents(order.creditAllocation.redeemedCents)}</span></li>
+              <li><span>Simulated cash portion</span><span className="num">{formatCents(order.creditAllocation.cashPortionCents)}</span></li>
             </ul>
           )}
           {refunded > 0 && (

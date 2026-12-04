@@ -37,6 +37,7 @@ export interface ExportOrder {
   waiver: { signatureName: string };
   quote: Quote;
   totalCents: number;
+  creditAllocation?: { redeemedCents: number; cashPortionCents: number };
   couponCode: string | null;
   entries: ExportEntry[];
   /** Answers to per-category questions; exported on that category's entry row. */
@@ -124,6 +125,11 @@ export function ledgerCsv(orders: readonly ExportOrder[]): string {
     }
     for (const f of o.quote.fees) rows.push([o.orderNumber, o.status, at, 'fee', f.label, '', money(f.cents), note]);
     rows.push([o.orderNumber, o.status, at, 'order_total', 'Order total', '', money(o.totalCents), note]);
+    if (o.creditAllocation?.redeemedCents) {
+      const { redeemedCents, cashPortionCents } = o.creditAllocation;
+      rows.push([o.orderNumber, o.status, at, 'cash_portion', 'Cash portion', '', money(cashPortionCents), note]);
+      rows.push([o.orderNumber, o.status, at, 'credit_redeemed', 'Credit redeemed', '', money(redeemedCents), note]);
+    }
     for (const e of o.entries) {
       for (const c of e.changes) {
         if (c.kind === 'transfer') {

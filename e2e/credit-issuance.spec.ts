@@ -1,4 +1,5 @@
 // @covers src/server/creditIssuance.ts
+// @covers src/server/creditBalance.ts
 // @covers src/server/app.ts
 import type { APIRequestContext } from '@playwright/test';
 import { expect, test, type Page } from './fixtures';
@@ -81,7 +82,7 @@ test('finance issues one fictional credit and the rider sees it without the reas
   expect(listed.status()).toBe(200);
   expect(listed.headers()['cache-control']).toBe('no-store');
   const credits = await listed.json();
-  expect(credits).toEqual([{ id: issued.id, organizationName: expect.any(String), issuedCents: 5000, expiresAt: expect.any(String), expired: false }]);
+  expect(credits).toEqual([{ id: issued.id, organizationName: expect.any(String), issuedCents: 5000, availableCents: 5000, expiresAt: expect.any(String), expired: false }]);
   expect(credits[0]).not.toHaveProperty('reason');
   expect(await (await page.request.get('/api/rider/demo-credits', { headers: finance })).json()).toEqual([]);
 });

@@ -43,7 +43,7 @@ async function heldOrder(request: APIRequestContext, eventId: string, config: Co
   return { id: body.id as string, totalCents: body.quote.totalCents as number, headers };
 }
 
-test('redeems confirmed fictional credit and releases it only after cancellation', { tag: '@smoke' }, async ({ page }) => {
+test('redeems confirmed fictional credit and releases it after a final failed payment', { tag: '@smoke' }, async ({ page }) => {
   const { eventId, organizationId, eventUrl, config } = await publishedDemo(page);
   const riderEmail = `settle-rider-${eventId}@example.test`;
   const source = await heldOrder(page.request, eventId, config, riderEmail, `settle-src-${eventId}`.slice(0, 64));
@@ -103,27 +103,36 @@ test('redeems confirmed fictional credit and releases it only after cancellation
       headers: failedOrder.headers, data: { attemptId: `settle-fail-pay-${failedOrder.id}`, outcome: 'failure' },
     });
     expect(declined.status(), await declined.text()).toBe(200);
-    expect(await declined.json()).toMatchObject({ status: 'payment_failed' });
-    // A failed payment can still be completed, so the credit stays reserved.
-    await expect(settleDemoCredit(db, eventId, failedOrder.id, 'release', () => now)).rejects.toMatchObject({ status: 409 });
-    const blocked = await heldOrder(page.request, eventId, config, riderEmail, `settle-blocked-${eventId}`.slice(0, 64));
-    await expect(reserveDemoCredit(db, eventId, blocked.id, secondCreditId, now)).rejects.toMatchObject({
-      status: 422, message: 'There is no eligible credit to reserve.',
+    expect(await declined.json()).toMatchObject({ status: 'cancelled' });
+    // A failed credit payment is final: checkout releases the credit and refuses a later payment on that order.
+    const latePayment = await page.request.post(`/api/orders/${failedOrder.id}/payment`, {
+      headers: failedOrder.headers, data: { attemptId: `settle-late-pay-${failedOrder.id}`, outcome: 'success' },
     });
-    const cancelled = await page.request.post(`/api/orders/${failedOrder.id}/cancel`, { headers: failedOrder.headers });
-    expect(cancelled.status(), await cancelled.text()).toBe(200);
-    expect(await cancelled.json()).toMatchObject({ status: 'cancelled' });
-    await expect(settleDemoCredit(db, eventId, failedOrder.id, 'redeem', () => now)).rejects.toMatchObject({ status: 409 });
-    const stillHeld = await heldOrder(page.request, eventId, config, riderEmail, `settle-before-release-${eventId}`.slice(0, 64));
-    await expect(reserveDemoCredit(db, eventId, stillHeld.id, secondCreditId, now)).rejects.toMatchObject({ status: 422 });
-    expect(await settleDemoCredit(db, eventId, failedOrder.id, 'release', () => now)).toBe(2000);
-    expect(await settleDemoCredit(db, eventId, failedOrder.id, 'release', () => now)).toBe(2000);
-    const released = await db.get<{ redeemed_at: string | null; released_at: string }>(`
+    expect(latePayment.status(), await latePayment.text()).toBe(409);
+    const reservationOf = (creditId: string, orderId: string) => db.get<{ redeemed_at: string | null; released_at: string | null }>(`
       SELECT r.redeemed_at, r.released_at
       FROM rider_credit_reservations r JOIN order_entries e ON e.id = r.entry_id
       WHERE r.credit_id = $1 AND e.order_id = $2
-    `, [secondCreditId, failedOrder.id]);
-    expect(released).toMatchObject({ redeemed_at: null, released_at: expect.any(String) });
+    `, [creditId, orderId]);
+    // The payment endpoint itself must have released the credit, before any direct settlement call.
+    expect(await reservationOf(secondCreditId, failedOrder.id)).toMatchObject({ redeemed_at: null, released_at: expect.any(String) });
+    await expect(settleDemoCredit(db, eventId, failedOrder.id, 'redeem', () => now)).rejects.toMatchObject({ status: 409 });
+    expect(await settleDemoCredit(db, eventId, failedOrder.id, 'release', () => now)).toBe(2000);
+    // The rider can still cancel the declined order; it moves to cancelled and its credit stays released.
+    const cancelledFailed = await page.request.post(`/api/orders/${failedOrder.id}/cancel`, { headers: failedOrder.headers });
+    expect(cancelledFailed.status(), await cancelledFailed.text()).toBe(200);
+    expect(await cancelledFailed.json()).toMatchObject({ status: 'cancelled' });
+    expect(await reservationOf(secondCreditId, failedOrder.id)).toMatchObject({ redeemed_at: null, released_at: expect.any(String) });
+    expect(await settleDemoCredit(db, eventId, failedOrder.id, 'release', () => now)).toBe(2000);
+
+    // Cancelling a held credit order also releases its credit.
+    const cancelledOrder = await heldOrder(page.request, eventId, config, riderEmail, `settle-cancel-${eventId}`.slice(0, 64));
+    expect(await reserveDemoCredit(db, eventId, cancelledOrder.id, secondCreditId, now)).toMatchObject({ creditCents: 2000 });
+    const cancelled = await page.request.post(`/api/orders/${cancelledOrder.id}/cancel`, { headers: cancelledOrder.headers });
+    expect(cancelled.status(), await cancelled.text()).toBe(200);
+    expect(await cancelled.json()).toMatchObject({ status: 'cancelled' });
+    expect(await reservationOf(secondCreditId, cancelledOrder.id)).toMatchObject({ redeemed_at: null, released_at: expect.any(String) });
+    await expect(settleDemoCredit(db, eventId, cancelledOrder.id, 'redeem', () => now)).rejects.toMatchObject({ status: 409 });
     const retry = await heldOrder(page.request, eventId, config, riderEmail, `settle-after-release-${eventId}`.slice(0, 64));
     expect(await reserveDemoCredit(db, eventId, retry.id, secondCreditId, now)).toEqual({
       creditCents: 2000, cashCents: retry.totalCents - 2000,
@@ -155,7 +164,7 @@ test('restores redeemed fictional credit once and leaves an expired credit unava
   const creditId = issuedBody.id as string;
 
   const db = openDb(DATABASE_URL);
-  const now = new Date();
+  let now = new Date();
   try {
     const order = await heldOrder(page.request, eventId, config, riderEmail, `restore-redeem-${eventId}`.slice(0, 64));
     expect(await reserveDemoCredit(db, eventId, order.id, creditId, now)).toMatchObject({ creditCents: 5000 });
@@ -169,6 +178,8 @@ test('restores redeemed fictional credit once and leaves an expired credit unava
     });
     expect(confirmed.status(), await confirmed.text()).toBe(200);
     expect(await settleDemoCredit(db, eventId, order.id, 'redeem', () => now)).toBe(5000);
+    // Checkout redeems with the live clock, so restore at a time after that redemption.
+    now = new Date();
 
     const restoration = { creditId, entryId: entry!.entry_id, requestId: 'restore-e2e', cents: 2000 };
     const restored = await Promise.all([

@@ -1,7 +1,11 @@
 // @covers src/web/Register.tsx
 // @covers src/shared/pricing.ts
+// @covers src/server/orders.ts
 import { expect, test, type Page } from './fixtures';
+import { openDb } from '../src/server/db';
 import { publishReviewed } from './support/publish';
+
+const DATABASE_URL = process.env.E2E_DATABASE_URL ?? 'postgres://cyclereg:cyclereg@127.0.0.1:5432/cyclereg_e2e';
 
 /**
  * Overall participation is offered on the package (product.md "Omnium and stage-race setup").
@@ -29,7 +33,13 @@ async function chooseMastersPair(page: Page) {
   await expect(page.locator('.tray .quote__saved')).toContainText('You save $10');
 }
 
-async function payFor(page: Page, firstName: string, email: string) {
+async function payFor(page: Page, firstName: string, email: string, creditId?: string) {
+  await reviewOrder(page, firstName, email, creditId);
+  await page.getByRole('button', { name: `Complete simulated payment ($${creditId ? 100 : 130})`, exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'You’re entered' })).toBeVisible();
+}
+
+async function reviewOrder(page: Page, firstName: string, email: string, creditId?: string) {
   await page.getByRole('button', { name: 'Continue to racer details' }).click();
   await page.getByLabel('First name (required)').fill(firstName);
   await page.getByLabel('Last name (required)').fill('Fictional');
@@ -44,9 +54,13 @@ async function payFor(page: Page, firstName: string, email: string) {
   await expect(waiverRead).toBeChecked();
   await page.getByLabel(/Type your full name to sign/).fill(`${firstName} Fictional`);
   await page.getByLabel(/agree to this waiver/).check();
+  if (creditId) {
+    await page.getByRole('checkbox', { name: 'I’m registering myself' }).check();
+    const credit = page.getByLabel('Demo credit');
+    await expect(credit).toContainText('$30 until');
+    await credit.selectOption(creditId);
+  }
   await page.getByRole('button', { name: 'Sign and review the order' }).click();
-  await page.getByRole('button', { name: /Complete simulated payment \(\$130\)/ }).click();
-  await expect(page.getByRole('heading', { name: 'You’re entered' })).toBeVisible();
 }
 
 test('a rider is nominated for overall participation only by choosing the package', { tag: '@smoke' }, async ({ page }) => {
@@ -187,4 +201,110 @@ test('a package without category combinations shows no combination list', async 
   await page.goto(`/#/register/${eventId}`);
   await expect(page.getByRole('checkbox', { name: /I want the.*omnium/i })).toBeVisible();
   await expect(page.getByText('Allowed category combinations', { exact: true })).toHaveCount(0);
+});
+
+async function issuedCredit(page: Page, expiresAt = '2099-01-01T00:00:00Z') {
+  const created = await page.request.post('/api/demo/berkeley-omnium');
+  expect(created.status(), await created.text()).toBe(201);
+  const { eventId } = await created.json() as { eventId: string };
+  const eventUrl = `/api/events/${eventId}`;
+  expect((await publishReviewed(page.request, eventUrl, { acknowledgeWarnings: true })).status()).toBe(200);
+  const { config } = await (await page.request.get(eventUrl)).json() as { config: import('../src/shared/schema').EventConfig };
+  const seed = await page.request.post(`/api/rider/events/${eventId}/orders`, { data: {
+    clientRequestId: `fictional-credit-receiving-${eventId}`.slice(0, 64), selfRegistrationConfirmed: true,
+    categoryIds: [config.categories.find((category) => category.timingCode === 'RR-M35-34')!.id],
+    rider: {
+      firstName: 'Jamie', lastName: 'Fictional', email: 'organizer@example.test', team: '', racingAge: 40,
+      licenseCategory: '3', licenseType: 'annual', competitionClass: 'men', collegiateDivision: null,
+      guardian: null, emergencyContact: { name: 'Pat Fictional', phone: '555-555-0199' },
+    },
+    waiver: { version: config.registration.waiverVersion, read: true, agreed: true, signatureName: 'Jamie Fictional', signerRole: 'rider' },
+  } });
+  expect(seed.status(), await seed.text()).toBe(201);
+  const { id: recipientOrderId } = await seed.json() as { id: string };
+  expect((await page.request.post(`/api/orders/${recipientOrderId}/payment`, {
+    data: { attemptId: `fictional-credit-pay-${eventId}`.slice(0, 64), outcome: 'success' },
+  })).status()).toBe(200);
+  const credit = await page.request.post(`${eventUrl}/demo-credits`, { data: {
+    requestId: `demo-ui-credit-${eventId}`.slice(0, 120), recipientOrderId, cents: 3000, expiresAt, reason: 'Fictional test credit',
+  } });
+  expect(credit.status(), await credit.text()).toBe(201);
+  const { id: creditId } = await credit.json() as { id: string };
+  return { eventId, creditId };
+}
+
+test('a fictional rider selects credit, pays the simulated remainder and sees the split on the receipt', async ({ page }) => {
+  const { eventId, creditId } = await issuedCredit(page);
+  await page.goto(`/#/register/${eventId}`);
+  await chooseMastersPair(page);
+  await payFor(page, 'Parker', 'organizer@example.test', creditId);
+  const breakdown = page.getByRole('list', { name: 'Payment breakdown' });
+  await expect(breakdown).toContainText('Credit used$30');
+  await expect(breakdown).toContainText('Simulated cash portion$100');
+});
+
+test('a declined credit payment returns the credit and sends the rider back to start checkout again', async ({ page }) => {
+  const { eventId, creditId } = await issuedCredit(page);
+  await page.goto(`/#/register/${eventId}`);
+  await chooseMastersPair(page);
+  await reviewOrder(page, 'Parker', 'organizer@example.test', creditId);
+  await page.getByRole('button', { name: 'Simulate a declined payment' }).click();
+  await expect(page.getByRole('alert')).toContainText('any credit it used was returned to your balance');
+  await expect(page.getByRole('button', { name: /Complete simulated payment/ })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Simulate a declined payment' })).toBeDisabled();
+});
+
+test('a credit hold that runs out while the review page is open disables payment', async ({ page }) => {
+  const { eventId, creditId } = await issuedCredit(page);
+  await page.clock.install();
+  await page.goto(`/#/register/${eventId}`);
+  await chooseMastersPair(page);
+  await reviewOrder(page, 'Parker', 'organizer@example.test', creditId);
+  await expect(page.getByRole('button', { name: 'Complete simulated payment ($100)', exact: true })).toBeEnabled();
+  await page.clock.fastForward('11:00');
+  await expect(page.getByRole('alert').first()).toContainText('Start a new registration to pay');
+  await expect(page.getByRole('button', { name: /Complete simulated payment/ })).toBeDisabled();
+});
+
+test('credit that expires before the hold disables payment while the review page is open', async ({ page }) => {
+  const { eventId, creditId } = await issuedCredit(page, new Date(Date.now() + 3 * 60_000).toISOString());
+  await page.clock.install();
+  await page.goto(`/#/register/${eventId}`);
+  await chooseMastersPair(page);
+  await reviewOrder(page, 'Parker', 'organizer@example.test', creditId);
+  await expect(page.getByRole('button', { name: 'Complete simulated payment ($100)', exact: true })).toBeEnabled();
+  await page.clock.fastForward('04:00');
+  await expect(page.getByRole('alert')).toContainText('The time to use your credit on this order ran out');
+  await expect(page.getByRole('button', { name: /Complete simulated payment/ })).toBeDisabled();
+});
+
+test('an older failed credit order stays unpayable and says the credit is still set aside', async ({ page }) => {
+  const { eventId, creditId } = await issuedCredit(page);
+  await page.goto(`/#/register/${eventId}`);
+  await chooseMastersPair(page);
+  const created = page.waitForResponse((response) =>
+    response.request().method() === 'POST' && /\/api\/rider\/events\/[^/]+\/orders$/.test(new URL(response.url()).pathname) && response.ok());
+  await reviewOrder(page, 'Parker', 'organizer@example.test', creditId);
+  const orderId = ((await (await created).json()) as { id: string }).id;
+  await expect(page.getByRole('button', { name: 'Complete simulated payment ($100)', exact: true })).toBeEnabled();
+  const db = openDb(DATABASE_URL);
+  try {
+    await db.run(`UPDATE orders SET status = 'payment_failed' WHERE id = $1`, [orderId]);
+  } finally {
+    await db.close();
+  }
+  const view = await page.request.get(`/api/orders/${orderId}`);
+  expect(view.status(), await view.text()).toBe(200);
+  const failed = await view.json();
+  expect(failed).toMatchObject({ status: 'payment_failed', creditCheckoutEnded: true });
+  expect(failed.creditAllocation.reservedCents).toBeGreaterThan(0);
+  const late = await page.request.post(`/api/orders/${orderId}/payment`, {
+    data: { attemptId: `legacy-late-${orderId}`.slice(0, 64), outcome: 'success' },
+  });
+  expect(late.status(), await late.text()).toBe(409);
+  expect((await late.json()).error).toContain('Start checkout again');
+  await page.reload();
+  await expect(page.getByRole('alert').filter({ hasText: 'still set aside' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Complete simulated payment/ })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Simulate a declined payment' })).toBeDisabled();
 });

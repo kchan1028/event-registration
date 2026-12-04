@@ -1,4 +1,5 @@
 import { orderHasApprovedDeferral } from './deferralSettlement';
+import { hasOrderCredit } from './creditReservations';
 import { newId } from '../shared/factory';
 import { formatCents } from '../shared/format';
 import { todayIn, type Quote } from '../shared/pricing';
@@ -71,7 +72,8 @@ export function createRefunds(db: Db, provider: PaymentProvider, clock: () => Da
     for (const a of attempts) {
       // A repeated simulated notification is the same payment, not a second one.
       if (a.provider === 'simulated') {
-        if (!found.some((p) => p.provider === 'simulated')) found.push({ ref: null, provider: 'simulated', kind: 'order', amountCents: order.total_cents });
+        // A credit-funded order records only its cash remainder (possibly zero).
+        if (!found.some((p) => p.provider === 'simulated')) found.push({ ref: null, provider: 'simulated', kind: 'order', amountCents: a.amount_cents ?? order.total_cents });
       } else if (a.provider_ref && !found.some((p) => p.ref === a.provider_ref)) {
         found.push({ ref: a.provider_ref, provider: 'stripe_test', kind: 'order', amountCents: a.amount_cents ?? order.total_cents });
       }
@@ -143,6 +145,10 @@ export function createRefunds(db: Db, provider: PaymentProvider, clock: () => Da
   async function requestRefund(orderId: string, body: unknown, accountId: string, scope: 'ordinary' | 'deferral' = 'ordinary'): Promise<RefundRequestResult> {
     const input = refundRequestSchema.parse(body);
     const id = await db.transaction(async () => {
+      // Checkout settles credit under the event lock; take it first (event, then refund, as elsewhere) so the
+      // credit check and payment lookup below cannot interleave with a concurrent payment.
+      const owner = await db.get<{ event_id: string }>(`SELECT event_id FROM orders WHERE id = $1`, [orderId]);
+      if (owner) await db.lock(eventLock(owner.event_id));
       await db.lock(`refunds:${orderId}`);
       const prior = await db.get<{ id: string; same_request: boolean }>(
         `SELECT id, request_json = $3::jsonb AS same_request FROM refunds WHERE order_id = $1 AND request_json->>'clientRequestId' = $2`,
@@ -154,6 +160,7 @@ export function createRefunds(db: Db, provider: PaymentProvider, clock: () => Da
       }
       const order = await db.get<{ status: string; quote_json: Quote }>(`SELECT status, quote_json FROM orders WHERE id = $1`, [orderId]);
       if (!order) throw new HttpError(404, 'Order not found.');
+      if (await hasOrderCredit(db, orderId, true)) throw new HttpError(409, 'This order used credit. Cash and credit must be reconciled before a return.');
       if (scope === 'ordinary' && await orderHasApprovedDeferral(db, orderId)) {
         throw new HttpError(409, 'This purchase is linked to an approved deferral. Refund it through the linked deferral workflow.');
       }
@@ -204,6 +211,7 @@ export function createRefunds(db: Db, provider: PaymentProvider, clock: () => Da
         const payments = await paymentsOf(orderId);
         const refunds = await rowsOf(orderId);
         const reviewReasons: string[] = [];
+        if (await hasOrderCredit(db, orderId, true)) reviewReasons.push('This order used credit. Cash and credit must be reconciled before a return.');
         if (!entitlement) reviewReasons.push('No structured refund policy was accepted with this order.');
         if (entitlement && entitlement.returnAs !== 'cash') reviewReasons.push('Credit issuance and rider choice require an external process; no cash amount is suggested.');
         if (order.status !== 'confirmed') reviewReasons.push('The order is not confirmed; reconcile its entry and payment state first.');
