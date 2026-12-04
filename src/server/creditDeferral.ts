@@ -16,6 +16,15 @@ import { simulatedPaymentEvidence } from './simulatedPaymentEvidence';
  */
 export const CREDIT_DEFERRAL_MONTHS = 12;
 
+/** Twelve calendar months later, clamped to the month's last day (February 29 becomes February 28). */
+export function creditDeferralExpiry(from: Date): Date {
+  const target = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth() + CREDIT_DEFERRAL_MONTHS, 1,
+    from.getUTCHours(), from.getUTCMinutes(), from.getUTCSeconds(), from.getUTCMilliseconds()));
+  const lastDay = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
+  target.setUTCDate(Math.min(from.getUTCDate(), lastDay));
+  return target;
+}
+
 const requestBody = z.object({
   expectedEntryCents: z.number().int().positive(),
   acknowledgeCreditOnly: z.literal(true, { message: 'Confirm that the credit reserves no place in a later event.' }),
@@ -45,7 +54,11 @@ async function blockers(db: Db, entryId: string, source: SourceRow): Promise<str
   const evidence = await simulatedPaymentEvidence(db, source.order_id, source.total_cents);
   if (!evidence.recordedTotal || evidence.providerEvidence || evidence.hasRefundHistory) reasons.push('Reconcile the original payment first.');
   if (await db.get('SELECT 1 FROM rider_credits WHERE source_entry_id = $1', [entryId])) reasons.push('Credit was already issued for this entry.');
-  if (await db.get('SELECT 1 FROM check_ins WHERE order_id = $1 LIMIT 1', [source.order_id])) reasons.push('The entry has already been checked in.');
+  // Check-ins are per order and race day; only a check-in on this entry's own day blocks it.
+  const dayId = paidLine(source.quote_json, source)?.dayId;
+  if (dayId && await db.get('SELECT 1 FROM check_ins WHERE order_id = $1 AND day_id = $2 LIMIT 1', [source.order_id, dayId])) {
+    reasons.push('The entry has already been checked in.');
+  }
   if (await db.get(`SELECT 1 FROM withdrawal_requests WHERE entry_id = $1 AND status = 'open'`, [entryId])) {
     reasons.push('The rider has an open withdrawal or transfer request for this entry. Resolve it first.');
   }
@@ -126,8 +139,7 @@ export async function approveCreditDeferral(db: Db, orders: Orders, eventId: str
     if ((paidLine(source.quote_json, source)?.totalCents ?? 0) !== request.entry_cents) throw new HttpError(409, 'The entry amount changed. Review the request again.');
     const organization = (await db.get<{ organization_id: string }>('SELECT organization_id FROM events WHERE id = $1', [eventId]))!;
     const now = clock();
-    const expires = new Date(now);
-    expires.setUTCMonth(expires.getUTCMonth() + CREDIT_DEFERRAL_MONTHS);
+    const expires = creditDeferralExpiry(now);
     const creditId = newId('credit');
     await db.run(`
       INSERT INTO rider_credits (id, organization_id, rider_account_id, issued_by_account_id, issue_request_id,

@@ -4,6 +4,7 @@ import { as } from './support/auth';
 import { testApp, testDatabaseUrl } from './support/db';
 import { REFUND_TEMPLATES } from '../src/shared/refundPolicy';
 import { publishReviewed } from './support/publish';
+import { creditDeferralExpiry } from '../src/server/creditDeferral';
 
 it('defers a cash-paid entry as 12-month credit after the rider acknowledges it and staff approve once', async () => {
   const now = new Date('2027-03-01T18:00:00Z');
@@ -82,4 +83,10 @@ it('defers a cash-paid entry as 12-month credit after the rider acknowledges it 
   expect((await app.inject({ method: 'POST', url: `${secondPath}/approve` })).statusCode).toBe(409);
   expect((await app.inject({ url: secondUrl, headers })).json()).toMatchObject({ status: 'declined', creditId: null });
   expect((await app.inject({ url: `/api/orders/${second.id}`, headers })).json().entries[0].status).toBe('confirmed');
+});
+
+it('expires credit-based deferral credit twelve calendar months later, clamping February 29', () => {
+  expect(creditDeferralExpiry(new Date('2028-02-29T18:00:00Z')).toISOString()).toBe('2029-02-28T18:00:00.000Z');
+  expect(creditDeferralExpiry(new Date('2027-01-31T09:30:00Z')).toISOString()).toBe('2028-01-31T09:30:00.000Z');
+  expect(creditDeferralExpiry(new Date('2027-03-01T18:00:00Z')).toISOString()).toBe('2028-03-01T18:00:00.000Z');
 });
