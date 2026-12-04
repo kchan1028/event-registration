@@ -566,3 +566,6 @@ Every pull request states one of these in the `Test plan` line of its change sum
 
 - **Test plan updated:** what changed and why.
 - **No test plan update needed:** a brief reason.
+
+
+Run `tests/saved-views.test.ts` for organization views: shared within the organization only, event-specific filters refused, and deletion from any event removes it everywhere.

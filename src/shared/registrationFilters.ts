@@ -114,3 +114,6 @@ export function matchesRegistrationFilter(order: { status: string; entries: read
   if (f.bundle && (f.bundle === 'any' ? !bought : bought !== f.bundle)) return false;
   return order.entries.some((e) => entryMatchesFilter(e, f, order.status));
 }
+
+/** Filters that name one event's days, races, categories or packages cannot be shared across an organization's events. */
+export const isPortableFilter = (filter: RegistrationFilter) => !filter.dayId && !filter.raceId && !filter.categoryId && !filter.bundle;
