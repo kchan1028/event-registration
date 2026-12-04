@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { checkExtras, orderExtrasSchema, pruneExtras } from '../shared/categoryExtras';
-import { checkSelection, checkSignature, localNow, profileOf, riderDetailsSchema, waiverAcceptanceSchema, windowState, type WaiverEvidence } from '../shared/checkout';
+import { checkSelection, checkSignature, localNow, mayBeMinor, profileOf, riderDetailsSchema, waiverAcceptanceSchema, windowState, type WaiverEvidence } from '../shared/checkout';
 import { newId } from '../shared/factory';
 import type { Db } from './db';
 import { cancellationClosed } from './cancellationClosure';
@@ -197,8 +197,8 @@ export function createRiderTransfers(db: Db, repo: Repo, clock: () => Date) {
         if (!check.ok) throw new HttpError(422, check.problems[0], check.problems);
         // The recipient takes it over as themselves: the rider email is the one they signed in with.
         if (rider.email.trim().toLowerCase() !== account.email.toLowerCase()) throw new HttpError(422, 'Use the email address you signed in with as the rider email.');
-        // riderDetailsSchema requires a racing age, so the recipient is a known adult once this passes.
-        if (check.needsGuardian || rider.guardian) throw new HttpError(422, 'A rider who needs a parent or guardian cannot take over a registration here. Contact the organizer.');
+        // Stated outright, though riderDetailsSchema already requires a racing age: the recipient must be a known adult.
+        if ((rider.racingAge as number | null) === null || mayBeMinor(rider.racingAge) || check.needsGuardian || rider.guardian) throw new HttpError(422, 'A rider who needs a parent or guardian cannot take over a registration here. Contact the organizer.');
         const signatureProblem = checkSignature(rider, waiver, false);
         if (signatureProblem) throw new HttpError(422, signatureProblem);
         const submitted = orderExtrasSchema.parse(body.extras ?? {});
