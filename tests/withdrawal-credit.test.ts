@@ -61,6 +61,13 @@ it('returns a withdrawn cash-paid entry as credit once and never also as cash', 
   expect(concurrent[0].json()).toMatchObject({ issuedCents: order.totalCents, reused: expect.any(Boolean) });
   expect((await issue({ ...payload, reason: 'Different reason' })).statusCode).toBe(409);
   expect((await issue({ ...payload, requestId: 'withdrawal-credit-b' })).statusCode).toBe(409);
+  // The reconciliation evidence lists the issued credit against its source order and entry.
+  const evidence = await app.inject({ url: `${event}/exports/reconciliation.csv`, headers: finance });
+  expect(evidence.statusCode, evidence.body).toBe(200);
+  const creditRow = evidence.body.split('\n').find((line) => line.includes(',credit_issued,'));
+  expect(creditRow).toContain(order.id);
+  expect(creditRow).toContain(entryId);
+  expect(creditRow).toContain(`,${order.totalCents},`);
   const listed = (await app.inject({ url: '/api/rider/demo-credits', headers })).json() as { id: string; availableCents: number }[];
   expect(listed).toEqual([expect.objectContaining({ id: concurrent[0].json().id, availableCents: order.totalCents })]);
 

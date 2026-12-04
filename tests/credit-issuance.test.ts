@@ -165,6 +165,10 @@ it('issues one fictional credit to a confirmed self-registering rider and refuse
     expect(finalReturn.json()).toMatchObject({ cashCents: 2250, creditCents: 1500 });
     const returnedOrder = await app.inject({ url: `/api/orders/${mixedPaid.json().id}`, headers });
     expect(returnedOrder.json().creditAllocation).toMatchObject({ restoredCents: 2000 });
+    const evidence = (await app.inject({ url: `${event}/exports/reconciliation.csv`, headers: finance })).body.split('\n');
+    const evidenceRows = (kind: string) => evidence.filter((line) => line.includes(mixedPaid.json().id) && line.includes(`,${kind},`));
+    expect(evidenceRows('credit_redemption')).toHaveLength(1);
+    expect(evidenceRows('credit_restoration')).toHaveLength(2);
     expect(returnedOrder.json().refunds.reduce((sum: number, refund: { amountCents: number }) => sum + refund.amountCents, 0)).toBe(3000);
     expect((await returnMixed('partial-return-three', 1)).statusCode).toBe(422);
     expect(await db.get("SELECT SUM(amount_cents)::int AS total FROM refunds WHERE entry_id = $1 AND status = 'succeeded'", [mixedEntryId]))
