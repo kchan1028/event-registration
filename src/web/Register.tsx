@@ -20,6 +20,7 @@ import { retainCheckoutFocus, setRegisterActive } from './checkoutFocus';
 import { useLoad } from './useLoad';
 import { WithdrawalRequestControl } from './WithdrawalRequest';
 import { CreditDeferralControl } from './CreditDeferral';
+import { TransferOfferControl } from './TransferAccept';
 import { availableWalkUpCategories, categorySelectionStatus, WALK_UP_CATEGORY_PARAM } from './walkUpSelection';
 import { refundPolicyLines } from '../shared/refundPolicy';
 
@@ -1879,6 +1880,7 @@ export function OrderPage({ orderId, kiosk = false }: { orderId: string; kiosk?:
             </li>
           ))}
         </ul>
+        {confirmed && !kiosk && <TransferOfferControl orderId={order.id} />}
         <section className="receipt" aria-labelledby="receipt-title" data-watermark={order.isDemo ? 'DEMO' : undefined}>
           <h2 id="receipt-title">{order.isDemo ? 'Demo receipt' : 'Receipt'}</h2>
           <p className="muted small">

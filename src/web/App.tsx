@@ -8,6 +8,7 @@ import { CheckIn } from './CheckIn';
 import { Home } from './Home';
 import { OrderPage, Register, RegisterIndex } from './Register';
 import { Roster } from './Roster';
+import { TransferAccept } from './TransferAccept';
 
 export type Route =
   | { page: 'home' }
@@ -15,6 +16,7 @@ export type Route =
   | { page: 'events' }
   | { page: 'order'; orderId: string }
   | { page: 'my-registrations' }
+  | { page: 'transfer'; token: string }
   | { page: 'checkin'; eventId: string }
   | { page: 'roster'; eventId: string }
   | { page: 'event'; eventId: string; view: 'race'; raceId: string | null }
@@ -26,6 +28,7 @@ export function parseHash(hash: string): Route {
   if (parts[0] === 'register') return { page: 'events' };
   if (parts[0] === 'orders' && parts[1]) return { page: 'order', orderId: parts[1] };
   if (parts[0] === 'my-registrations') return { page: 'my-registrations' };
+  if (parts[0] === 'transfers' && parts[1]) return { page: 'transfer', token: parts[1] };
   if (parts[0] !== 'events' || !parts[1]) return { page: 'home' };
   const eventId = parts[1];
   const view = parts[2];
@@ -41,6 +44,7 @@ export function href(route: Route): string {
   if (route.page === 'events') return '#/register';
   if (route.page === 'order') return `#/orders/${route.orderId}`;
   if (route.page === 'my-registrations') return '#/my-registrations';
+  if (route.page === 'transfer') return `#/transfers/${encodeURIComponent(route.token)}`;
   if (route.page === 'checkin') return `#/events/${route.eventId}/check-in`;
   if (route.page === 'roster') return `#/events/${route.eventId}/roster`;
   if (route.view === 'race') return `#/events/${route.eventId}${route.raceId ? `/race/${route.raceId}` : ''}`;
@@ -57,6 +61,7 @@ const pageTitles = {
   events: 'Find a race',
   order: 'Registration confirmation',
   'my-registrations': 'My registrations',
+  transfer: 'Registration transfer',
   checkin: 'Check-in',
   roster: 'Fallback roster',
 };
@@ -108,6 +113,7 @@ function signedInPage(route: Exclude<Route, { page: 'register' } | { page: 'even
   if (route.page === 'home') return <Home />;
   if (route.page === 'order') return <OrderPage key={route.orderId} orderId={route.orderId} />;
   if (route.page === 'my-registrations') return <MyRegistrations />;
+  if (route.page === 'transfer') return <TransferAccept key={route.token} token={route.token} />;
   if (route.page === 'checkin') return <CheckIn key={route.eventId} eventId={route.eventId} />;
   if (route.page === 'roster') return <Roster key={route.eventId} eventId={route.eventId} />;
   return <Builder key={route.eventId} route={route} />;

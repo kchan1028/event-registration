@@ -29,6 +29,24 @@ export type PaymentMode = 'simulated' | 'stripe_test';
 /** What an organizer sends to create a coupon code. */
 export type CouponInput = z.input<typeof couponInputSchema>;
 
+/** What the person a rider named sees when opening a transfer link (src/server/riderTransfers.ts recipientView). */
+/** The managing rider's transfer state for one order (src/server/riderTransfers.ts status). */
+export interface TransferStatus {
+  offer: { id: string; recipientEmail: string; token: string; offeredAt: string; expiresAt: string } | null;
+  canOffer: boolean;
+  reasons: string[];
+}
+
+export interface TransferOfferView {
+  status: 'open' | 'accepted' | 'cancelled' | 'expired';
+  eventId: string;
+  eventName: string;
+  expiresAt: string;
+  categories: { id: string; name: string }[];
+  waiverVersion: string;
+  publishedVersion: number;
+}
+
 export interface PublicEvent {
   cancellation: PublicCancellationStatus;
   eventId: string;
@@ -470,6 +488,13 @@ export const api = {
   publicEvents: () => request<PublicEventSummary[]>('GET', '/api/public/events'),
   joinWaitlist: (eventId: string, body: WaitlistJoin) => request<WaitlistEntryView>('POST', `/api/rider/events/${eventId}/waitlist`, body),
   waitlistOffer: (token: string) => request<WaitlistOffer>('GET', `/api/rider/offers/${encodeURIComponent(token)}`),
+  transferStatus: (orderId: string) => request<TransferStatus>('GET', `/api/rider/orders/${encodeURIComponent(orderId)}/transfer`),
+  offerTransfer: (orderId: string, recipientEmail: string) =>
+    request<NonNullable<TransferStatus['offer']>>('POST', `/api/rider/orders/${encodeURIComponent(orderId)}/transfer`, { recipientEmail, acknowledgeHandover: true }),
+  cancelTransfer: (orderId: string, offerId: string) =>
+    request<{ cancelled: true }>('POST', `/api/rider/orders/${encodeURIComponent(orderId)}/transfer/${encodeURIComponent(offerId)}/cancel`),
+  transferOffer: (token: string) => request<TransferOfferView>('GET', `/api/rider/transfers/${encodeURIComponent(token)}`),
+  acceptTransfer: (token: string, body: Record<string, unknown>) => request<{ orderId: string; accepted: true }>('POST', `/api/rider/transfers/${encodeURIComponent(token)}/accept`, body),
   eventParticipantHistory: (eventId: string, orderId: string) => request<{
     orderIds: string[];
     otherEvents: { eventId: string; name: string; demo: boolean; orders: { orderId: string; orderNumber: string; createdAt: string }[] }[];
