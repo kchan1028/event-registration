@@ -480,7 +480,7 @@ A rider's offer to hand a whole paid order to another person (product.md, Rider 
 | `token` | Unique private link token |
 | `offered_at`, `expires_at`, `cancelled_at` | Offer lifetime. Cancelled and accepted are never both set |
 | `accepted_version`, `accepted_terms_json` | Set with acceptance: the publication current when the recipient accepted, and the waiver version and exact addendum terms they accepted. The order keeps the publication it was sold under, for its price and refund rules |
-| `accepted_at`, `accepted_by`, `previous_json` | Set together on acceptance: the recipient account, and the order's previous rider, waiver, waiver evidence, answers, managing and self-registration accounts, history claim, check-in code and each entry's license review |
+| `accepted_at`, `accepted_by`, `previous_json` | Set together on acceptance: the recipient account, and the order's previous rider, waiver, waiver evidence, answers, managing and self-registration accounts, history claim, check-in code, each entry's license review, and the order's rider corrections so far (order views stop showing those) |
 
 ### rider_credit_restorations
 

@@ -43,7 +43,7 @@ import { createSavedViews, savedViewFilterSchema } from './savedViews';
 import { createStartLists, slug } from './startlists';
 import { createCoupons } from './coupons';
 import { paceEvent, priorPaceEvents, registrationPace } from './registrationPace';
-import { createOrders, isLiveOrder, riderFacing, type Orders } from './orders';
+import { createOrders, isLiveOrder, type Orders } from './orders';
 import { createPayments, paymentsFromEnv, publicAppUrl, type PaymentProvider } from './payments';
 import { createRefunds } from './refunds';
 import { createWaitlist, type Waitlist } from './waitlist';
@@ -659,7 +659,7 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
       await db.lockShared(eventLock(event.event_id));
       const kind = await access.requireOrderAccess(account, { orderId: id }, { rider: true, juniorViewer: true, permission: 'orders.view' });
       const order = await orders.getOrder(id);
-      return kind === 'rider' ? riderFacing(order) : omitStaffEmergencyContact(order);
+      return kind === 'rider' ? order : omitStaffEmergencyContact(order);
     });
   });
 

@@ -6,7 +6,7 @@ import { newId } from '../shared/factory';
 import type { Db } from './db';
 import { orderHasApprovedDeferral } from './deferralSettlement';
 import { checkInCode } from './orders';
-import { eventLock, HttpError, type Repo } from './repo';
+import { eventLock, HttpError, liveEntrySql, type Repo } from './repo';
 
 /**
  * Rider transfer to another person (project-owner decisions, December 4, 2026): when the event allows it, the rider
@@ -97,13 +97,18 @@ export function createRiderTransfers(db: Db, repo: Repo, clock: () => Date) {
   return {
     /** What the recipient sees when opening the link: the event and categories they would take over. No rider details. */
     async recipientView(token: string, account: { email: string }) {
-      const row = await byToken(token, account);
-      const { config } = await repo.getPublished(row.event_id);
-      const status = offerState(row, nowIso());
-      // A used, cancelled or expired link shows nothing more about the order, which may since belong to someone else.
-      // The entries are read only while the same offer is still open, in one query.
-      const entries = status !== 'open' ? [] : await db.all<{ category_id: string }>(`SELECT e.category_id FROM order_entries e JOIN rider_transfers t ON t.order_id = e.order_id
-        WHERE t.id = $1 AND t.cancelled_at IS NULL AND t.accepted_at IS NULL AND t.expires_at > $2 AND e.status = 'confirmed' ORDER BY e.id`, [row.id, nowIso()]);
+      const first = await byToken(token, account);
+      const { config } = await repo.getPublished(first.event_id);
+      // State and categories from one statement. A used, cancelled or expired link shows nothing more about the order,
+      // which may since belong to someone else.
+      const at = nowIso();
+      const snap = (await db.get<AcceptRow & { categories: string[] | null }>(`SELECT t.id, t.order_id, t.event_id, t.offered_by, t.recipient_email, t.token, t.offered_at, t.expires_at, t.cancelled_at, t.accepted_at,
+          CASE WHEN t.cancelled_at IS NULL AND t.accepted_at IS NULL AND t.expires_at > $2
+            THEN (SELECT array_agg(e.category_id ORDER BY e.id) FROM order_entries e WHERE e.order_id = t.order_id AND e.status = 'confirmed') END AS categories
+        FROM rider_transfers t WHERE t.id = $1`, [first.id, at]))!;
+      const status = offerState(snap, at);
+      const row = snap;
+      const entries = status === 'open' ? (snap.categories ?? []).map((category_id) => ({ category_id })) : [];
       return {
         status,
         eventId: row.event_id,
@@ -146,6 +151,7 @@ export function createRiderTransfers(db: Db, repo: Repo, clock: () => Date) {
         const categoryIds = (await db.all<{ category_id: string }>(`SELECT category_id FROM order_entries WHERE order_id = $1 AND status = 'confirmed'`, [row.order_id])).map((e) => e.category_id);
         const check = checkSelection(config, categoryIds, profileOf(rider), { nowLocal: localNow(config.event.timeZone, clock()) });
         if (!check.ok) throw new HttpError(422, check.problems[0], check.problems);
+        // riderDetailsSchema requires a racing age, so the recipient is a known adult once this passes.
         if (check.needsGuardian || rider.guardian) throw new HttpError(422, 'A rider who needs a parent or guardian cannot take over a registration here. Contact the organizer.');
         const signatureProblem = checkSignature(rider, waiver, false);
         if (signatureProblem) throw new HttpError(422, signatureProblem);
@@ -155,14 +161,17 @@ export function createRiderTransfers(db: Db, repo: Repo, clock: () => Date) {
         if (extraProblems.length) throw new HttpError(422, extraProblems[0].message, extraProblems);
         // The recipient may not race twice in one category. Their own entries are the ones they registered for themselves,
         // not orders they manage for someone else, such as a junior.
-        if (await db.get(`SELECT 1 FROM order_entries e JOIN orders o ON o.id = e.order_id
-            WHERE o.self_registration_account_id = $1 AND o.event_id = $2 AND o.id <> $3 AND e.status = 'confirmed' AND e.category_id = ANY($4::text[]) LIMIT 1`,
-          [account.id, row.event_id, row.order_id, categoryIds])) {
+        // A live checkout hold counts too, or paying for it afterwards would leave two places.
+        if (await db.get(`SELECT 1 FROM order_entries oe JOIN orders o ON o.id = oe.order_id
+            WHERE o.self_registration_account_id = $1 AND o.event_id = $2 AND o.id <> $3 AND ${liveEntrySql('$5')} AND oe.category_id = ANY($4::text[]) LIMIT 1`,
+          [account.id, row.event_id, row.order_id, categoryIds, at])) {
           throw new HttpError(409, 'You already have an entry in a category on this registration.');
         }
 
         const before = await db.get<Record<string, unknown>>(`SELECT rider_json, waiver_json, waiver_evidence_json, extras_json, account_id, self_registration_account_id, adult_history_claim_id, check_in_code FROM orders WHERE id = $1`, [row.order_id]);
         const reviews = await db.all(`SELECT id, license_reviewed, license_review_note, license_reviewed_at FROM order_entries WHERE order_id = $1 ORDER BY id`, [row.order_id]);
+        // Corrections so far hold the previous rider's details; order views stop showing them, so organizers keep them here.
+        const corrections = await db.all(`SELECT id, changes_json, cleared_reviews_json, reason, corrected_by, created_at FROM rider_corrections WHERE order_id = $1 ORDER BY created_at, seq`, [row.order_id]);
         const evidence: WaiverEvidence = { signerAccountId: account.id, riderRacingAge: rider.racingAge, acceptedAt: at };
         await db.run(`UPDATE orders SET rider_json = $2, waiver_json = $3, waiver_evidence_json = $4, extras_json = $5, account_id = $6,
             self_registration_account_id = $6, adult_history_claim_id = NULL, check_in_code = $7, updated_at = $8 WHERE id = $1`,
@@ -173,7 +182,7 @@ export function createRiderTransfers(db: Db, repo: Repo, clock: () => Date) {
         // recipient accepted are recorded here with their publication.
         const { version } = await repo.getPublished(row.event_id);
         await db.run(`UPDATE rider_transfers SET accepted_at = $2, accepted_by = $3, previous_json = $4, accepted_version = $5, accepted_terms_json = $6 WHERE id = $1`,
-          [row.id, at, account.id, JSON.stringify({ ...before, entries: reviews }), version,
+          [row.id, at, account.id, JSON.stringify({ ...before, entries: reviews, corrections }), version,
             JSON.stringify({ waiverVersion: waiver.version, addenda: (submitted.acceptedTerms ?? []).filter((t) => categoryIds.includes(t.categoryId)) })]);
         return { orderId: row.order_id, accepted: true };
       });

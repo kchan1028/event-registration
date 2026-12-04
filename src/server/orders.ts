@@ -44,6 +44,8 @@ export interface PaymentSource {
 
 interface OrderRow {
   id: string;
+  /** ISO time of the last change to the order row; a correction sets it to its own time. */
+  updated_at: string;
   event_id: string;
   published_version: number;
   client_request_id: string;
@@ -85,7 +87,6 @@ interface ChangeRow {
 
 interface CorrectionRow {
   order_id: string;
-  before_transfer: boolean;
   changes_json: FieldChange[];
   cleared_reviews_json: { categoryId: string; note: string | null; reviewedAt: string | null }[] | null;
   reason: string;
@@ -222,9 +223,12 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
     );
     const corrections = groupByOrder(
       await db.all<CorrectionRow>(
-        `SELECT c.order_id, c.changes_json, c.cleared_reviews_json, c.reason, a.email AS corrected_by_email, c.created_at,
-           EXISTS (SELECT 1 FROM rider_transfers t WHERE t.order_id = c.order_id AND t.accepted_at >= c.created_at) AS before_transfer
-         FROM rider_corrections c LEFT JOIN accounts a ON a.id = c.corrected_by WHERE c.order_id = ANY($1) ORDER BY c.created_at, c.seq`,
+        `SELECT c.order_id, c.changes_json, c.cleared_reviews_json, c.reason, a.email AS corrected_by_email, c.created_at
+         FROM rider_corrections c LEFT JOIN accounts a ON a.id = c.corrected_by WHERE c.order_id = ANY($1)
+           -- Corrections of a rider who handed the order on hold that person's details. They stay stored, and acceptance
+           -- copies them into the transfer record for organizers; no order view shows them.
+           AND NOT EXISTS (SELECT 1 FROM rider_transfers t WHERE t.order_id = c.order_id AND t.accepted_at >= c.created_at)
+         ORDER BY c.created_at, c.seq`,
         [ids],
       ),
     );
@@ -298,7 +302,8 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
         // The reservation can end before the hold when the credit itself expires first.
         ...(appliedCredit.reserved_until && { reservedUntil: appliedCredit.reserved_until }),
       } : undefined;
-      return { ...buildView(row, config, latest, entries.get(row.id) ?? [], changes.get(row.id) ?? [], corrections.get(row.id) ?? [], lockedStarts, lockedRaces), paidWith: paidWith.get(row.id) ?? null,
+      return { ...buildView(row, config, latest, entries.get(row.id) ?? [], changes.get(row.id) ?? [], // A correction made after this row was read belongs to a later snapshot (possibly another rider's).
+        (corrections.get(row.id) ?? []).filter((c) => Date.parse(c.created_at) <= Date.parse(row.updated_at)), lockedStarts, lockedRaces), paidWith: paidWith.get(row.id) ?? null,
         ...(creditAllocation && { creditAllocation }),
         // A credit order whose credit was released or expired takes no further payment (see pay()); the rider starts again.
         // Includes failed credit orders saved before a decline cancelled them: pay() refuses any credit order not held.
@@ -423,8 +428,6 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
         reason: c.reason,
         by: c.corrected_by_email,
         at: c.created_at,
-        /** Made before the order was handed to its current rider, so it holds the previous rider's details. */
-        beforeTransfer: c.before_transfer,
       })),
     };
   }
@@ -831,7 +834,7 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
         `SELECT o.*,${orderManagerSql('$1')} AS can_manage FROM orders o LEFT JOIN junior_profiles j ON j.id = o.junior_profile_id WHERE ${orderManagerSql('$1')} OR ${juniorViewerSql('$2')} ORDER BY o.created_at DESC, o.seq DESC`,
         [account.id, account.email.toLowerCase()],
       );
-      const views = (await viewsOf(rows)).map(riderFacing);
+      const views = await viewsOf(rows);
       return views.map((v, i) => {
         const row = rows[i];
         const placedByYou = row.account_id === account.id;
@@ -1002,8 +1005,3 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
 
 export type Orders = ReturnType<typeof createOrders>;
 export type OrderView = Awaited<ReturnType<Orders['getOrder']>>;
-
-/** What a rider may see of an order: corrections made before a transfer hold the previous rider's details. Organizers see them all. */
-export function riderFacing<T extends { corrections: { beforeTransfer: boolean }[] }>(view: T): T {
-  return { ...view, corrections: view.corrections.filter((c) => !c.beforeTransfer) };
-}
