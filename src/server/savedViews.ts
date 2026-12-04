@@ -104,6 +104,9 @@ export function createSavedViews(db: Db, clock: () => Date) {
       // Same lock as save, so a delete cannot land between save finding a view and updating it.
       await db.transaction(async () => {
         await db.lock(`saved-views:${eventId}:${accountId}`);
+        // An organization view is saved under the organization lock, so take it too (always event first, then organization).
+        const org = await db.get<{ organization_id: string }>('SELECT organization_id FROM events WHERE id = $1', [eventId]);
+        if (org) await db.lock(`saved-views:org:${org.organization_id}:${accountId}`);
         const removed = await db.run(`DELETE FROM saved_registration_views WHERE id = $1 AND account_id = $3
           AND (event_id = $2 OR organization_id = (SELECT organization_id FROM events WHERE id = $2))`, [viewId, eventId, accountId]);
         if (removed === 0) throw new HttpError(404, 'Saved view not found.');
