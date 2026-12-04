@@ -4,6 +4,7 @@ import { as } from './support/auth';
 import { testApp, testDatabaseUrl } from './support/db';
 import { openDb } from '../src/server/db';
 import { reserveDemoCredit, settleDemoCredit } from '../src/server/creditReservations';
+import { restoreDemoCredit } from '../src/server/creditRestoration';
 import { REFUND_TEMPLATES } from '../src/shared/refundPolicy';
 import { publishReviewed } from './support/publish';
 
@@ -214,10 +215,13 @@ it('issues one fictional credit to a confirmed self-registering rider and refuse
     });
     expect(withdrawn.statusCode, withdrawn.body).toBe(200);
     expect((await returnCredit('restore-one', headers)).statusCode).toBe(404);
+    // An earlier partial restoration leaves the rest for the full return to recover.
+    const financeAccount = await db.get<{ id: string }>("SELECT id FROM accounts WHERE lower(email) = 'fictional-finance@example.test'");
+    await restoreDemoCredit(db, { creditId, entryId, requestId: 'restore-partial', cents: 2000, actorAccountId: financeAccount!.id }, now);
     const restored = await Promise.all([returnCredit('restore-one'), returnCredit('restore-one')]);
     expect(restored.map((row) => row.statusCode).sort()).toEqual([200, 201]);
-    for (const row of restored) expect(row.json()).toMatchObject({ restoredCents: 5000 });
-    expect((await returnCredit('restore-too-much')).statusCode).toBe(422);
+    for (const row of restored) expect(row.json()).toMatchObject({ restoredCents: 3000 });
+    expect((await returnCredit('restore-too-much')).statusCode).toBe(409);
     expect(await db.get('SELECT expires_at FROM rider_credits WHERE id = $1', [creditId]))
       .toEqual({ expires_at: '2027-03-01T19:00:00.000Z' });
     const afterExpiry = await hold('after-original-credit-expiry', eventId, config, creditId);

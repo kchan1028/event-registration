@@ -66,7 +66,7 @@ export async function returnDemoEntryCredit(db: Db, repo: Repo, eventId: string,
     if (!accepted || entry.reserved_cents !== accepted.totalCents) {
       throw new HttpError(422, 'This return is available only when credit paid the entire entry.');
     }
-    const prior = await db.get('SELECT 1 FROM rider_credit_restorations WHERE credit_id = $1 AND request_id = $2', [entry.credit_id, requestId]);
+    const prior = await db.get<{ restored_cents: number }>('SELECT restored_cents FROM rider_credit_restorations WHERE credit_id = $1 AND request_id = $2', [entry.credit_id, requestId]);
     if (!prior) {
       const config = await repo.getVersion(eventId, entry.published_version);
       const firstDay = config.days.map((day) => day.date).sort()[0];
@@ -78,6 +78,12 @@ export async function returnDemoEntryCredit(db: Db, repo: Repo, eventId: string,
         throw new HttpError(422, 'The accepted refund policy does not provide a full credit return for this withdrawal.');
       }
     }
-    return restoreDemoCredit(db, { creditId: entry.credit_id, entryId, requestId, cents: accepted.totalCents, actorAccountId }, now);
+    // Return what is still unrestored on this entry; a retry repeats its original amount so the replay matches.
+    const restored = await db.get<{ cents: string }>(
+      'SELECT COALESCE(SUM(restored_cents), 0)::text AS cents FROM rider_credit_restorations WHERE credit_id = $1 AND entry_id = $2',
+      [entry.credit_id, entryId]);
+    const cents = prior ? prior.restored_cents : accepted.totalCents - Number(restored?.cents ?? 0);
+    if (cents <= 0) throw new HttpError(409, 'The credit for this entry has already been returned.');
+    return restoreDemoCredit(db, { creditId: entry.credit_id, entryId, requestId, cents, actorAccountId }, now);
   });
 }
