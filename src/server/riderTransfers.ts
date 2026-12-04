@@ -24,7 +24,7 @@ const offerBody = z.object({
   acknowledgeHandover: z.literal(true, { message: 'Confirm that the other rider takes over this registration.' }),
 }).strict();
 
-type OrderRow = { id: string; event_id: string; status: string; junior_profile_id: string | null; has_guardian: boolean };
+type OrderRow = { id: string; event_id: string; status: string; account_id: string | null; junior_profile_id: string | null; has_guardian: boolean };
 
 type OfferRow = { id: string; recipient_email: string; token: string; offered_at: string; expires_at: string };
 
@@ -35,7 +35,7 @@ export async function orderWasTransferred(db: Db, orderId: string): Promise<bool
 
 const acceptBody = z.object({ rider: z.unknown(), waiver: z.unknown(), extras: z.unknown().optional() }).strict();
 
-type AcceptRow = OfferRow & { order_id: string; event_id: string; cancelled_at: string | null; accepted_at: string | null };
+type AcceptRow = OfferRow & { order_id: string; event_id: string; offered_by: string | null; cancelled_at: string | null; accepted_at: string | null };
 
 /** Open offer for the order: not cancelled, not accepted and not expired at `at`. */
 const openOffer = (db: Db, orderId: string, at: string) =>
@@ -78,14 +78,14 @@ export function createRiderTransfers(db: Db, repo: Repo, clock: () => Date) {
   }
 
   const orderRow = (orderId: string) =>
-    db.get<OrderRow>(`SELECT id, event_id, status, junior_profile_id, coalesce(jsonb_typeof(rider_json -> 'guardian') = 'object', false) AS has_guardian FROM orders WHERE id = $1`, [orderId]);
+    db.get<OrderRow>(`SELECT id, event_id, status, account_id, junior_profile_id, coalesce(jsonb_typeof(rider_json -> 'guardian') = 'object', false) AS has_guardian FROM orders WHERE id = $1`, [orderId]);
 
   const view = (offer: OfferRow | null | undefined) =>
     offer ? { id: offer.id, recipientEmail: offer.recipient_email, token: offer.token, offeredAt: offer.offered_at, expiresAt: offer.expires_at } : null;
 
   /** The offer behind a link, only for the account signed in with the named email; anyone else learns nothing. */
   async function byToken(token: string, account: { email: string }) {
-    const row = await db.get<AcceptRow>(`SELECT id, order_id, event_id, recipient_email, token, offered_at, expires_at, cancelled_at, accepted_at
+    const row = await db.get<AcceptRow>(`SELECT id, order_id, event_id, offered_by, recipient_email, token, offered_at, expires_at, cancelled_at, accepted_at
       FROM rider_transfers WHERE token = $1`, [token]);
     if (!row || row.recipient_email !== account.email.toLowerCase()) throw new HttpError(404, 'This transfer offer was not found.');
     return row;
@@ -130,6 +130,8 @@ export function createRiderTransfers(db: Db, repo: Repo, clock: () => Date) {
         if (state !== 'open') throw new HttpError(409, `This transfer offer is ${state === 'accepted' ? 'already used' : state}. Ask the rider to send a new one.`);
         const order = await orderRow(row.order_id);
         if (!order) throw new HttpError(404, 'This transfer offer was not found.');
+        // Only an offer from the account that still manages the order can hand it over.
+        if (!row.offered_by || order.account_id !== row.offered_by) throw new HttpError(409, 'This registration changed hands since the offer was made. Ask the rider to send a new one.');
         const reasons = await blockers(order);
         if (reasons.length) throw new HttpError(409, reasons[0], { reasons });
 
@@ -188,6 +190,8 @@ export function createRiderTransfers(db: Db, repo: Repo, clock: () => Date) {
         // Reread under the lock: a payment, refund or withdrawal may have landed since the first read.
         const order = await orderRow(orderId);
         if (!order) throw new HttpError(404, 'Order not found.');
+        // The route checked access before the lock; the order may have been handed over since.
+        if (order.account_id !== offeredBy.id) throw new HttpError(404, 'Order not found.');
         const reasons = await blockers(order);
         if (reasons.length) throw new HttpError(409, reasons[0], { reasons });
         // An expired offer no longer counts, but still holds the one-open-offer index until it is closed.

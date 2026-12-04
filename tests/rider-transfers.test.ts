@@ -178,6 +178,20 @@ describe('rider transfer offers', () => {
     expect((await s.app.inject({ method: 'GET', url: `/api/rider/transfers/${first.token}`, headers: recipient })).json()).toMatchObject({ status: 'cancelled' });
     expect((await accept(first.token)).statusCode).toBe(400); // the body is checked before the offer
     const second = (await s.offer()).json() as NonNullable<Status['offer']>;
+    // If the order changed hands after the offer was made, the offer can no longer hand it over.
+    const db = openDb(s.databaseUrl);
+    try {
+      const owner = await db.get<{ account_id: string }>('SELECT account_id FROM orders WHERE id = $1', [s.orderId]);
+      await db.run(`UPDATE orders SET account_id = (SELECT id FROM accounts WHERE id <> $2 LIMIT 1) WHERE id = $1`, [s.orderId, owner!.account_id]);
+      const ev = (await s.app.inject({ method: 'GET', url: `/api/events/${s.eventId}` })).json() as { config: EventConfig };
+      const waiver = { version: ev.config.registration.waiverVersion, read: true, agreed: true, signatureName: 'Next Rider', signerRole: 'rider' };
+      const moved = await s.app.inject({ method: 'POST', url: `/api/rider/transfers/${second.token}/accept`, headers: recipient, payload: { rider: { ...RIDER, firstName: 'Next', email: RECIPIENT }, waiver } });
+      expect(moved.statusCode, moved.body).toBe(409);
+      expect(moved.json().error).toContain('changed hands');
+      await db.run('UPDATE orders SET account_id = $2 WHERE id = $1', [s.orderId, owner!.account_id]);
+    } finally {
+      await db.close();
+    }
     s.advanceDays(8);
     expect((await s.app.inject({ method: 'GET', url: `/api/rider/transfers/${second.token}`, headers: recipient })).json()).toMatchObject({ status: 'expired' });
   });
