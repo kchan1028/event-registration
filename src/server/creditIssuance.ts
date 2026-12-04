@@ -60,7 +60,8 @@ export async function listDemoCredits(db: Db, accountId: string, now: Date, orga
     FROM rider_credits c
     JOIN organizations o ON o.id = c.organization_id
     JOIN accounts a ON a.id = c.rider_account_id
-    WHERE a.id = $1 AND lower(a.email) LIKE '%.test' AND ($3::text IS NULL OR c.organization_id = $3)
+    -- The checkout list (scoped to an organization) offers only credits checkout can reserve: unrestricted ones.
+    WHERE a.id = $1 AND lower(a.email) LIKE '%.test' AND ($3::text IS NULL OR (c.organization_id = $3 AND c.restrictions_json = '{}'::jsonb))
     ORDER BY c.expires_at, c.id
   `, [accountId, timestamp, organizationId]);
   return rows.map(({ id, organization_name, issued_cents, expires_at, available_cents }) => ({

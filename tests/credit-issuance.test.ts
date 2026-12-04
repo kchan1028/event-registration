@@ -137,6 +137,14 @@ it('issues one fictional credit to a confirmed self-registering rider and refuse
     // When the hold (and so the credit reservation) runs out, the order reads as ended and cannot be paid.
     const thirdIssue = await issue({ ...payload, requestId: 'third-demo-credit', cents: 1000 }, finance);
     expect(thirdIssue.statusCode, thirdIssue.body).toBe(201);
+    // Checkout lists only credits it can reserve; a restricted credit stays in the rider's general list.
+    const restricted = await issue({ ...payload, requestId: 'restricted-demo-credit', cents: 500 }, finance);
+    expect(restricted.statusCode, restricted.body).toBe(201);
+    await db.run(`UPDATE rider_credits SET restrictions_json = '{"categoryIds":["fictional"]}'::jsonb WHERE id = $1`, [restricted.json().id]);
+    const checkoutList = (await app.inject({ url: `/api/rider/events/${eventId}/demo-credits`, headers })).json() as { id: string }[];
+    expect(checkoutList.map((c) => c.id)).toContain(thirdIssue.json().id);
+    expect(checkoutList.map((c) => c.id)).not.toContain(restricted.json().id);
+    expect(((await app.inject({ url: '/api/rider/demo-credits', headers })).json() as { id: string }[]).map((c) => c.id)).toContain(restricted.json().id);
     const lapsing = await hold('credit-hold-lapses', eventId, config, thirdIssue.json().id);
     expect(lapsing.statusCode, lapsing.body).toBe(201);
     expect(lapsing.json().creditAllocation).toMatchObject({ reservedCents: 1000, reservedUntil: lapsing.json().holdExpiresAt });
