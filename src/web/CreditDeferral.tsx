@@ -19,13 +19,13 @@ export function CreditDeferralControl({ entryId, categoryName, amountPaidCents, 
     let active = true;
     api.creditDeferralStatus(entryId)
       .then((s) => { if (active) { setStatus(s); setLoaded(true); } })
-      // No request yet (404) is the normal starting point; other refusals hide the control.
-      .catch((e: ApiError) => { if (active) setLoaded(e.status === 404); });
+      // A failed or refused read hides the control; the receipt never offers an action it cannot confirm.
+      .catch(() => undefined);
     return () => { active = false; };
   }, [entryId]);
 
-  if (!loaded) return null;
-  if (status) {
+  if (!loaded || !status) return null;
+  if (status.status !== 'none') {
     return (
       <p className="note small" role="status">
         {status.status === 'requested' && <>You asked to defer {categoryName} as credit. The organizer has not decided yet, and this entry still races until they do.</>}
@@ -34,8 +34,8 @@ export function CreditDeferralControl({ entryId, categoryName, amountPaidCents, 
       </p>
     );
   }
-  // A withdrawn entry only shows the outcome of an earlier request; it cannot start a new one.
-  if (!canRequest || amountPaidCents <= 0) return null;
+  // Offer the action only when the server says submission would succeed; a withdrawn entry only shows earlier outcomes.
+  if (!canRequest || !status.eligible || amountPaidCents <= 0) return null;
   if (!open) {
     return (
       <button type="button" className="btn btn--ghost btn--small" aria-label={`Ask to defer ${categoryName} as credit`} onClick={() => setOpen(true)}>

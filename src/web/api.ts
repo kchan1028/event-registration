@@ -259,7 +259,8 @@ export interface TestEntryResult {
 }
 
 /** A rider's credit-based deferral request and, once approved, the credit it issued (src/server/creditDeferral.ts). */
-export interface CreditDeferralStatus {
+export type CreditDeferralStatus = CreditDeferralRequest | { status: 'none'; eligible: boolean; entryCents: number; reason: string | null };
+export interface CreditDeferralRequest {
   id: string;
   status: 'requested' | 'approved' | 'declined';
   entryCents: number;

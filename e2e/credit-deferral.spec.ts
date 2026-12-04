@@ -146,7 +146,10 @@ test('staff issue one 12-month credit after the rider acknowledges a cash-paid e
   const requestOf = (headers: Record<string, string>, cents = entry.amountPaidCents, acknowledge = true) =>
     ask(page.request, entry.id, headers, cents, acknowledge);
 
-  expect((await page.request.get(creditUrl(entry.id), { headers: riderHeaders })).status()).toBe(404);
+  // Before any request, the status read says whether the entry can be deferred and for how much.
+  const before = await page.request.get(creditUrl(entry.id), { headers: riderHeaders });
+  expect(before.status(), await before.text()).toBe(200);
+  expect(await before.json()).toMatchObject({ status: 'none', eligible: true, entryCents: entry.amountPaidCents, reason: null });
   const missingAck = await requestOf(riderHeaders, entry.amountPaidCents, false);
   expect(missingAck.status()).toBe(400);
   expect(JSON.stringify(await missingAck.json())).toContain(ACK_MESSAGE);
