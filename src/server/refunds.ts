@@ -86,14 +86,18 @@ export function createRefunds(db: Db, provider: PaymentProvider, clock: () => Da
       if (!found.some((p) => p.ref === d.payment_ref)) found.push({ ref: d.payment_ref, provider: 'stripe_test', kind: 'duplicate', amountCents: d.amount_cents ?? 0 });
     }
     const refunds = await rowsOf(orderId);
+    // Value already returned as credit from this purchase can no longer be refunded in cash.
+    const credited = Number((await db.get<{ cents: string }>(
+      'SELECT COALESCE(SUM(issued_cents), 0)::text AS cents FROM rider_credits WHERE source_order_id = $1', [orderId]))?.cents ?? 0);
     return found
       .filter((p) => p.amountCents > 0)
       .map((p) => {
         const own = refunds.filter((r) => r.payment_ref === p.ref && r.provider === p.provider).map((r) => ({ amountCents: r.amount_cents, status: r.status }));
+        const remaining = refundableCents(p.amountCents, own);
         return {
           ...p,
           refundedCents: own.filter((r) => r.status === 'succeeded').reduce((s, r) => s + r.amountCents, 0),
-          remainingCents: refundableCents(p.amountCents, own),
+          remainingCents: p.kind === 'order' ? Math.max(0, remaining - credited) : remaining,
         };
       });
   }

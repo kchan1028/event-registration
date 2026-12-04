@@ -64,6 +64,14 @@ it('returns a withdrawn cash-paid entry as credit once and never also as cash', 
   const listed = (await app.inject({ url: '/api/rider/demo-credits', headers })).json() as { id: string; availableCents: number }[];
   expect(listed).toEqual([expect.objectContaining({ id: concurrent[0].json().id, availableCents: order.totalCents })]);
 
+  // The refund panel shows nothing left to refund in cash, and a standalone request cannot reuse the withdrawal credit's ID.
+  const funds = (await app.inject({ url: `/api/orders/${order.id}/refunds` })).json() as { payments: { remainingCents: number }[] };
+  expect(funds.payments.map((p) => p.remainingCents)).toEqual([0]);
+  const standaloneReuse = await app.inject({ method: 'POST', url: `${event}/demo-credits`, headers: finance, payload: {
+    requestId: 'withdrawal-credit-a', recipientOrderId: order.id, cents: order.totalCents, expiresAt: '2028-03-01T00:00:00Z', reason: 'Fictional withdrawal credit',
+  } });
+  expect(standaloneReuse.statusCode).toBe(409);
+
   // The same value is never returned as cash too, by entry or for the whole order.
   for (const refundEntryId of [entryId, null]) {
     const cash = await app.inject({

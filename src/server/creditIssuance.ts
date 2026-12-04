@@ -39,12 +39,13 @@ export async function issueDemoCredit(db: Db, event: { id: string; organizationI
       [input.recipientOrderId, event.id],
     );
     if (!recipient) throw new HttpError(404, 'No confirmed self-registration was found for this event.');
-    const previous = await db.get<IssueRow>(`
-      SELECT id, rider_account_id, issued_cents, expires_at, reason
+    const previous = await db.get<IssueRow & { source_entry_id: string | null }>(`
+      SELECT id, rider_account_id, issued_cents, expires_at, reason, source_entry_id
       FROM rider_credits WHERE organization_id = $1 AND issue_request_id = $2
     `, [event.organizationId, input.requestId]);
     if (previous) {
-      if (previous.rider_account_id !== recipient.account_id || previous.issued_cents !== input.cents || previous.expires_at !== expiresAt || previous.reason !== input.reason) {
+      // A withdrawal credit shares the request ID space; it is never a replay of a standalone grant.
+      if (previous.source_entry_id !== null || previous.rider_account_id !== recipient.account_id || previous.issued_cents !== input.cents || previous.expires_at !== expiresAt || previous.reason !== input.reason) {
         throw new HttpError(409, 'This credit request ID was already used with different details.');
       }
       return { id: previous.id, issuedCents: previous.issued_cents, expiresAt, reused: true };
