@@ -53,7 +53,10 @@ export function CreditDeferralControl({ entryId, categoryName, amountPaidCents, 
       setStatus({ id: sent.id, status: 'requested', entryCents: sent.entryCents, requestedAt: new Date().toISOString(), decisionAt: null, creditId: null, creditExpiresAt: null });
       api.creditDeferralStatus(entryId).then(setStatus).catch(() => undefined);
     } catch (e) {
-      setError((e as ApiError).message);
+      // The request may have been saved even though its response was lost: show any saved request instead of an error.
+      const fresh = await api.creditDeferralStatus(entryId).catch(() => null);
+      if (fresh && fresh.status !== 'none') setStatus(fresh);
+      else setError((e as ApiError).message);
     } finally {
       setBusy(false);
     }
