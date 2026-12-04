@@ -66,5 +66,6 @@ test('an award follows only the approved component races (T09)', async ({ page }
 
   // Nothing was held for the refused requests: only the exact and extra-race orders carry nominations.
   const orders = await (await page.request.get(`${eventUrl}/orders`)).json() as { rider: { firstName: string }; quote: { bundle: { omnium?: unknown } | null } }[];
+  expect(orders.map((row) => row.rider.firstName).sort()).toEqual(['Alone', 'Exact', 'More']);
   expect(orders.filter((row) => row.quote.bundle?.omnium).map((row) => row.rider.firstName).sort()).toEqual(['Exact', 'More']);
 });
