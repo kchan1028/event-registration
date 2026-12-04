@@ -90,6 +90,7 @@ This describes the database the local build uses today. It covers tables, relati
 | 75 | Credit restoration records the staff account that approved the return |
 | 76 | `demo_credit_refunds` links the simulated cash and credit portions of a repeat-safe mixed refund |
 | 77 | `rider_credits`: at most one credit per source entry |
+| 78 | `credit_deferral_requests`: a rider's credit-only deferral request, its acknowledgement and the staff decision |
 | 66 | `omnium_nomination_reviews`: an organizer's accept or decline, with a reason, of an order's omnium nomination; append-only |
 | 65 | `organization_templates`: an organization's saved event setups, frozen snapshots of a published version, versioned by name |
 
@@ -457,6 +458,10 @@ A row records the portion of one credit reserved for one entry. A reservation ex
 | `reserved_cents` | Positive amount applied to that entry after discounts |
 | `reserved_at`, `expires_at` | Reservation time and deadline |
 | `redeemed_at`, `released_at` | Optional terminal states. A reservation cannot be both redeemed and released |
+
+### credit_deferral_requests
+
+One row per source entry (unique). It records the requesting account, the accepted entry charge, the time the rider ticked the credit-only acknowledgement, and the request time. A decline fills in the staff account, time and reason together; an approval fills in the staff account, time and issued credit together, never both. The credit names the entry as its source, so migration 77 also limits the entry to one credit.
 
 ### rider_credit_restorations
 
