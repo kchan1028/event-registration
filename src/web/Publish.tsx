@@ -78,11 +78,14 @@ export function Publish({ draft, onOpenIssue }: { draft: Draft; onOpenIssue: (i:
     box.current?.focus();
   };
 
+  // The changed categories this review showed: none shown is still a review, so a rider entering one since is a stale review.
+  const reviewedImpact = shownImpact && (impactAck || shownImpact.categories.length === 0) ? shownImpact.categories.map((c) => c.categoryId) : false;
+
   const publish = async () => {
     setBusy(true);
     setMsg(null);
     try {
-      const v = await draft.publish({ revision: draft.savedRevision, publishedVersion: data.publishedVersion }, ack, impactAck && shownImpact ? shownImpact.categories.map((c) => c.categoryId) : false, needsReason ? reason : undefined, needsCopiedReview && copiedReviewAccepted);
+      const v = await draft.publish({ revision: draft.savedRevision, publishedVersion: data.publishedVersion }, ack, reviewedImpact, needsReason ? reason : undefined, needsCopiedReview && copiedReviewAccepted);
       setMsg({ tone: 'ok', text: `Published as version ${v}. The published version is frozen; later edits stay in the draft until you publish again.` });
       setAck(false);
       setImpactAck(false);

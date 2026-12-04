@@ -131,18 +131,23 @@ describe('change impact API', () => {
       const waiver = { version: event.config.registration.waiverVersion, read: true, agreed: true, signatureName: `Test Rider${n}`, signerRole: 'rider' };
       return app.inject({ method: 'POST', url: `/api/rider/events/${eventId}/orders`, payload: { clientRequestId: `impact-370-${n}-req`, categoryIds: [categoryId], rider, waiver } });
     };
-    expect((await enter(1, road.id)).statusCode).toBe(201);
     const draft = clone(event.config);
     for (const c of draft.categories) if (c.id === road.id || c.id === crit.id) c.pricing.baseCents += 1000;
     const saved = await app.inject({ method: 'PUT', url: `${url}/config`, payload: { revision: event.revision, config: draft } });
     expect(saved.statusCode).toBe(200);
     const review = (await app.inject({ method: 'GET', url: `${url}/impact` })).json() as { revision: number; publishedVersion: number; impact: ChangeImpact };
-    expect(review.impact.categories.map((c) => c.categoryId)).toEqual([road.id]);
-
-    // A rider enters the other changed category while the organizer reviews.
-    expect((await enter(2, crit.id)).statusCode).toBe(201);
+    expect(review.impact.categories).toEqual([]);
     const reviewed = { revision: review.revision, publishedVersion: review.publishedVersion };
     const publish = (acknowledgeImpact: unknown) => app.inject({ method: 'POST', url: `${url}/publish`, payload: { acknowledgeWarnings: true, acknowledgeImpact, reviewed } });
+
+    // A review that showed no affected category is stale once the first rider enters one.
+    expect((await enter(1, road.id)).statusCode).toBe(201);
+    const first = await publish([]);
+    expect(first.statusCode).toBe(409);
+    expect(first.json().error).toContain('after your review');
+
+    // A rider enters the other changed category while the organizer reviews again.
+    expect((await enter(2, crit.id)).statusCode).toBe(201);
     for (const stale of [[road.id], true]) {
       const refused = await publish(stale);
       expect(refused.statusCode).toBe(409);
