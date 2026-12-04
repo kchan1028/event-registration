@@ -119,8 +119,9 @@ describe('rider transfer offers', () => {
     const recipient = as(RECIPIENT);
     const link = `/api/rider/transfers/${offer.token}`;
 
-    // Only the named email can open the link.
+    // Only the named email can open the link, and anyone else gets 404 whatever they send.
     expect((await s.app.inject({ method: 'GET', url: link, headers: as('stranger@example.test') })).statusCode).toBe(404);
+    expect((await s.app.inject({ method: 'POST', url: `${link}/accept`, headers: as('stranger@example.test'), payload: { junk: true } })).statusCode).toBe(404);
     expect((await s.app.inject({ method: 'GET', url: link })).statusCode).toBe(404); // the sender is not the recipient
     const view = (await s.app.inject({ method: 'GET', url: link, headers: recipient })).json();
     expect(view).toMatchObject({ status: 'open', eventId: s.eventId, categories: [{ id: s.cat.id }] });
@@ -157,6 +158,11 @@ describe('rider transfer offers', () => {
         VALUES ('rc_before_transfer', $1, $2, $3, '[]', 'Fictional earlier fix', NULL, '2027-03-01T17:00:00Z')`, [s.eventId, s.orderId, JSON.stringify([{ field: 'phone', before: '555-555-0101', after: '555-555-0102' }])]);
       const shown = (await s.app.inject({ method: 'GET', url: `/api/orders/${s.orderId}`, headers: recipient })).json() as { corrections: unknown[] };
       expect(shown.corrections).toEqual([]);
+      // The organizer still sees it, marked as made before the transfer.
+      const audit = (await s.app.inject({ method: 'GET', url: `/api/orders/${s.orderId}` })).json() as { corrections: { reason: string; beforeTransfer: boolean }[] };
+      expect(audit.corrections).toMatchObject([{ reason: 'Fictional earlier fix', beforeTransfer: true }]);
+      const listed = (await s.app.inject({ method: 'GET', url: '/api/rider/registrations', headers: recipient })).json() as { id: string; corrections: unknown[] }[];
+      expect(listed.find((o) => o.id === s.orderId)?.corrections).toEqual([]);
       expect(await db.get('SELECT 1 FROM rider_corrections WHERE id = $1', ['rc_before_transfer'])).toBeTruthy();
       const record = await db.get<{ previous_json: { rider_json: { firstName: string }; check_in_code: string } }>('SELECT previous_json FROM rider_transfers WHERE id = $1', [offer.id]);
       expect(record?.previous_json).toMatchObject({ rider_json: { firstName: 'Test' }, check_in_code: before.checkInCode });

@@ -85,6 +85,7 @@ interface ChangeRow {
 
 interface CorrectionRow {
   order_id: string;
+  before_transfer: boolean;
   changes_json: FieldChange[];
   cleared_reviews_json: { categoryId: string; note: string | null; reviewedAt: string | null }[] | null;
   reason: string;
@@ -221,11 +222,9 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
     );
     const corrections = groupByOrder(
       await db.all<CorrectionRow>(
-        `SELECT c.order_id, c.changes_json, c.cleared_reviews_json, c.reason, a.email AS corrected_by_email, c.created_at
-         FROM rider_corrections c LEFT JOIN accounts a ON a.id = c.corrected_by WHERE c.order_id = ANY($1)
-           -- Corrections of a rider who handed the order to someone else hold that person's details; the rows stay stored.
-           AND NOT EXISTS (SELECT 1 FROM rider_transfers t WHERE t.order_id = c.order_id AND t.accepted_at >= c.created_at::timestamptz)
-         ORDER BY c.created_at, c.seq`,
+        `SELECT c.order_id, c.changes_json, c.cleared_reviews_json, c.reason, a.email AS corrected_by_email, c.created_at,
+           EXISTS (SELECT 1 FROM rider_transfers t WHERE t.order_id = c.order_id AND t.accepted_at >= c.created_at) AS before_transfer
+         FROM rider_corrections c LEFT JOIN accounts a ON a.id = c.corrected_by WHERE c.order_id = ANY($1) ORDER BY c.created_at, c.seq`,
         [ids],
       ),
     );
@@ -424,6 +423,8 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
         reason: c.reason,
         by: c.corrected_by_email,
         at: c.created_at,
+        /** Made before the order was handed to its current rider, so it holds the previous rider's details. */
+        beforeTransfer: c.before_transfer,
       })),
     };
   }
@@ -830,7 +831,7 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
         `SELECT o.*,${orderManagerSql('$1')} AS can_manage FROM orders o LEFT JOIN junior_profiles j ON j.id = o.junior_profile_id WHERE ${orderManagerSql('$1')} OR ${juniorViewerSql('$2')} ORDER BY o.created_at DESC, o.seq DESC`,
         [account.id, account.email.toLowerCase()],
       );
-      const views = await viewsOf(rows);
+      const views = (await viewsOf(rows)).map(riderFacing);
       return views.map((v, i) => {
         const row = rows[i];
         const placedByYou = row.account_id === account.id;
@@ -1001,3 +1002,8 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
 
 export type Orders = ReturnType<typeof createOrders>;
 export type OrderView = Awaited<ReturnType<Orders['getOrder']>>;
+
+/** What a rider may see of an order: corrections made before a transfer hold the previous rider's details. Organizers see them all. */
+export function riderFacing<T extends { corrections: { beforeTransfer: boolean }[] }>(view: T): T {
+  return { ...view, corrections: view.corrections.filter((c) => !c.beforeTransfer) };
+}

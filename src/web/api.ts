@@ -194,7 +194,7 @@ export interface OrderView {
     licenseReviewNote: string | null;
     readiness: ReadinessItem[];
   }[];
-  corrections: { changes: FieldChange[]; licenseReviewsCleared: number; reason: string; by: string | null; at: string }[];
+  corrections: { changes: FieldChange[]; licenseReviewsCleared: number; reason: string; by: string | null; at: string; beforeTransfer: boolean }[];
 }
 
 export type CouponView = CouponTerms & {

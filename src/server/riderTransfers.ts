@@ -119,13 +119,14 @@ export function createRiderTransfers(db: Db, repo: Repo, clock: () => Date) {
      * them, under the event lock, with the same blockers as the offer.
      */
     async accept(token: string, account: { id: string; email: string }, input: unknown) {
-      const body = acceptBody.parse(input);
-      const rider = riderDetailsSchema.parse(body.rider);
-      const waiver = waiverAcceptanceSchema.parse(body.waiver);
       return db.transaction(async () => {
+        // Authorize first: any other account gets 404 whatever it sends.
         const first = await byToken(token, account);
         await db.lock(eventLock(first.event_id));
         const row = await byToken(token, account);
+        const body = acceptBody.parse(input);
+        const rider = riderDetailsSchema.parse(body.rider);
+        const waiver = waiverAcceptanceSchema.parse(body.waiver);
         const at = nowIso();
         if (row.accepted_at && (await db.get('SELECT 1 FROM rider_transfers WHERE id = $1 AND accepted_by = $2', [row.id, account.id]))) {
           return { orderId: row.order_id, accepted: true }; // a repeated accept answers the same
