@@ -105,7 +105,8 @@ export async function issueWithdrawalCredit(db: Db, repo: Repo, event: { id: str
     if (await hasOrderCredit(db, entry.order_id) || await orderHasApprovedDeferral(db, entry.order_id)) {
       throw new HttpError(409, 'This purchase used credit or a deferral. Settle it through that workflow instead.');
     }
-    if (await db.get('SELECT 1 FROM refunds WHERE order_id = $1 AND (entry_id = $2 OR entry_id IS NULL) AND status = ANY($3) LIMIT 1',
+    // Only returns of the original simulated payment count; a separate duplicate-charge refund is other money.
+    if (await db.get("SELECT 1 FROM refunds WHERE order_id = $1 AND (entry_id = $2 OR entry_id IS NULL) AND provider = 'simulated' AND payment_ref IS NULL AND status = ANY($3) LIMIT 1",
       [entry.order_id, input.entryId, ACTIVE_REFUND_STATUSES])) {
       throw new HttpError(409, 'Cash was already returned for this entry. It cannot also be returned as credit.');
     }
