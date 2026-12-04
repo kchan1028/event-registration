@@ -46,7 +46,7 @@ import { paceEvent, priorPaceEvents, registrationPace } from './registrationPace
 import { createOrders, isLiveOrder, type Orders } from './orders';
 import { createPayments, paymentsFromEnv, publicAppUrl, type PaymentProvider } from './payments';
 import { createRefunds } from './refunds';
-import { createWaitlist } from './waitlist';
+import { createWaitlist, type Waitlist } from './waitlist';
 import { createRepo, eventLock, HttpError, liveEntrySql, type Repo } from './repo';
 import { type OrganizerRiderEmailKind, checkedWebhookSecret, createMailer, emailFromEnv, emailWebhookSecretFromEnv, recordResendDelivery, ResendWebhookRejected, type EmailSender } from './email';
 import { createJuniors } from './juniors';
@@ -110,7 +110,7 @@ export function staffHoldReleaseFromEnv(env: Record<string, string | undefined> 
   return env.STAFF_HOLD_RELEASE === 'on' || (env.NODE_ENV !== 'production' && env.STAFF_HOLD_RELEASE !== 'off');
 }
 
-export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; orders: Orders; access: Access; automaticBibs: AutomaticBibs } {
+export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; orders: Orders; access: Access; automaticBibs: AutomaticBibs; waitlist: Waitlist } {
   // Sign-in, payments, the webhook secret, and the app URL are resolved from the environment here and nowhere else.
   // A missing or refused setting throws before anything is opened; src/server/index.ts prints it and exits.
   const emailWebhookSecret = opts.emailWebhookSecret === undefined ? emailWebhookSecretFromEnv() : opts.emailWebhookSecret === null ? null : checkedWebhookSecret(opts.emailWebhookSecret);
@@ -169,9 +169,14 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
   let bibTimer: ReturnType<typeof setTimeout> | undefined;
   let bibWork: Promise<void> = Promise.resolve();
   function pollAutomaticBibs() {
-    bibWork = automaticBibs.runDue().catch((error: unknown) => {
-      app.log.error({ failures: error instanceof AggregateError ? error.errors : [automaticBibError(error)] }, 'Automatic bib worker failed; inspect job status and database availability.');
-    }).finally(() => {
+    bibWork = Promise.all([
+      automaticBibs.runDue().catch((error: unknown) => {
+        app.log.error({ failures: error instanceof AggregateError ? error.errors : [automaticBibError(error)] }, 'Automatic bib worker failed; inspect job status and database availability.');
+      }),
+      waitlist.autoOfferDue().catch(() => {
+        app.log.error('Automatic waitlist offers failed; check database availability and the event setup.');
+      }),
+    ]).then(() => undefined).finally(() => {
       if (!stoppingBibWorker) bibTimer = setTimeout(pollAutomaticBibs, 60_000);
     });
   }
@@ -1584,5 +1589,5 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
     });
   }
 
-  return { app, repo, orders, access, automaticBibs };
+  return { app, repo, orders, access, automaticBibs, waitlist };
 }

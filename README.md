@@ -68,7 +68,7 @@ The organizer workspace runs locally and is covered by automated tests.
 | CSV import and export of category schedules, with column matching and per-row errors ([format](docs/csv-category-format.md)) | Implemented and tested |
 | Start lists per race, numbered snapshots with changes since the last one, a start-list lock with revisions since the lock, and a sample timer CSV (format not yet agreed with a timer) | Implemented; automated tests in CI |
 | Change-impact preview on Review and publish (affected categories, riders, orders; paid prices kept) | Implemented. The resolution workflow for affected entries is Implemented in the change resolution workflow row below |
-| Organizer-managed waitlists: per-category setting, waitlist first, 24-hour offer links | Implemented; automated promotion and email delivery Planned |
+| Organizer-managed waitlists: per-category setting, waitlist first, 24-hour offer links | Implemented; test-mode offer email; opt-in automatic offers to the next rider in line Implemented locally |
 | Organizer transfers and withdrawals of paid entries, with price differences logged | Implemented; automated tests in CI |
 | Event summary on Registrations: riders, entries, unpaid holds, payment exceptions, license reviews to do, waitlist activity, per-category counts, and (for ledger roles) money that adds up to the ledger CSV | Implemented; automated tests in CI |
 | Organizer refunds of an entry or an order, for simulated and Stripe test-mode payments (no real money moves) | Implemented; automated tests in CI. See [Phase 2](roadmap.md#phase-2--build-the-registration-core) for sandbox reconciliation progress |

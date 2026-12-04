@@ -70,6 +70,17 @@ export function createWaitlist(db: Db, repo: Repo, clock: () => Date, email?: { 
     };
   }
 
+  /** Offers `row` a place when one is free: reserves it for OFFER_HOURS and records the offer email. Caller holds the event lock. */
+  async function offerIfRoom(config: EventConfig, row: Row) {
+    if (!canAdmit(config, await repo.entries(row.event_id), row.category_id, `waitlist-${row.id}`).ok) return false;
+    const t = nowIso();
+    const expires = new Date(clock().getTime() + OFFER_HOURS * 3_600_000).toISOString();
+    const token = randomBytes(18).toString('base64url');
+    await db.run(`UPDATE waitlist_entries SET status = 'offered', offer_token = $1, offered_at = $2, offer_expires_at = $3, updated_at = $4 WHERE id = $5`, [token, t, expires, t, row.id]);
+    await recordWaitlistOfferEmail(db, row.id, row.event_id, token, t, expires, email);
+    return true;
+  }
+
   return {
     /** A rider joins the waitlist of a full category that has the waitlist turned on. */
     async join(eventId: string, input: unknown, accountId: string | null) {
@@ -139,21 +150,52 @@ export function createWaitlist(db: Db, repo: Repo, clock: () => Date, email?: { 
           await requireCancellationOpen(db, eventId, config, [row.category_id]);
           if (status(row) !== 'waiting') throw new HttpError(409, 'Only a rider who is still waiting can be offered a place.');
           const name = config.categories.find((c) => c.id === row.category_id)?.name ?? 'This category';
-          const room = canAdmit(config, await repo.entries(eventId), row.category_id, `waitlist-${row.id}`);
-          if (!room.ok) throw new HttpError(409, `${name} has no free place to offer. Raise its limit or wait until a place frees up.`);
-          const t = nowIso();
-          const expires = new Date(clock().getTime() + OFFER_HOURS * 3_600_000).toISOString();
-          const token = randomBytes(18).toString('base64url');
-          await db.run(`UPDATE waitlist_entries SET status = 'offered', offer_token = $1, offered_at = $2, offer_expires_at = $3, updated_at = $4 WHERE id = $5`, [
-            token,
-            t,
-            expires,
-            t,
-            row.id,
-          ]);
-          await recordWaitlistOfferEmail(db, row.id, eventId, token, t, expires, email);
+          if (!(await offerIfRoom(config, row))) throw new HttpError(409, `${name} has no free place to offer. Raise its limit or wait until a place frees up.`);
           return view((await byId(row.id, eventId))!);
       });
+    },
+
+    /**
+     * Offers freed places to the next riders in line in every category with automatic offers on, in join order,
+     * with the same 24-hour hold and offer email as an organizer's offer. Never skips anyone: a category stops at
+     * the first rider who cannot be offered now (closed scope, registration closed, no longer eligible), and the
+     * organizer decides. Returns the number of offers made. Run by the server's minute worker.
+     */
+    async autoOfferDue() {
+      const events = await db.all<{ event_id: string }>(`SELECT DISTINCT event_id FROM waitlist_entries WHERE status = 'waiting' ORDER BY event_id`);
+      let offered = 0;
+      const failures: unknown[] = [];
+      for (const { event_id: eventId } of events) {
+        // Skip the event lock for events with no automatic category, so the worker does not queue their checkouts.
+        if (!(await published(eventId).catch(() => null))?.categories.some((c) => c.waitlistEnabled && c.waitlistAutoOffer)) continue;
+        try {
+          offered += await db.transaction(async () => {
+            await db.lock(eventLock(eventId));
+            const config = await published(eventId);
+            let made = 0;
+            for (const cat of config.categories) {
+              if (!cat.waitlistEnabled || !cat.waitlistAutoOffer || cat.status === 'archived') continue;
+              try {
+                await requireCancellationOpen(db, eventId, config, [cat.id]);
+              } catch {
+                continue;
+              }
+              const rows = await byCategory(eventId, cat.id);
+              // A live offer ahead in line already holds its place; offer behind it only while room remains.
+              for (const row of rows.filter((r) => status(r) === 'waiting')) {
+                const check = checkSelection(config, [cat.id], profileOf(row.rider_json), { nowLocal: localNow(config.event.timeZone, clock()) });
+                if (!check.ok || !(await offerIfRoom(config, row))) break;
+                made++;
+              }
+            }
+            return made;
+          });
+        } catch (error) {
+          failures.push(error);
+        }
+      }
+      if (failures.length) throw new AggregateError(failures, `Automatic waitlist offers failed for ${failures.length} event(s).`);
+      return offered;
     },
 
     /** Take a rider off the list (they found another race, or asked to be removed). An open offer is withdrawn. */
