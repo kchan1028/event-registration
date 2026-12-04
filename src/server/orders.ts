@@ -225,9 +225,9 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
       await db.all<CorrectionRow>(
         `SELECT c.order_id, c.changes_json, c.cleared_reviews_json, c.reason, a.email AS corrected_by_email, c.created_at
          FROM rider_corrections c LEFT JOIN accounts a ON a.id = c.corrected_by WHERE c.order_id = ANY($1)
-           -- Corrections of a rider who handed the order on hold that person's details. They stay stored, and acceptance
-           -- copies them into the transfer record for organizers; no order view shows them.
-           AND NOT EXISTS (SELECT 1 FROM rider_transfers t WHERE t.order_id = c.order_id AND t.accepted_at >= c.created_at)
+           -- Corrections of a rider who handed the order on hold that person's details. Acceptance copies them, by ID, into
+           -- the transfer record for organizers; no order view shows those, and the rows stay stored.
+           AND NOT EXISTS (SELECT 1 FROM rider_transfers t WHERE t.order_id = c.order_id AND t.previous_json -> 'corrections' @> jsonb_build_array(jsonb_build_object('id', c.id)))
          ORDER BY c.created_at, c.seq`,
         [ids],
       ),
