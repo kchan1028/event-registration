@@ -112,11 +112,13 @@ export function createRiderTransfers(db: Db, repo: Repo, clock: () => Date) {
       // State and categories from one statement. A used, cancelled or expired link shows nothing more about the order,
       // which may since belong to someone else.
       const at = nowIso();
-      const snap = (await db.get<AcceptRow & { categories: string[] | null }>(`SELECT t.id, t.order_id, t.event_id, t.offered_by, t.recipient_email, t.token, t.offered_at, t.expires_at, t.cancelled_at, t.accepted_at,
-          CASE WHEN t.cancelled_at IS NULL AND t.accepted_at IS NULL AND t.expires_at > $2
-            THEN (SELECT array_agg(e.category_id ORDER BY e.id) FROM order_entries e WHERE e.order_id = t.order_id AND e.status = 'confirmed') END AS categories
-        FROM rider_transfers t WHERE t.id = $1`, [first.id, at]))!;
-      const status = offerState(snap, at);
+      const snap = (await db.get<AcceptRow & { categories: string[] | null; same_manager: boolean }>(`SELECT t.id, t.order_id, t.event_id, t.offered_by, t.recipient_email, t.token, t.offered_at, t.expires_at, t.cancelled_at, t.accepted_at,
+          CASE WHEN t.cancelled_at IS NULL AND t.accepted_at IS NULL AND t.expires_at > $2 AND o.account_id = t.offered_by
+            THEN (SELECT array_agg(e.category_id ORDER BY e.id) FROM order_entries e WHERE e.order_id = t.order_id AND e.status = 'confirmed') END AS categories,
+          o.account_id IS NOT DISTINCT FROM t.offered_by AS same_manager
+        FROM rider_transfers t JOIN orders o ON o.id = t.order_id WHERE t.id = $1`, [first.id, at]))!;
+      // An offer from someone who no longer manages the order is void, like a cancelled one.
+      const status = snap.same_manager || offerState(snap, at) !== 'open' ? offerState(snap, at) : 'cancelled';
       const row = snap;
       const entries = status === 'open' ? (snap.categories ?? []).map((category_id) => ({ category_id })) : [];
       return {

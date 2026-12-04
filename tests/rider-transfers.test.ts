@@ -234,6 +234,8 @@ describe('rider transfer offers', () => {
       const moved = await s.app.inject({ method: 'POST', url: `/api/rider/transfers/${second.token}/accept`, headers: recipient, payload: { rider: { ...RIDER, firstName: 'Next', email: RECIPIENT }, waiver, categoryIds: [s.cat.id] } });
       expect(moved.statusCode, moved.body).toBe(409);
       expect(moved.json().error).toContain('changed hands');
+      // The link shows nothing more of the order once it has changed hands.
+      expect((await s.app.inject({ method: 'GET', url: `/api/rider/transfers/${second.token}`, headers: recipient })).json()).toMatchObject({ status: 'cancelled', categories: [] });
       await db.run('UPDATE orders SET account_id = $2 WHERE id = $1', [s.orderId, owner!.account_id]);
     } finally {
       await db.close();
