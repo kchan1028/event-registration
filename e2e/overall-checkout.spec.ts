@@ -238,6 +238,16 @@ async function issuedCredit(page: Page, expiresAt = '2099-01-01T00:00:00Z') {
 
 test('a fictional rider selects credit, pays the simulated remainder and sees the split on the receipt', async ({ page }) => {
   const { eventId, creditId } = await issuedCredit(page);
+  await page.goto(`/#/register/${eventId}`);
+  await chooseMastersPair(page);
+  await payFor(page, 'Parker', 'organizer@example.test', creditId);
+  const breakdown = page.getByRole('list', { name: 'Payment breakdown' });
+  await expect(breakdown).toContainText('Credit used$30');
+  await expect(breakdown).toContainText('Simulated cash portion$100');
+});
+
+test('a partial return of a mixed single-entry payment shows credit restored and cash refunded on the receipt', async ({ page }) => {
+  const { eventId, creditId } = await issuedCredit(page);
   const eventUrl = `/api/events/${eventId}`;
   await page.goto(`/#/register/${eventId}`);
   await page.getByLabel('Racing age').fill('40');
