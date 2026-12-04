@@ -196,7 +196,7 @@ The simulated, non-production rider endpoint requires the original fictional adu
 
 ## Rider transfer offers (Implemented locally)
 
-`GET`, `POST /api/rider/orders/:id/transfer` and `POST /api/rider/orders/:id/transfer/cancel` use the same rider access check as withdrawal requests: only an account that manages the order, otherwise 404 (403 for an organizer member who is not that rider). The event must turn transfers on. The offer stores the recipient's email and a random private link token; the token is shown only to the managing rider. Nothing about the order, its rider details or its payment changes until the recipient accepts (Planned in the next change). Junior registrations cannot be offered.
+`GET`, `POST /api/rider/orders/:id/transfer` and `POST /api/rider/orders/:id/transfer/:offerId/cancel` use the same rider access check as withdrawal requests: only an account that manages the order, otherwise 404 (403 for an organizer member who is not that rider). The event must turn transfers on. The offer stores the recipient's email and a random private link token; the token is shown only to the managing rider. Nothing about the order, its rider details or its payment changes until the recipient accepts (Planned in the next change). Junior registrations cannot be offered.
 
 ## Check-in camera
 

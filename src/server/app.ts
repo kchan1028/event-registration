@@ -1038,10 +1038,10 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
     reply.code(201).header('Cache-Control', 'no-store');
     return riderTransfers.offer(id, account, req.body);
   });
-  app.post('/api/rider/orders/:id/transfer/cancel', async (req) => {
-    const { id } = idParam.parse(req.params);
+  app.post('/api/rider/orders/:id/transfer/:offerId/cancel', async (req) => {
+    const { id, offerId } = z.object({ id: idStr, offerId: idStr }).parse(req.params);
     await access.requireOrderAccess(me(req), { orderId: id }, { rider: true });
-    return riderTransfers.cancel(id);
+    return riderTransfers.cancel(id, offerId);
   });
 
   // Credit-based deferral (owner decision, December 4, 2026): rider acknowledges credit-only, staff approve, credit expires in 12 months.

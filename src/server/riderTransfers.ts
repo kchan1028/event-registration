@@ -103,16 +103,20 @@ export function createRiderTransfers(db: Db, repo: Repo, clock: () => Date) {
       });
     },
 
-    /** Withdraws the open offer. Its link stops working at once. */
-    async cancel(orderId: string) {
+    /**
+     * Withdraws one named offer; its link stops working at once. Naming it means a retried cancel can never close a
+     * newer offer made since, and repeating a cancel that already happened answers the same.
+     */
+    async cancel(orderId: string, offerId: string) {
       return db.transaction(async () => {
         const order = await orderRow(orderId);
         if (!order) throw new HttpError(404, 'Order not found.');
         await db.lock(eventLock(order.event_id));
-        const at = nowIso();
-        const offer = await openOffer(db, orderId, at);
-        if (!offer) throw new HttpError(409, 'There is no open transfer offer to cancel.');
-        await db.run('UPDATE rider_transfers SET cancelled_at = $2 WHERE id = $1', [offer.id, at]);
+        const row = await db.get<{ cancelled_at: string | null; accepted_at: string | null }>(
+          'SELECT cancelled_at, accepted_at FROM rider_transfers WHERE id = $1 AND order_id = $2', [offerId, orderId]);
+        if (!row) throw new HttpError(404, 'Transfer offer not found.');
+        if (row.accepted_at) throw new HttpError(409, 'The other rider already accepted this transfer.');
+        if (!row.cancelled_at) await db.run('UPDATE rider_transfers SET cancelled_at = $2 WHERE id = $1', [offerId, nowIso()]);
         return { cancelled: true };
       });
     },

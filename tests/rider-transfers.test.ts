@@ -36,7 +36,7 @@ async function setup(opts: { enabled?: boolean } = {}) {
   const status = async (headers?: Record<string, string>) => (await app.inject({ method: 'GET', url: transferUrl, headers })).json() as Status;
   const offer = (body: Record<string, unknown> = { recipientEmail: RECIPIENT, acknowledgeHandover: true }, headers?: Record<string, string>) =>
     app.inject({ method: 'POST', url: transferUrl, payload: body, headers });
-  const cancel = () => app.inject({ method: 'POST', url: `${transferUrl}/cancel` });
+  const cancel = (offerId: string) => app.inject({ method: 'POST', url: `${transferUrl}/${offerId}/cancel` });
   return { app, databaseUrl, eventId, orderId, cat, edit, pay, status, offer, cancel, transferUrl, advanceDays: (d: number) => (now = new Date(now.getTime() + d * 86_400_000)) };
 }
 
@@ -70,13 +70,16 @@ describe('rider transfer offers', () => {
     expect((await s.app.inject({ method: 'GET', url: s.transferUrl, headers: stranger })).statusCode).toBe(404);
     expect((await s.offer(undefined, stranger)).statusCode).toBe(404);
 
-    expect((await s.cancel()).json()).toEqual({ cancelled: true });
-    expect((await s.cancel()).statusCode).toBe(409);
+    expect((await s.cancel(offer.id)).json()).toEqual({ cancelled: true });
     expect((await s.status()).offer).toBeNull();
+    expect((await s.cancel('rt_unknown')).statusCode).toBe(404);
 
-    // A new offer gets a new link; after seven days it lapses and another can be made.
+    // A new offer gets a new link, and a repeated cancel of the old one leaves it open.
     const again = (await s.offer()).json() as NonNullable<Status['offer']>;
     expect(again.token).not.toBe(offer.token);
+    expect((await s.cancel(offer.id)).json()).toEqual({ cancelled: true });
+    expect((await s.status()).offer).toMatchObject({ id: again.id });
+    // After seven days it lapses and another can be made.
     s.advanceDays(7);
     expect(await s.status()).toMatchObject({ offer: null, canOffer: true });
     expect((await s.offer()).statusCode).toBe(201);
