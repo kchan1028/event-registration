@@ -183,6 +183,8 @@ export function createRiderTransfers(db: Db, repo: Repo, clock: () => Date) {
         const reviews = await db.all(`SELECT id, license_reviewed, license_review_note, license_reviewed_at FROM order_entries WHERE order_id = $1 ORDER BY id`, [row.order_id]);
         // Corrections so far hold the previous rider's details; order views stop showing them, so organizers keep them here.
         const corrections = await db.all(`SELECT id, changes_json, cleared_reviews_json, reason, corrected_by, created_at FROM rider_corrections WHERE order_id = $1 ORDER BY created_at, seq`, [row.order_id]);
+        // Category-change and withdrawal reasons so far may name the previous rider too; order views blank them, so keep them here.
+        const entryChanges = await db.all(`SELECT id, entry_id, kind, reason, created_at FROM entry_changes WHERE order_id = $1 ORDER BY created_at, seq`, [row.order_id]);
         const evidence: WaiverEvidence = { signerAccountId: account.id, riderRacingAge: rider.racingAge, acceptedAt: at };
         await db.run(`UPDATE orders SET rider_json = $2, waiver_json = $3, waiver_evidence_json = $4, extras_json = $5, account_id = $6,
             self_registration_account_id = $6, adult_history_claim_id = NULL, check_in_code = $7, updated_at = $8 WHERE id = $1`,
@@ -193,7 +195,7 @@ export function createRiderTransfers(db: Db, repo: Repo, clock: () => Date) {
         // recipient accepted are recorded here with their publication.
         const { version } = await repo.getPublished(row.event_id);
         await db.run(`UPDATE rider_transfers SET accepted_at = $2, accepted_by = $3, previous_json = $4, accepted_version = $5, accepted_terms_json = $6 WHERE id = $1`,
-          [row.id, at, account.id, JSON.stringify({ ...before, entries: reviews, corrections }), version,
+          [row.id, at, account.id, JSON.stringify({ ...before, entries: reviews, corrections, entryChanges }), version,
             // checkExtras matched each accepted addendum to the publication; store the published terms, not the request's copy.
             JSON.stringify({ waiverVersion: waiver.version, addenda: config.categories
               .filter((c) => categoryIds.includes(c.id) && c.addendum)

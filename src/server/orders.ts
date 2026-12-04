@@ -217,7 +217,11 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
     const entries = groupByOrder(await db.all<EntryRow>(`SELECT * FROM order_entries WHERE order_id = ANY($1) ORDER BY seq`, [ids]));
     const changes = groupByOrder(
       await db.all<ChangeRow>(
-        `SELECT id, order_id, entry_id, kind, from_category_id, to_category_id, amount_paid_cents, new_price_cents, difference_cents, reason, created_at FROM entry_changes WHERE order_id = ANY($1) ORDER BY created_at, seq`,
+        `SELECT id, order_id, entry_id, kind, from_category_id, to_category_id, amount_paid_cents, new_price_cents, difference_cents,
+           -- A reason written before a rider transfer can hold the previous rider's details; the transfer record keeps it.
+           CASE WHEN EXISTS (SELECT 1 FROM rider_transfers t WHERE t.order_id = c.order_id AND t.previous_json -> 'entryChanges' @> jsonb_build_array(jsonb_build_object('id', c.id)))
+             THEN '' ELSE reason END AS reason, created_at
+         FROM entry_changes c WHERE order_id = ANY($1) ORDER BY created_at, seq`,
         [ids],
       ),
     );
@@ -234,7 +238,7 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
     );
     // A transferred order's addenda are the terms its current rider accepted, not those of the original sale.
     const transferTerms = new Map((await db.all<{ order_id: string; accepted_terms_json: { addenda: { categoryId: string; title: string }[] } }>(
-      `SELECT DISTINCT ON (order_id) order_id, accepted_terms_json FROM rider_transfers WHERE order_id = ANY($1) AND accepted_at IS NOT NULL ORDER BY order_id, accepted_at DESC`,
+      `SELECT DISTINCT ON (order_id) order_id, accepted_terms_json FROM rider_transfers WHERE order_id = ANY($1) AND accepted_at IS NOT NULL ORDER BY order_id, seq DESC`,
       [ids],
     )).map((r) => [r.order_id, r.accepted_terms_json.addenda]));
     // How each paid order was paid: the simulated button or Stripe test mode.

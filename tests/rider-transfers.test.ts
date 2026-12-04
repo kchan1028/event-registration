@@ -141,6 +141,8 @@ describe('rider transfer offers', () => {
 
     const earlier = openDb(s.databaseUrl);
     try {
+      await earlier.run(`INSERT INTO entry_changes (id, event_id, order_id, entry_id, kind, from_category_id, amount_paid_cents, reason, created_at)
+        SELECT 'ec_before_transfer', $1, $2, id, 'transfer', category_id, 0, 'Fictional note about the first rider', '2027-03-01T17:30:00Z' FROM order_entries WHERE order_id = $2 LIMIT 1`, [s.eventId, s.orderId]);
       await earlier.run(`INSERT INTO rider_corrections (id, event_id, order_id, changes_json, cleared_reviews_json, reason, corrected_by, created_at)
         VALUES ('rc_before_transfer', $1, $2, $3, '[]', 'Fictional earlier fix', NULL, '2027-03-01T17:00:00Z')`, [s.eventId, s.orderId, JSON.stringify([{ field: 'phone', before: '555-555-0101', after: '555-555-0102' }])]);
     } finally {
@@ -179,11 +181,13 @@ describe('rider transfer offers', () => {
       // No order view shows it, the organizer's included; the stored row stays for the audit.
       const audit = (await s.app.inject({ method: 'GET', url: `/api/orders/${s.orderId}` })).json() as { corrections: unknown[] };
       expect(audit.corrections).toEqual([]);
+      // An earlier category-change reason is blanked in the view and kept in the transfer record.
+      expect(JSON.stringify(shown)).not.toContain('Fictional note about the first rider');
       const listed = (await s.app.inject({ method: 'GET', url: '/api/rider/registrations', headers: recipient })).json() as { id: string; corrections: unknown[] }[];
       expect(listed.find((o) => o.id === s.orderId)?.corrections).toEqual([]);
       expect(await db.get('SELECT 1 FROM rider_corrections WHERE id = $1', ['rc_before_transfer'])).toBeTruthy();
-      const record = await db.get<{ previous_json: { rider_json: { firstName: string }; check_in_code: string; corrections: unknown[] } }>('SELECT previous_json FROM rider_transfers WHERE id = $1', [offer.id]);
-      expect(record?.previous_json).toMatchObject({ rider_json: { firstName: 'Test' }, check_in_code: before.checkInCode, corrections: [{ id: 'rc_before_transfer', reason: 'Fictional earlier fix' }] });
+      const record = await db.get<{ previous_json: { rider_json: { firstName: string }; check_in_code: string; corrections: unknown[]; entryChanges: unknown[] } }>('SELECT previous_json FROM rider_transfers WHERE id = $1', [offer.id]);
+      expect(record?.previous_json).toMatchObject({ rider_json: { firstName: 'Test' }, check_in_code: before.checkInCode, corrections: [{ id: 'rc_before_transfer', reason: 'Fictional earlier fix' }], entryChanges: [{ id: 'ec_before_transfer', reason: 'Fictional note about the first rider' }] });
       const reviewed = await db.all<{ license_reviewed: boolean }>('SELECT license_reviewed FROM order_entries WHERE order_id = $1', [s.orderId]);
       expect(reviewed.every((e) => !e.license_reviewed)).toBe(true);
     } finally {
