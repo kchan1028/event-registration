@@ -1033,11 +1033,12 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
     if (process.env.NODE_ENV === 'production' || payments.mode !== 'simulated' || !account.email.toLowerCase().endsWith('.test')) {
       throw new HttpError(404, 'Deferral preview is unavailable.');
     }
-    return asOrderRider(account, { entryId: id }, async () => {
-      const target = z.object({ eventId: idStr, categoryId: idStr, racingAge: z.number().int().min(1).max(120) }).strict().parse(req.body);
-      reply.header('Cache-Control', 'no-store');
-      return previewDemoDeferral(db, repo, orders, account.id, id, target);
-    });
+    // Not under asOrderRider: the deferral service locks the source and destination events in sorted order itself,
+    // and takes the account, so a transfer in between is caught there.
+    await access.requireOrderAccess(account, { entryId: id }, { rider: true });
+    const target = z.object({ eventId: idStr, categoryId: idStr, racingAge: z.number().int().min(1).max(120) }).strict().parse(req.body);
+    reply.header('Cache-Control', 'no-store');
+    return previewDemoDeferral(db, repo, orders, account.id, id, target);
   });
 
   app.post('/api/rider/order-entries/:id/demo-deferral-requests', async (req, reply) => {
@@ -1046,15 +1047,15 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
     if (process.env.NODE_ENV === 'production' || payments.mode !== 'simulated' || !account.email.toLowerCase().endsWith('.test')) {
       throw new HttpError(404, 'Deferral requests are unavailable.');
     }
-    return asOrderRider(account, { entryId: id }, async () => {
-      const target = z.object({
-        eventId: idStr, categoryId: idStr, racingAge: z.number().int().min(19).max(120),
-        expectedEntryCents: z.number().int().nonnegative(), waiver: waiverAcceptanceSchema,
-      }).strict().parse(req.body);
-      const result = await requestDemoDeferral(db, repo, orders, account.id, id, target, clock().toISOString());
-      reply.code(201).header('Cache-Control', 'no-store');
-      return result;
-    });
+    // Not under asOrderRider, for the same lock-order reason as the preview.
+    await access.requireOrderAccess(account, { entryId: id }, { rider: true });
+    const target = z.object({
+      eventId: idStr, categoryId: idStr, racingAge: z.number().int().min(19).max(120),
+      expectedEntryCents: z.number().int().nonnegative(), waiver: waiverAcceptanceSchema,
+    }).strict().parse(req.body);
+    const result = await requestDemoDeferral(db, repo, orders, account.id, id, target, clock().toISOString());
+    reply.code(201).header('Cache-Control', 'no-store');
+    return result;
   });
   app.get('/api/rider/order-entries/:id/demo-deferral-requests', async (req, reply) => {
     const { id } = idParam.parse(req.params);
