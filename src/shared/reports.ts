@@ -235,36 +235,60 @@ export function financeSummaryCsv(summary: EventSummary, eventId: string, genera
       needs_attention: money.needsAttention.cents,
     }, 'usd_cents');
 
-    const allocations = new Map<string, { scope: string; id: string; charges: number; discounts: number; refunds: number }>();
+    const allocations = new Map<string, { scope: string; id: string; charges: number; discounts: number; refunds: number; orderRefunds: number }>();
     for (const order of orders) {
       if (order.status !== 'confirmed') continue;
       const categoryByEntry = new Map(order.entries.map((entry) => [entry.id, entry.purchaseCategoryId]));
       const linkedRefunds = new Map<string, number>();
+      let orderWideRefunds = 0;
       for (const refund of order.refunds) {
-        if (!refund.entryId || refund.duplicateCharge || !ACTIVE_REFUND_STATUSES.includes(refund.status)) continue;
+        if (refund.duplicateCharge || !ACTIVE_REFUND_STATUSES.includes(refund.status)) continue;
+        if (!refund.entryId) { orderWideRefunds += refund.amountCents; continue; }
         const categoryId = categoryByEntry.get(refund.entryId);
         if (categoryId) linkedRefunds.set(categoryId, (linkedRefunds.get(categoryId) ?? 0) + refund.amountCents);
       }
-      for (const line of order.quote.lines) {
+      // Owner decision (December 4, 2026): a whole-order refund is split across the order's entries by accepted charge.
+      const orderShares = splitByWeight(orderWideRefunds, order.quote.lines.map((line) => line.totalCents));
+      order.quote.lines.forEach((line, index) => {
         for (const [scope, id] of [['purchase_day', line.dayId], ['purchase_race', line.raceId]]) {
           if (!id) continue;
           const key = `${scope}:${id}`;
-          const row = allocations.get(key) ?? { scope, id, charges: 0, discounts: 0, refunds: 0 };
+          const row = allocations.get(key) ?? { scope, id, charges: 0, discounts: 0, refunds: 0, orderRefunds: 0 };
           row.charges += line.totalCents;
           row.discounts += line.discountCents;
           row.refunds += linkedRefunds.get(line.categoryId) ?? 0;
+          row.orderRefunds += orderShares[index];
           allocations.set(key, row);
         }
-      }
+      });
     }
-    for (const { scope, id, charges, discounts, refunds } of [...allocations.values()].sort((a, b) => a.scope.localeCompare(b.scope) || a.id.localeCompare(b.id))) {
+    for (const { scope, id, charges, discounts, refunds, orderRefunds } of [...allocations.values()].sort((a, b) => a.scope.localeCompare(b.scope) || a.id.localeCompare(b.id))) {
       add(scope, id, '', {
         confirmed_entry_charges: charges,
         confirmed_entry_discounts: discounts,
         linked_entry_refunds: refunds,
         entry_charges_less_linked_refunds: charges - refunds,
+        allocated_order_refunds: orderRefunds,
+        entry_charges_less_all_refunds: charges - refunds - orderRefunds,
       }, 'usd_cents');
     }
   }
   return writeCsv(rows);
+}
+
+/**
+ * Splits an amount across weights in proportion, rounding the running total to the cent so the parts sum exactly to
+ * the amount and a re-split never drifts. Zero total weight puts nothing anywhere.
+ */
+export function splitByWeight(amount: number, weights: readonly number[]): number[] {
+  const total = weights.reduce((sum, weight) => sum + weight, 0);
+  if (amount === 0 || total <= 0) return weights.map(() => 0);
+  let running = 0;
+  let assigned = 0;
+  return weights.map((weight) => {
+    running += weight;
+    const share = Math.round((running / total) * amount) - assigned;
+    assigned += share;
+    return share;
+  });
 }
