@@ -70,6 +70,21 @@ async function blockers(db: Db, entryId: string, source: SourceRow): Promise<str
   return reasons;
 }
 
+/** Whether this entry can be deferred as credit now, and the credit it would carry. Request and status share it. */
+async function eligibility(db: Db, entryId: string, source: SourceRow): Promise<{ charge: number; reasons: string[] }> {
+  const enabled = await db.get<{ on: boolean }>(`
+    SELECT (v.config_json -> 'registration' ->> 'directDeferralsEnabled')::boolean AS on
+    FROM orders o JOIN event_versions v ON v.event_id = o.event_id AND v.version = o.published_version
+    WHERE o.id = $1 AND v.config_json -> 'event' ->> 'isDemo' = 'true'
+  `, [source.order_id]);
+  const charge = paidLine(source.quote_json, source)?.totalCents ?? 0;
+  const reasons: string[] = [];
+  if (!enabled?.on) reasons.push('This purchase did not allow deferral.');
+  if (charge <= 0) reasons.push('This entry has no paid amount to defer.');
+  reasons.push(...await blockers(db, entryId, source));
+  return { charge, reasons };
+}
+
 export async function requestCreditDeferral(db: Db, accountId: string, entryId: string, raw: unknown, now: Date) {
   const input = requestBody.parse(raw);
   return db.transaction(async () => {
@@ -77,16 +92,9 @@ export async function requestCreditDeferral(db: Db, accountId: string, entryId: 
     if (!found) throw new HttpError(404, 'Entry not found.');
     await db.lock(eventLock(found.event_id));
     const source = (await sourceEntry(db, entryId, accountId))!;
-    const enabled = await db.get<{ on: boolean }>(`
-      SELECT (v.config_json -> 'registration' ->> 'directDeferralsEnabled')::boolean AS on
-      FROM orders o JOIN event_versions v ON v.event_id = o.event_id AND v.version = o.published_version
-      WHERE o.id = $1 AND v.config_json -> 'event' ->> 'isDemo' = 'true'
-    `, [source.order_id]);
-    if (!enabled?.on) throw new HttpError(409, 'This purchase did not allow deferral.');
-    const charge = paidLine(source.quote_json, source)?.totalCents ?? 0;
-    if (charge <= 0 || charge !== input.expectedEntryCents) throw new HttpError(409, 'The entry amount changed. Review it before requesting credit.');
-    const reasons = await blockers(db, entryId, source);
+    const { charge, reasons } = await eligibility(db, entryId, source);
     if (reasons.length) throw new HttpError(409, reasons[0]);
+    if (charge !== input.expectedEntryCents) throw new HttpError(409, 'The entry amount changed. Review it before requesting credit.');
     const id = newId('creditdefer');
     const at = now.toISOString();
     const inserted = await db.run(`
@@ -104,7 +112,13 @@ export async function riderCreditDeferral(db: Db, accountId: string, entryId: st
     FROM credit_deferral_requests d LEFT JOIN rider_credits c ON c.id = d.credit_id
     WHERE d.source_entry_id = $1 AND d.requested_by = $2
   `, [entryId, accountId]);
-  if (!row) throw new HttpError(404, 'Credit deferral request not found.');
+  if (!row) {
+    // No request yet: say whether one can be made, so the receipt offers the action only when submission would succeed.
+    const source = await sourceEntry(db, entryId, accountId);
+    if (!source) throw new HttpError(404, 'Entry not found.');
+    const { charge, reasons } = await eligibility(db, entryId, source);
+    return { status: 'none' as const, eligible: reasons.length === 0, entryCents: charge, reason: reasons[0] ?? null };
+  }
   return {
     id: row.id, status: row.approved_at ? 'approved' : row.declined_at ? 'declined' : 'requested',
     entryCents: row.entry_cents, requestedAt: row.requested_at, decisionAt: row.approved_at ?? row.declined_at,
