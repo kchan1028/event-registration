@@ -59,6 +59,12 @@ test('a portable registrations view can be used in every event of the organizati
   await expect(share).toHaveCount(0);
   await filters.getByRole('combobox', { name: 'Category', exact: true }).selectOption('');
   await expect(share).not.toBeChecked();
+  // Clearing every filter hides the choice too, and it comes back unticked.
+  await share.check();
+  await filters.getByLabel('Entry status').selectOption('');
+  await expect(share).toHaveCount(0);
+  await filters.getByLabel('Entry status').selectOption('withdrawn');
+  await expect(share).not.toBeChecked();
 
   await filters.getByRole('checkbox', { name: 'Missing waiver or guardian signature' }).check();
   await filters.getByRole('checkbox', { name: 'Entries awaiting license review' }).check();
