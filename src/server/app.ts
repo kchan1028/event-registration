@@ -720,6 +720,8 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
       ? await db.get<{ event_id: string }>('SELECT event_id FROM order_entries WHERE id = $1', [ref.entryId])
       : await db.get<{ event_id: string }>('SELECT event_id FROM orders WHERE id = $1', [ref.orderId]);
     if (!row) throw new HttpError(404, 'entryId' in ref ? 'Entry not found.' : 'Order not found.');
+    // Check first, so a caller with no access never waits on another event's lock; then again under the lock.
+    await access.requireOrderAccess(account, ref, { rider: true });
     return db.transaction(async () => {
       // A read takes the shared lock; it must not then call code that takes the exclusive one.
       if (opts.readOnly) await db.lockShared(eventLock(row.event_id));

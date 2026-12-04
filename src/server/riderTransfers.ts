@@ -68,6 +68,10 @@ export function createRiderTransfers(db: Db, repo: Repo, clock: () => Date) {
     const categories = entries.map((e) => config.categories.find((c) => c.id === e.category_id));
     if (categories.some((c) => !c || windowState(c, nowLocal) !== 'open')) reasons.push('Registration has closed for a category on this registration, so it can no longer be transferred.');
     if (await db.get('SELECT 1 FROM check_ins WHERE order_id = $1 LIMIT 1', [order.id])) reasons.push('The rider has already checked in.');
+    // Staff linked this order to another as the same rider (bibs, check-in, capacity); a new rider would inherit that.
+    if (await db.get('SELECT 1 FROM rider_links WHERE order_id = $1 OR rider_key = $1 LIMIT 1', [order.id])) {
+      reasons.push('The organizer linked this registration to another one for the same rider. Contact the organizer.');
+    }
     const raceIds = [...new Set(categories.flatMap((c) => (c ? [c.raceId] : [])))];
     if (raceIds.length && await db.get('SELECT 1 FROM start_list_locks WHERE event_id = $1 AND race_id = ANY($2::text[]) LIMIT 1', [order.event_id, raceIds])) {
       reasons.push('A start list for this registration is locked. Contact the organizer.');
