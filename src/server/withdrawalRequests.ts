@@ -114,7 +114,8 @@ export function createWithdrawalRequests(db: Db, repo: Repo, orders: Orders, clo
     const onDate = todayIn(config.event.timeZone, clock());
     const firstDay = config.days.map((d) => d.date).sort()[0];
     const entitlement = refundPolicyEntitlement(config.registration.refundRules, firstDay, onDate, amountPaidCents, 'withdrawal');
-    // Money stays with whoever paid: a handed-over registration is never returned as credit, so do not offer a request staff cannot fulfil.
+    // Money stays with whoever paid: a handed-over registration is never returned as credit, so do not offer a request staff
+    // cannot fulfil. (Withdrawal terms return cash or credit; rider's choice exists only for organizer cancellation.)
     if (entitlement?.returnAs === 'credit' && await orderWasTransferred(db, e.order_id)) {
       throw new HttpError(409, 'This registration was transferred to you, and its refund terms return credit, which a transferred registration cannot receive. Ask the organizer.');
     }

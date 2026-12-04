@@ -12,7 +12,7 @@ const RIDER = { firstName: 'Test', lastName: 'Rider', email: 'test.rider@example
 const RECIPIENT = 'next.rider@example.test';
 type Status = { offer: { id: string; recipientEmail: string; token: string; expiresAt: string } | null; canOffer: boolean; reasons: string[] };
 
-async function setup(opts: { enabled?: boolean; creditOnly?: boolean } = {}) {
+async function setup(opts: { enabled?: boolean; refundRules?: EventConfig['registration']['refundRules'] } = {}) {
   let now = new Date('2027-03-01T18:00:00Z');
   const databaseUrl = await testDatabaseUrl();
   const { app } = await testApp({ databaseUrl, now: () => now, holdMinutes: 10 });
@@ -27,7 +27,7 @@ async function setup(opts: { enabled?: boolean; creditOnly?: boolean } = {}) {
   };
   await edit((c) => {
     c.registration.riderTransfersEnabled = opts.enabled ?? true;
-    if (opts.creditOnly) c.registration.refundRules = REFUND_TEMPLATES.credit_only.rules;
+    if (opts.refundRules) c.registration.refundRules = opts.refundRules;
   });
   const ev = (await app.inject({ method: 'GET', url })).json() as { config: EventConfig };
   const cat = ev.config.categories.find((c) => c.timingCode === 'RR-M35-34')!;
@@ -311,7 +311,7 @@ describe('rider transfer offers', () => {
   });
 
   it('does not offer a credit-only withdrawal on a handed-over registration', async () => {
-    const s = await setup({ creditOnly: true });
+    const s = await setup({ refundRules: REFUND_TEMPLATES.credit_only.rules });
     expect((await s.pay()).statusCode).toBe(200);
     const offer = (await s.offer()).json() as NonNullable<Status['offer']>;
     const ev = (await s.app.inject({ method: 'GET', url: `/api/events/${s.eventId}` })).json() as { config: EventConfig };

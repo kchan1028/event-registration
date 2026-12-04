@@ -4,6 +4,7 @@ import { checkExtras, orderExtrasSchema, pruneExtras } from '../shared/categoryE
 import { checkSelection, checkSignature, localNow, profileOf, riderDetailsSchema, waiverAcceptanceSchema, windowState, type WaiverEvidence } from '../shared/checkout';
 import { newId } from '../shared/factory';
 import type { Db } from './db';
+import { cancellationClosed } from './cancellationClosure';
 import { orderHasApprovedDeferral } from './deferralSettlement';
 import { omitStaffEmergencyContact } from './emergencyContacts';
 import { checkInCode } from './orders';
@@ -87,6 +88,10 @@ export function createRiderTransfers(db: Db, repo: Repo, clock: () => Date) {
     const categories = entries.map((e) => config.categories.find((c) => c.id === e.category_id));
     if (categories.some((c) => !c || windowState(c, nowLocal) !== 'open')) reasons.push('Registration has closed for a category on this registration, so it can no longer be transferred.');
     if (await db.get('SELECT 1 FROM check_ins WHERE order_id = $1 LIMIT 1', [order.id])) reasons.push('The rider has already checked in.');
+    // As at checkout: nobody new takes a place in a cancelled event, day or race.
+    if (entries.length && await cancellationClosed(db, order.event_id, config, entries.map((e) => e.category_id))) {
+      reasons.push('The organizer cancelled this race or day. Contact the organizer.');
+    }
     // A coupon's per-rider limit counts this order as the buyer's redemption; a new rider would take that over.
     if (order.coupon_id) reasons.push('This registration used a discount code, so it cannot be transferred. Contact the organizer.');
     // Staff linked this order to another as the same rider (bibs, check-in, capacity); a new rider would inherit that.
