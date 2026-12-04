@@ -2,7 +2,7 @@
 // @covers src/server/app.ts
 // @covers src/server/db.ts
 // @covers src/server/refunds.ts
-import type { APIRequestContext, Browser } from '@playwright/test';
+import type { APIRequestContext } from '@playwright/test';
 import { expect, test, type Page } from './fixtures';
 import { publishReviewed } from './support/publish';
 
@@ -19,7 +19,7 @@ type Config = {
   categories: Category[];
   races: { id: string; dayId: string }[];
   days: { id: string; label: string }[];
-  registration: { waiverVersion: string; bundles: { id: string; name: string }[] };
+  registration: { waiverVersion: string; directDeferralsEnabled?: boolean; bundles: { id: string; name: string }[] };
 };
 type Entry = { id: string; categoryId: string; dayId: string; amountPaidCents: number; status: string };
 type PaidOrder = {
