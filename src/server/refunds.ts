@@ -72,7 +72,8 @@ export function createRefunds(db: Db, provider: PaymentProvider, clock: () => Da
     for (const a of attempts) {
       // A repeated simulated notification is the same payment, not a second one.
       if (a.provider === 'simulated') {
-        if (!found.some((p) => p.provider === 'simulated')) found.push({ ref: null, provider: 'simulated', kind: 'order', amountCents: order.total_cents });
+        // A credit-funded order records only its cash remainder (possibly zero).
+        if (!found.some((p) => p.provider === 'simulated')) found.push({ ref: null, provider: 'simulated', kind: 'order', amountCents: a.amount_cents ?? order.total_cents });
       } else if (a.provider_ref && !found.some((p) => p.ref === a.provider_ref)) {
         found.push({ ref: a.provider_ref, provider: 'stripe_test', kind: 'order', amountCents: a.amount_cents ?? order.total_cents });
       }
@@ -144,6 +145,10 @@ export function createRefunds(db: Db, provider: PaymentProvider, clock: () => Da
   async function requestRefund(orderId: string, body: unknown, accountId: string, scope: 'ordinary' | 'deferral' = 'ordinary'): Promise<RefundRequestResult> {
     const input = refundRequestSchema.parse(body);
     const id = await db.transaction(async () => {
+      // Checkout settles credit under the event lock; take it first (event, then refund, as elsewhere) so the
+      // credit check and payment lookup below cannot interleave with a concurrent payment.
+      const owner = await db.get<{ event_id: string }>(`SELECT event_id FROM orders WHERE id = $1`, [orderId]);
+      if (owner) await db.lock(eventLock(owner.event_id));
       await db.lock(`refunds:${orderId}`);
       const prior = await db.get<{ id: string; same_request: boolean }>(
         `SELECT id, request_json = $3::jsonb AS same_request FROM refunds WHERE order_id = $1 AND request_json->>'clientRequestId' = $2`,

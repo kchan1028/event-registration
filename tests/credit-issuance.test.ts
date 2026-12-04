@@ -93,6 +93,9 @@ it('issues one fictional credit to a confirmed self-registering rider and refuse
     expect(await settleDemoCredit(db, eventIds[winner], confirmedOrderId, 'redeem', () => now)).toBe(5000);
     const paidView = await app.inject({ url: `/api/orders/${confirmedOrderId}`, headers });
     expect(paidView.json().creditAllocation).toEqual({ reservedCents: 0, redeemedCents: 5000, cashPortionCents: 0 });
+    // A fully credit-funded order recorded zero cash, so the refund panel shows no cash payment to refund.
+    const funds = await app.inject({ url: `/api/orders/${confirmedOrderId}/refunds` });
+    expect(funds.json().payments).toEqual([]);
     expect(await db.get('SELECT amount_cents, provider_ref FROM payment_attempts WHERE id = $1', ['settle-demo-credit-test']))
       .toEqual({ amount_cents: 0, provider_ref: null });
     const refunded = await app.inject({
