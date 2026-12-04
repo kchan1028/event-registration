@@ -48,6 +48,8 @@ async function sourceEntry(db: Db, entryId: string, accountId?: string) {
 async function blockers(db: Db, entryId: string, source: SourceRow): Promise<string[]> {
   const reasons: string[] = [];
   if (source.order_status !== 'confirmed' || source.entry_status !== 'confirmed') reasons.push('Only a paid, active entry can be deferred.');
+  // A package component needs a review of the remaining entries and overall participation first, which this flow does not do.
+  if (source.quote_json.bundle) reasons.push('Entries bought as part of a package need staff review before deferral. Only standalone entries can be deferred as credit.');
   if (await hasOrderCredit(db, source.order_id) || await orderHasApprovedDeferral(db, source.order_id)) {
     reasons.push('This purchase used credit or a deferral. Settle it through that workflow instead.');
   }
