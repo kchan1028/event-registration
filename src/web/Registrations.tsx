@@ -25,7 +25,7 @@ import { Waitlists } from './registrations/Waitlists';
 import { DownloadLink, Pending } from './ui';
 import { useLoad } from './useLoad';
 import { ENTRY_COLUMNS, REQUIRED_ENTRY_COLUMNS, type EntryColumn } from '../shared/exports';
-import { filterToParams, isFilterActive, matchesRegistrationFilter, REGISTRATION_SORTS, sortRegistrations, type RegistrationFilter, type RegistrationSort } from '../shared/registrationFilters';
+import { filterToParams, isFilterActive, matchesRegistrationFilter, REGISTRATION_SORTS, sortRegistrations, type RegistrationFilter, type RegistrationSort, isPortableFilter } from '../shared/registrationFilters';
 
 const FILTERS = {
   all: { label: 'All', test: () => true },
@@ -303,6 +303,11 @@ function SavedViews({ eventId, filter, onApply }: { eventId: string; filter: Reg
   const chosen = views?.find((v) => v.id === chosenId);
   const selected = chosen && same(chosen.filter, filter) ? chosen.id : '';
   const [name, setName] = useState('');
+  const [everyEvent, setEveryEvent] = useState(false);
+  // Only filters no single event owns can be shared across the organization's events.
+  const portable = isPortableFilter(filter);
+  // A hidden choice must not come back ticked: clear it whenever the box is not shown (no filter, or an event-only one).
+  if (!(portable && isFilterActive(filter)) && everyEvent) setEveryEvent(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   // While a save or delete is running, the picker and both buttons are disabled, so no pick or second request can race it.
   const [busy, setBusy] = useState(false);
@@ -331,13 +336,22 @@ function SavedViews({ eventId, filter, onApply }: { eventId: string; filter: Reg
             if (view) onApply(view.filter);
           }}>
             <option value="">Choose a view</option>
-            {views.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+            {views.some((v) => v.scope === 'event') && (
+              <optgroup label="This event">
+                {views.filter((v) => v.scope === 'event').map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+              </optgroup>
+            )}
+            {views.some((v) => v.scope === 'organization') && (
+              <optgroup label="All events in this organization">
+                {views.filter((v) => v.scope === 'organization').map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+              </optgroup>
+            )}
           </select>
         </label>
       )}
       {selected && (
         <button type="button" className="btn btn--ghost btn--small" disabled={busy} onClick={() => { const id = selected; void run(async () => ({ views: await api.deleteView(eventId, id) }), 'View deleted.'); }}>
-          Delete view
+          {chosen?.scope === 'organization' ? 'Delete view from all events' : 'Delete view'}
         </button>
       )}
       {isFilterActive(filter) && (
@@ -346,7 +360,12 @@ function SavedViews({ eventId, filter, onApply }: { eventId: string; filter: Reg
             View name{' '}
             <input className="input" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />
           </label>
-          <button type="button" className="btn btn--secondary btn--small" disabled={busy || !name.trim()} onClick={() => void run(() => api.saveView(eventId, name.trim(), filter), `Saved “${name.trim()}”.`)}>
+          {portable && (
+            <label className="small">
+              <input type="checkbox" checked={everyEvent} onChange={(e) => setEveryEvent(e.target.checked)} /> Use in every event of this organization
+            </label>
+          )}
+          <button type="button" className="btn btn--secondary btn--small" disabled={busy || !name.trim()} onClick={() => { const scope = portable && everyEvent ? 'organization' : 'event'; void run(async () => { const saved = await api.saveView(eventId, name.trim(), filter, scope); setEveryEvent(false); return saved; }, `Saved “${name.trim()}”.`); }}>
             Save view
           </button>
         </span>

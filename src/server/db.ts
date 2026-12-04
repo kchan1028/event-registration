@@ -1141,6 +1141,11 @@ export const MIGRATIONS: string[] = [
     CHECK (approved_at IS NULL OR declined_at IS NULL)
   );
   CREATE INDEX credit_deferral_requests_event ON credit_deferral_requests (source_event_id, requested_at);`,
+  // 79: a saved Registrations view can belong to an organization instead of one event, for filters no single event owns.
+  `ALTER TABLE saved_registration_views ALTER COLUMN event_id DROP NOT NULL;
+  ALTER TABLE saved_registration_views ADD COLUMN organization_id text REFERENCES organizations(id) ON DELETE CASCADE;
+  ALTER TABLE saved_registration_views ADD CONSTRAINT saved_registration_views_one_scope CHECK ((event_id IS NULL) <> (organization_id IS NULL));
+  CREATE UNIQUE INDEX saved_registration_views_org_name ON saved_registration_views(organization_id, account_id, lower(name)) WHERE organization_id IS NOT NULL;`,
 ];
 
 /** timestamptz values come back as ISO 8601 UTC strings instead of Date objects. */

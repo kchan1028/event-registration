@@ -91,6 +91,7 @@ This describes the database the local build uses today. It covers tables, relati
 | 76 | `demo_credit_refunds` links the simulated cash and credit portions of a repeat-safe mixed refund |
 | 77 | `rider_credits`: at most one credit per source entry |
 | 78 | `credit_deferral_requests`: a rider's credit-only deferral request, its acknowledgement and the staff decision |
+| 79 | `saved_registration_views`: a view can belong to an organization instead of one event |
 | 66 | `omnium_nomination_reviews`: an organizer's accept or decline, with a reason, of an order's omnium nomination; append-only |
 | 65 | `organization_templates`: an organization's saved event setups, frozen snapshots of a published version, versioned by name |
 
@@ -858,7 +859,8 @@ Migration 64. An organizer's named view of an event's Registrations list. Privat
 | Column | Notes |
 |---|---|
 | `id` | Primary key (`view_...`) |
-| `event_id` | References `events`; cascades on delete |
+| `event_id` | References `events`; cascades on delete. Null for an organization view (migration 79) |
+| `organization_id` | Migration 79. References `organizations`; cascades on delete. Set instead of `event_id` for a view shown in every event of the organization; exactly one of the two is set. Such a view holds only filters no single event owns (entry status, missing waiver, license review, sort, columns), and its name is unique per account and organization |
 | `account_id` | The organizer who saved it. References `accounts`; cascades on delete |
 | `name` | 1 to 60 characters; unique per event and account, ignoring case |
 | `filter_json` | Race day, race, category, entry status, missing-waiver flag, license-review flag, package (`bundle`: a package id or `any`), row order (`sort`: newest, oldest, name or order) and download `columns` (a subset of the entries export columns); all optional, at least one filter required |

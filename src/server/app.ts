@@ -1124,8 +1124,8 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
   app.get('/api/events/:id/saved-views', async (req) => savedViews.list((await onEvent(req, 'orders.view')).id, me(req).id));
   app.post('/api/events/:id/saved-views', async (req) => {
     const { id } = await onEvent(req, 'orders.view');
-    const body = z.object({ name: z.string().trim().min(1, 'Name the view.').max(60), filter: savedViewFilterSchema }).parse(req.body);
-    return savedViews.save(id, me(req).id, body.name, body.filter);
+    const body = z.object({ name: z.string().trim().min(1, 'Name the view.').max(60), filter: savedViewFilterSchema, scope: z.enum(['event', 'organization']).optional() }).parse(req.body);
+    return savedViews.save(id, me(req).id, body.name, body.filter, body.scope);
   });
   app.delete('/api/events/:id/saved-views/:viewId', async (req) => {
     const { id } = await onEvent(req, 'orders.view');

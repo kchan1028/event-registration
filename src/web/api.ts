@@ -295,7 +295,7 @@ export interface WithdrawalRequest {
   decidedAt: string | null;
 }
 
-export interface SavedView { id: string; name: string; filter: RegistrationFilter; createdAt: string }
+export interface SavedView { id: string; name: string; filter: RegistrationFilter; createdAt: string; scope: 'event' | 'organization' }
 
 export class ApiError extends Error {
   constructor(
@@ -472,7 +472,7 @@ export const api = {
   dismissRiderMatch: (eventId: string, a: string, b: string) => request<RiderIdentityOverview>('POST', `/api/events/${eventId}/rider-identity/dismiss`, { orderIds: [a, b] }),
   unlinkRider: (eventId: string, orderId: string) => request<RiderIdentityOverview>('POST', `/api/events/${eventId}/rider-identity/unlink`, { orderId }),
   savedViews: (eventId: string) => request<SavedView[]>('GET', `/api/events/${eventId}/saved-views`),
-  saveView: (eventId: string, name: string, filter: RegistrationFilter) => request<{ savedId: string; views: SavedView[] }>('POST', `/api/events/${eventId}/saved-views`, { name, filter }),
+  saveView: (eventId: string, name: string, filter: RegistrationFilter, scope: SavedView['scope'] = 'event') => request<{ savedId: string; views: SavedView[] }>('POST', `/api/events/${eventId}/saved-views`, { name, filter, scope }),
   deleteView: (eventId: string, viewId: string) => request<SavedView[]>('DELETE', `/api/events/${eventId}/saved-views/${encodeURIComponent(viewId)}`),
   withdrawalRequests: (eventId: string) => request<WithdrawalRequest[]>('GET', `/api/events/${eventId}/withdrawal-requests`),
   previewBulkWithdrawals: (eventId: string, ids: string[]) =>

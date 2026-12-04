@@ -52,4 +52,28 @@ describe('saved registration views', () => {
 
     expect((await app.inject({ method: 'DELETE', url: `${url}/${replaced[0].id}` })).json<{ name: string }[]>().map((v) => v.name)).toEqual(['By name', 'Packages']);
   });
+
+  it('shares a portable view across the organization and keeps it out of other organizations', async () => {
+    const { app } = await testApp();
+    const { eventId, organizationId } = (await app.inject({ method: 'POST', url: '/api/demo' })).json<{ eventId: string; organizationId: string }>();
+    const event = (template: string, org = organizationId) => app.inject({ method: 'POST', url: `/api/organizations/${org}/events`, payload: { name: `Fictional ${template}`, template, startDate: '2027-04-04', timeZone: 'America/Los_Angeles' } });
+    const sibling = (await event('road_race')).json<{ id: string }>().id;
+    const outsideOrg = (await app.inject({ method: 'POST', url: '/api/organizations', payload: { name: 'Fictional Outside Club' } })).json<{ id: string }>().id;
+    const outside = (await event('road_race', outsideOrg)).json<{ id: string }>().id;
+    const views = (id: string) => `/api/events/${id}/saved-views`;
+
+    // A filter naming one event's category cannot be shared across events.
+    expect((await app.inject({ method: 'POST', url: views(eventId), payload: { name: 'One category', filter: { categoryId: 'cat_x' }, scope: 'organization' } })).statusCode).toBe(422);
+    const shared = await app.inject({ method: 'POST', url: views(eventId), payload: { name: 'Needs license review', filter: { needsLicenseReview: true, sort: 'name' }, scope: 'organization' } });
+    expect(shared.statusCode, shared.body).toBe(200);
+    const sharedId = shared.json<{ savedId: string }>().savedId;
+    expect((await app.inject({ url: views(sibling) })).json()).toEqual([expect.objectContaining({ id: sharedId, scope: 'organization', filter: { needsLicenseReview: true, sort: 'name' } })]);
+    expect((await app.inject({ url: views(outside) })).json()).toEqual([]);
+    // Another organizer in the organization does not see this account's view.
+    expect((await app.inject({ url: views(sibling), headers: as('other-manager@example.test') })).statusCode).not.toBe(200);
+    // Deleting it from any event of the organization removes it everywhere.
+    expect((await app.inject({ method: 'DELETE', url: `${views(sibling)}/${sharedId}` })).json()).toEqual([]);
+    expect((await app.inject({ url: views(eventId) })).json()).toEqual([]);
+    expect((await app.inject({ method: 'DELETE', url: `${views(outside)}/${sharedId}` })).statusCode).toBe(404);
+  });
 });
