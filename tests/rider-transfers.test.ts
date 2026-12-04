@@ -334,7 +334,7 @@ describe('rider transfer offers', () => {
     expect((await s.app.inject({ method: 'GET', url: `/api/rider/order-entries/${entryId}/transfer-options`, headers: recipient })).statusCode).toBe(200);
   });
 
-  it("does not answer the previous rider's withdrawal request to the new owner", async () => {
+  it('refuses to transfer a registration with a withdrawal request on record, even a declined one', async () => {
     const s = await setup();
     expect((await s.pay()).statusCode).toBe(200);
     const entryId = (await s.app.inject({ method: 'GET', url: `/api/orders/${s.orderId}` })).json().entries[0].id as string;
@@ -344,13 +344,9 @@ describe('rider transfer offers', () => {
     const sent = await s.app.inject({ method: 'POST', url: `/api/rider/order-entries/${entryId}/withdrawal-requests`, payload: request });
     expect(sent.statusCode, sent.body).toBe(201);
     expect((await s.app.inject({ method: 'POST', url: `/api/events/${s.eventId}/withdrawal-requests/${(sent.json() as { id: string }).id}/decline`, payload: { reason: 'Private organizer note' } })).statusCode).toBe(200);
-    const offer = (await s.offer()).json() as NonNullable<Status['offer']>;
-    const ev = (await s.app.inject({ method: 'GET', url: `/api/events/${s.eventId}` })).json() as { config: EventConfig };
-    const waiver = { version: ev.config.registration.waiverVersion, read: true, agreed: true, signatureName: 'Next Rider', signerRole: 'rider' };
-    const recipient = as(RECIPIENT);
-    expect((await s.app.inject({ method: 'POST', url: `/api/rider/transfers/${offer.token}/accept`, headers: recipient, payload: { rider: { ...RIDER, firstName: 'Next', email: RECIPIENT }, waiver, categoryIds: [s.cat.id], reviewedVersion: await liveVersion(s.app, s.eventId) } })).statusCode).toBe(200);
-    const replay = await s.app.inject({ method: 'POST', url: `/api/rider/order-entries/${entryId}/withdrawal-requests`, headers: recipient, payload: request });
-    expect(replay.statusCode).toBe(409);
-    expect(replay.body).not.toContain('Private organizer note');
+    // Its history names the rider who asked; a handover would reattribute it.
+    const refused = await s.offer();
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json().error).toContain('request on record');
   });
 });

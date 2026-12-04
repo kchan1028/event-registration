@@ -172,7 +172,7 @@ test('only an active entry registration window blocks a transfer offer', { tag: 
   expect((await empty.json()).error).toBe('This registration has no active entry to transfer.');
 });
 
-test('an open withdrawal, a check-in, or a locked start list blocks a transfer offer', async ({ page }) => {
+test('a check-in or a locked start list blocks a transfer offer', async ({ page }) => {
   test.setTimeout(90_000);
   const api = page.request;
   const { eventId, eventUrl } = await publishedDemo(api);
@@ -186,22 +186,7 @@ test('an open withdrawal, a check-in, or a locked start list blocks a transfer o
   const order = await placeOrder(api, eventId, config, riderEmail, [road.id], true);
   const entry = order.entries[0];
 
-  const previewResponse = await api.get(`/api/rider/order-entries/${entry.id}/withdrawal`, { headers });
-  expect(previewResponse.status(), await previewResponse.text()).toBe(200);
-  const { preview } = await previewResponse.json();
-  const asked = await api.post(`/api/rider/order-entries/${entry.id}/withdrawal-requests`, { headers, data: {
-    clientRequestId: `xfer-ask-${entry.id}`.slice(0, 64),
-    reason: 'Fictional schedule conflict',
-    expectedCategoryId: preview.categoryId,
-    expectedReturnAs: preview.entitlement?.returnAs ?? null,
-    expectedAmountCents: preview.entitlement?.amountCents ?? null,
-  } });
-  expect(asked.status(), await asked.text()).toBe(201);
-  const withdrawal = await offerTransfer(api, order.id, headers);
-  expect(withdrawal.status()).toBe(409);
-  expect((await withdrawal.json()).error).toContain('open withdrawal');
-  const declined = await api.post(`${eventUrl}/withdrawal-requests/${(await asked.json()).id}/decline`, { data: { reason: 'Fictional request declined' } });
-  expect(declined.status(), await declined.text()).toBe(200);
+  // An open or closed withdrawal request is covered by its own test below.
   expect(await transferStatus(api, order.id, headers)).toEqual({ offer: null, canOffer: true, reasons: [] });
 
   const reviewed = await api.post(`/api/order-entries/${entry.id}/license-review`, { data: { note: 'Fictional license review for a transfer offer' } });
@@ -876,7 +861,7 @@ test('a handed-over registration is not offered a credit withdrawal, and a categ
   expect((await options.json()).options.length).toBeGreaterThan(0);
 });
 
-test('a withdrawal or category-change retry answers only the account that sent it', async ({ page }) => {
+test('a registration with withdrawal or category-change requests on record cannot be handed over', async ({ page }) => {
   test.setTimeout(90_000);
   const api = page.request;
   const { eventId, eventUrl } = await publishedDemo(api);
@@ -921,7 +906,7 @@ test('a withdrawal or category-change retry answers only the account that sent i
   const declinedMove = await api.post(`${eventUrl}/withdrawal-requests/${(await askedMove.json()).id}/decline`, { data: { reason: 'Private move note' } });
   expect(declinedMove.status(), await declinedMove.text()).toBe(200);
 
-  // Before the handover, the sender's exact retries answer with the existing requests.
+  // Before any handover, the sender's exact retries answer with the existing requests.
   const askedId = (await asked.json()).id as string;
   const askedMoveId = (await askedMove.json()).id as string;
   const senderRetry = await api.post(`/api/rider/order-entries/${entryId}/withdrawal-requests`, { headers: sender, data: withdrawal });
@@ -931,18 +916,11 @@ test('a withdrawal or category-change retry answers only the account that sent i
   expect(senderMoveRetry.ok(), await senderMoveRetry.text()).toBe(true);
   expect((await senderMoveRetry.json()).id).toBe(askedMoveId);
 
-  const offer = (await (await offerTransfer(api, order.id, sender)).json()) as OfferView;
-  const done = await acceptTransfer(api, offer.token, config, [road.id]);
-  expect(done.status(), await done.text()).toBe(200);
-  // After it, the same retries from the new owner are refused for that reason, and reveal nothing.
-  const replay = await api.post(`/api/rider/order-entries/${entryId}/withdrawal-requests`, { headers: recipient, data: withdrawal });
-  expect(replay.status()).toBe(409);
-  expect((await replay.json()).error).toContain('request ID was already used');
-  expect(await replay.text()).not.toContain('Private organizer note');
-  const replayMove = await api.post(`/api/rider/order-entries/${entryId}/transfer-requests`, { headers: recipient, data: move });
-  expect(replayMove.status()).toBe(409);
-  expect((await replayMove.json()).error).toContain('request ID was already used');
-  expect(await replayMove.text()).not.toContain('Private move note');
+  // A registration with requests on record, even declined ones, cannot be handed over: their history names the sender.
+  const refused = await offerTransfer(api, order.id, sender);
+  expect(refused.status()).toBe(409);
+  expect((await refused.json()).error).toContain('request on record');
+  expect((await api.get(`/api/rider/order-entries/${entryId}/withdrawal`, { headers: recipient })).status()).toBe(404);
 });
 
 function openRegistrationWindows(config: EventConfig) {

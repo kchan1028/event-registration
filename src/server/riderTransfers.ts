@@ -106,8 +106,10 @@ export function createRiderTransfers(db: Db, repo: Repo, clock: () => Date) {
       reasons.push('A start list for this registration is locked. Contact the organizer.');
     }
     const entryIds = entries.map((e) => e.id);
-    if (await db.get(`SELECT 1 FROM withdrawal_requests WHERE order_id = $1 AND status = 'open' LIMIT 1`, [order.id])) {
-      reasons.push('There is an open withdrawal or category-change request. Resolve it first.');
+    // Any withdrawal or category-change request, even a closed one: its history names the rider who asked, which a
+    // handover would reattribute to the new rider.
+    if (await db.get(`SELECT 1 FROM withdrawal_requests WHERE order_id = $1 LIMIT 1`, [order.id])) {
+      reasons.push('This registration has a withdrawal or category-change request on record. Contact the organizer to transfer it.');
     }
     if (entryIds.length && (
       await db.get('SELECT 1 FROM direct_deferral_requests WHERE source_entry_id = ANY($1::text[]) AND declined_at IS NULL AND approved_at IS NULL LIMIT 1', [entryIds]) ||
