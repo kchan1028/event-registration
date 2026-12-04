@@ -180,8 +180,9 @@ export function createRiderTransfers(db: Db, repo: Repo, clock: () => Date) {
     async status(orderId: string, accountId: string) {
       const order = await orderRow(orderId);
       if (!order) throw new HttpError(404, 'Order not found.');
-      // Read the offer only for the account that manages the order now: it may have changed hands since the route's check.
-      const offer = order.account_id === accountId ? await openOffer(db, orderId, nowIso()) : null;
+      // Read the offer in the same query that checks the caller manages the order now: it may have changed hands since the route's check.
+      const offer = await db.get<OfferRow>(`SELECT t.id, t.recipient_email, t.token, t.offered_at, t.expires_at FROM rider_transfers t JOIN orders o ON o.id = t.order_id
+        WHERE t.order_id = $1 AND o.account_id = $2 AND t.cancelled_at IS NULL AND t.accepted_at IS NULL AND t.expires_at > $3`, [orderId, accountId, nowIso()]);
       const reasons = await blockers(order);
       return { offer: view(offer), canOffer: !offer && reasons.length === 0, reasons };
     },
