@@ -1121,6 +1121,26 @@ export const MIGRATIONS: string[] = [
   `,
   // 77: an entry can be the source of at most one credit, so a withdrawal is never returned as credit twice.
   `CREATE UNIQUE INDEX rider_credits_one_per_source_entry ON rider_credits (source_entry_id) WHERE source_entry_id IS NOT NULL;`,
+  // 78: a rider's request to defer an entry as future credit, its explicit credit-only acknowledgement, and the staff decision.
+  `CREATE TABLE credit_deferral_requests (
+    id text PRIMARY KEY,
+    source_event_id text NOT NULL REFERENCES events(id),
+    source_entry_id text NOT NULL UNIQUE REFERENCES order_entries(id),
+    requested_by text NOT NULL REFERENCES accounts(id),
+    entry_cents integer NOT NULL CHECK (entry_cents > 0),
+    acknowledged_at timestamptz NOT NULL,
+    requested_at timestamptz NOT NULL,
+    declined_by text REFERENCES accounts(id),
+    declined_at timestamptz,
+    decline_reason text CHECK (decline_reason IS NULL OR length(btrim(decline_reason)) BETWEEN 3 AND 300),
+    approved_by text REFERENCES accounts(id),
+    approved_at timestamptz,
+    credit_id text UNIQUE REFERENCES rider_credits(id),
+    CHECK (num_nonnulls(declined_by, declined_at, decline_reason) IN (0, 3)),
+    CHECK (num_nonnulls(approved_by, approved_at, credit_id) IN (0, 3)),
+    CHECK (approved_at IS NULL OR declined_at IS NULL)
+  );
+  CREATE INDEX credit_deferral_requests_event ON credit_deferral_requests (source_event_id, requested_at);`,
 ];
 
 /** timestamptz values come back as ISO 8601 UTC strings instead of Date objects. */

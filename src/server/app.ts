@@ -2,6 +2,7 @@ import { approveDemoDeferral, declineDemoDeferral, previewDemoDeferral, requestD
 import { refundMixedDemoEntry } from './proportionalCreditRefund';
 import { returnDemoEntryCredit } from './creditRestoration';
 import { issueDemoCredit, issueWithdrawalCredit, listDemoCredits } from './creditIssuance';
+import { approveCreditDeferral, declineCreditDeferral, listCreditDeferrals, requestCreditDeferral, riderCreditDeferral } from './creditDeferral';
 import { entryMatchesFilter, filterToParams, matchesRegistrationFilter, REGISTRATION_SORT_KEYS, sortRegistrations, type RegistrationFilter } from '../shared/registrationFilters';
 import { isResearchExample } from '../shared/researchExamples';
 import fastifyStatic from '@fastify/static';
@@ -1006,6 +1007,46 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
     await access.requireOrderAccess(account, { entryId: id }, { rider: true });
     reply.header('Cache-Control', 'no-store');
     return riderDemoDeferral(db, account.id, id);
+  });
+
+  // Credit-based deferral (owner decision, December 4, 2026): rider acknowledges credit-only, staff approve, credit expires in 12 months.
+  const creditDeferralsOff = () => process.env.NODE_ENV === 'production' || payments.mode !== 'simulated';
+  app.post('/api/rider/order-entries/:id/demo-credit-deferral-requests', async (req, reply) => {
+    const { id } = idParam.parse(req.params);
+    const account = me(req);
+    if (creditDeferralsOff() || !account.email.toLowerCase().endsWith('.test')) throw new HttpError(404, 'Credit deferral is unavailable.');
+    await access.requireOrderAccess(account, { entryId: id }, { rider: true });
+    reply.code(201).header('Cache-Control', 'no-store');
+    return requestCreditDeferral(db, account.id, id, req.body, clock());
+  });
+  app.get('/api/rider/order-entries/:id/demo-credit-deferral-requests', async (req, reply) => {
+    const { id } = idParam.parse(req.params);
+    const account = me(req);
+    if (creditDeferralsOff() || !account.email.toLowerCase().endsWith('.test')) throw new HttpError(404, 'Credit deferral is unavailable.');
+    await access.requireOrderAccess(account, { entryId: id }, { rider: true });
+    reply.header('Cache-Control', 'no-store');
+    return riderCreditDeferral(db, account.id, id);
+  });
+  app.get('/api/events/:id/demo-credit-deferral-requests', async (req, reply) => {
+    if (creditDeferralsOff()) throw new HttpError(404, 'Credit deferral is unavailable.');
+    const { id } = await onEvent(req, 'entries.manage');
+    reply.header('Cache-Control', 'no-store');
+    return listCreditDeferrals(db, id);
+  });
+  app.post('/api/events/:id/demo-credit-deferral-requests/:requestId/approve', async (req, reply) => {
+    if (creditDeferralsOff()) throw new HttpError(404, 'Credit deferral is unavailable.');
+    const { id, requestId } = await onEvent(req, 'payments.refund', z.object({ id: idStr, requestId: idStr }));
+    const account = me(req);
+    reply.header('Cache-Control', 'no-store');
+    return approveCreditDeferral(db, orders, id, requestId, account.id, clock, () => access.requireEventUntilSaved(account, id, 'payments.refund'));
+  });
+  app.post('/api/events/:id/demo-credit-deferral-requests/:requestId/decline', async (req, reply) => {
+    if (creditDeferralsOff()) throw new HttpError(404, 'Credit deferral is unavailable.');
+    const { id, requestId } = await onEvent(req, 'entries.manage', z.object({ id: idStr, requestId: idStr }));
+    const { reason } = z.object({ reason: z.string().trim().min(3).max(300) }).strict().parse(req.body);
+    const account = me(req);
+    reply.header('Cache-Control', 'no-store');
+    return declineCreditDeferral(db, id, requestId, account.id, reason, clock().toISOString(), () => access.requireEventUntilSaved(account, id, 'entries.manage'));
   });
 
   app.get('/api/events/:id/demo-deferral-requests', async (req, reply) => {
