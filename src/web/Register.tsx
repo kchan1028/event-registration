@@ -18,6 +18,7 @@ import { dayHue, Field, Icon, IntInput, Pending, ThemeToggle } from './ui';
 import { AccountMenu, SignInPrompt, useSession } from './auth';
 import { retainCheckoutFocus, setRegisterActive } from './checkoutFocus';
 import { useLoad } from './useLoad';
+import { RiderTransferOfferControl } from './RiderTransferOffer';
 import { WithdrawalRequestControl } from './WithdrawalRequest';
 import { CreditDeferralControl } from './CreditDeferral';
 import { availableWalkUpCategories, categorySelectionStatus, WALK_UP_CATEGORY_PARAM } from './walkUpSelection';
@@ -1879,6 +1880,7 @@ export function OrderPage({ orderId, kiosk = false }: { orderId: string; kiosk?:
             </li>
           ))}
         </ul>
+        {confirmed && !kiosk && <RiderTransferOfferControl key={order.id} orderId={order.id} />}
         <section className="receipt" aria-labelledby="receipt-title" data-watermark={order.isDemo ? 'DEMO' : undefined}>
           <h2 id="receipt-title">{order.isDemo ? 'Demo receipt' : 'Receipt'}</h2>
           <p className="muted small">

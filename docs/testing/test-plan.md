@@ -553,7 +553,7 @@ Only Pass is evidence that a requirement works. Planned integrations stay Not Ru
 
 The organizer settings browser test verifies that the transfer policy starts off and that switching it on or off persists after reload.
 
-The rider transfer browser tests verify named-recipient acceptance on a phone and rejection of wrong-account and cancelled links.
+Rider transfer browser tests use fictional sender and recipient sessions to verify that the private link opens the reviewed entries, acceptance moves the registration to the recipient receipt, and the closed link cannot be used again.
 
 ## 8. Keeping this plan current
 
