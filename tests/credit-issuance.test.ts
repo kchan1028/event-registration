@@ -115,6 +115,7 @@ it('issues one fictional credit to a confirmed self-registering rider and refuse
     });
     expect(declined.json()).toMatchObject({ status: 'payment_failed' });
     expect(declined.json()).not.toHaveProperty('creditAllocation');
+    expect(declined.json()).toMatchObject({ creditReleased: true });
     // Releasing on failure is safe only because a failed credit order can never be paid again.
     const latePayment = await app.inject({
       method: 'POST', url: `/api/orders/${mixedOrderId}/payment`, headers,

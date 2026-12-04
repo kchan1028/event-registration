@@ -1700,7 +1700,11 @@ function Review({ orderId, eventId, goTo, paymentMode, onKioskOrder }: {
           <RefundLines lines={order.refundPolicy} />
         </details>
       )}
-      {order.status === 'payment_failed' && !expired && (
+      {order.creditReleased ? (
+        <p className="note note--error" role="alert">
+          The simulated payment was declined and your credit was returned to your balance. This order can no longer be paid. Change your entries to start checkout again and use your credit.
+        </p>
+      ) : order.status === 'payment_failed' && !expired && (
         <p className="note note--error" role="alert">
           {stripe ? 'The payment did not go through.' : 'The simulated payment was declined.'} Your places are still held. Try again before the timer runs out.
         </p>
@@ -1715,7 +1719,7 @@ function Review({ orderId, eventId, goTo, paymentMode, onKioskOrder }: {
           <p className="paybox__title">Pay on Stripe (test mode)</p>
           <p className="muted small">You will pay on Stripe’s page and come back here. Card details never reach CycleReg. This is test mode: only Stripe test cards work and no real money moves.</p>
           <div className="form-actions">
-            <button className="btn btn--primary" disabled={busy || expired} onClick={payWithStripe}>
+            <button className="btn btn--primary" disabled={busy || expired || order.creditReleased} onClick={payWithStripe}>
               {busy ? 'Opening Stripe…' : `Pay ${formatCents(order.totalCents)} on Stripe`}
             </button>
           </div>
@@ -1726,10 +1730,10 @@ function Review({ orderId, eventId, goTo, paymentMode, onKioskOrder }: {
         <p className="muted small">A real event would open the payment provider’s page here. This simulated payment asks for no card details and contacts no provider.</p>
         <PaymentNote mode="simulated" />
         <div className="form-actions">
-          <button className="btn btn--primary" disabled={busy || cancelled} onClick={() => pay('success')}>
+          <button className="btn btn--primary" disabled={busy || cancelled || order.creditReleased} onClick={() => pay('success')}>
             {busy ? 'Processing…' : `Complete simulated payment (${formatCents(order.creditAllocation?.cashPortionCents ?? order.totalCents)})`}
           </button>
-          <button className="btn btn--secondary" disabled={busy || cancelled} onClick={() => pay('failure')}>
+          <button className="btn btn--secondary" disabled={busy || cancelled || order.creditReleased} onClick={() => pay('failure')}>
             Simulate a declined payment
           </button>
         </div>

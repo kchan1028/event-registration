@@ -30,6 +30,12 @@ async function chooseMastersPair(page: Page) {
 }
 
 async function payFor(page: Page, firstName: string, email: string, creditId?: string) {
+  await reviewOrder(page, firstName, email, creditId);
+  await page.getByRole('button', { name: `Complete simulated payment ($${creditId ? 100 : 130})`, exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'You’re entered' })).toBeVisible();
+}
+
+async function reviewOrder(page: Page, firstName: string, email: string, creditId?: string) {
   await page.getByRole('button', { name: 'Continue to racer details' }).click();
   await page.getByLabel('First name (required)').fill(firstName);
   await page.getByLabel('Last name (required)').fill('Fictional');
@@ -49,8 +55,6 @@ async function payFor(page: Page, firstName: string, email: string, creditId?: s
     await page.getByLabel('Demo credit').selectOption(creditId);
   }
   await page.getByRole('button', { name: 'Sign and review the order' }).click();
-  await page.getByRole('button', { name: `Complete simulated payment ($${creditId ? 100 : 130})`, exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'You’re entered' })).toBeVisible();
 }
 
 test('a rider is nominated for overall participation only by choosing the package', { tag: '@smoke' }, async ({ page }) => {
@@ -193,7 +197,7 @@ test('a package without category combinations shows no combination list', async 
   await expect(page.getByText('Allowed category combinations', { exact: true })).toHaveCount(0);
 });
 
-test('a fictional rider selects credit, pays the simulated remainder and sees the split on the receipt', async ({ page }) => {
+async function issuedCredit(page: Page) {
   const created = await page.request.post('/api/demo/berkeley-omnium');
   expect(created.status(), await created.text()).toBe(201);
   const { eventId } = await created.json() as { eventId: string };
@@ -201,7 +205,7 @@ test('a fictional rider selects credit, pays the simulated remainder and sees th
   expect((await publishReviewed(page.request, eventUrl, { acknowledgeWarnings: true })).status()).toBe(200);
   const { config } = await (await page.request.get(eventUrl)).json() as { config: import('../src/shared/schema').EventConfig };
   const seed = await page.request.post(`/api/rider/events/${eventId}/orders`, { data: {
-    clientRequestId: 'fictional-credit-receiving-order', selfRegistrationConfirmed: true,
+    clientRequestId: `fictional-credit-receiving-${eventId}`.slice(0, 64), selfRegistrationConfirmed: true,
     categoryIds: [config.categories.find((category) => category.timingCode === 'RR-M35-34')!.id],
     rider: {
       firstName: 'Jamie', lastName: 'Fictional', email: 'organizer@example.test', team: '', racingAge: 40,
@@ -213,17 +217,33 @@ test('a fictional rider selects credit, pays the simulated remainder and sees th
   expect(seed.status(), await seed.text()).toBe(201);
   const { id: recipientOrderId } = await seed.json() as { id: string };
   expect((await page.request.post(`/api/orders/${recipientOrderId}/payment`, {
-    data: { attemptId: 'fictional-credit-receiving-pay', outcome: 'success' },
+    data: { attemptId: `fictional-credit-pay-${eventId}`.slice(0, 64), outcome: 'success' },
   })).status()).toBe(200);
   const credit = await page.request.post(`${eventUrl}/demo-credits`, { data: {
-    requestId: 'demo-ui-credit', recipientOrderId, cents: 3000, expiresAt: '2099-01-01T00:00:00Z', reason: 'Fictional test credit',
+    requestId: `demo-ui-credit-${eventId}`.slice(0, 120), recipientOrderId, cents: 3000, expiresAt: '2099-01-01T00:00:00Z', reason: 'Fictional test credit',
   } });
   expect(credit.status(), await credit.text()).toBe(201);
   const { id: creditId } = await credit.json() as { id: string };
+  return { eventId, creditId };
+}
+
+test('a fictional rider selects credit, pays the simulated remainder and sees the split on the receipt', async ({ page }) => {
+  const { eventId, creditId } = await issuedCredit(page);
   await page.goto(`/#/register/${eventId}`);
   await chooseMastersPair(page);
   await payFor(page, 'Parker', 'organizer@example.test', creditId);
   const breakdown = page.getByRole('list', { name: 'Payment breakdown' });
   await expect(breakdown).toContainText('Credit used$30');
   await expect(breakdown).toContainText('Simulated cash portion$100');
+});
+
+test('a declined credit payment returns the credit and sends the rider back to start checkout again', async ({ page }) => {
+  const { eventId, creditId } = await issuedCredit(page);
+  await page.goto(`/#/register/${eventId}`);
+  await chooseMastersPair(page);
+  await reviewOrder(page, 'Parker', 'organizer@example.test', creditId);
+  await page.getByRole('button', { name: 'Simulate a declined payment' }).click();
+  await expect(page.getByRole('alert')).toContainText('your credit was returned to your balance');
+  await expect(page.getByRole('button', { name: /Complete simulated payment/ })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Simulate a declined payment' })).toBeDisabled();
 });
