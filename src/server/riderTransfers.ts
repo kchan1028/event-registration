@@ -245,7 +245,7 @@ export function createRiderTransfers(db: Db, repo: Repo, clock: () => Date) {
     async listAccepted(eventId: string) {
       const rows = await db.all<{ id: string; order_id: string; recipient_email: string; offered_at: string; accepted_at: string; previous_json: unknown; accepted_version: number; accepted_terms_json: unknown }>(
         `SELECT id, order_id, recipient_email, offered_at, accepted_at, previous_json, accepted_version, accepted_terms_json
-         FROM rider_transfers WHERE event_id = $1 AND accepted_at IS NOT NULL ORDER BY seq DESC`, [eventId]);
+         FROM rider_transfers WHERE event_id = $1 AND accepted_at IS NOT NULL ORDER BY accepted_at DESC, seq DESC`, [eventId]);
       return rows.map((r) => ({ id: r.id, orderId: r.order_id, recipientEmail: r.recipient_email, offeredAt: r.offered_at, acceptedAt: r.accepted_at,
         previous: redactPrevious(r.previous_json as PreviousRecord), acceptedVersion: r.accepted_version, acceptedTerms: r.accepted_terms_json }));
     },
