@@ -1,8 +1,14 @@
 import { z } from 'zod';
 import { newId } from '../shared/factory';
+import { paidLine } from './orders';
+import { todayIn, type Quote } from '../shared/pricing';
+import { refundPolicyEntitlement } from '../shared/refundPolicy';
+import { ACTIVE_REFUND_STATUSES } from '../shared/refunds';
 import { availableCreditCentsSql } from './creditBalance';
+import { hasOrderCredit } from './creditReservations';
+import { orderHasApprovedDeferral } from './deferralSettlement';
 import type { Db } from './db';
-import { HttpError } from './repo';
+import { eventLock, HttpError, type Repo } from './repo';
 
 const issueBody = z.object({
   requestId: z.string().trim().min(1).max(120),
@@ -50,6 +56,76 @@ export async function issueDemoCredit(db: Db, event: { id: string; organizationI
       VALUES ($1, $2, $3, $4, $5, $6, 'USD', $7, $8, $9, 'local-entry-only-v1')
     `, [id, event.organizationId, recipient.account_id, issuer, input.requestId, input.cents, now.toISOString(), expiresAt, input.reason]);
     return { id, issuedCents: input.cents, expiresAt, reused: false };
+  });
+}
+
+const withdrawalCreditBody = z.object({
+  requestId: z.string().trim().min(1).max(120),
+  entryId: z.string().min(1).max(64),
+  expiresAt: z.iso.datetime({ offset: true }),
+  reason: z.string().trim().min(1).max(500),
+}).strict();
+
+/**
+ * Returns a withdrawn, cash-paid fictional entry as credit when its accepted policy returns credit.
+ * The credit names the entry as its source; a cash refund of the same entry is then refused (refunds.ts).
+ */
+export async function issueWithdrawalCredit(db: Db, repo: Repo, event: { id: string; organizationId: string }, issuer: string, raw: unknown, now: Date) {
+  const input = withdrawalCreditBody.parse(raw);
+  const expiresAt = new Date(input.expiresAt).toISOString();
+  return db.transaction(async () => {
+    await db.lock(eventLock(event.id));
+    const entry = await db.get<{
+      order_id: string; category_id: string; original_category_id: string | null; withdrawn_at: string | null;
+      published_version: number; quote_json: Quote; account_id: string;
+    }>(`
+      SELECT e.order_id, e.category_id, e.original_category_id, e.withdrawn_at, o.published_version, o.quote_json, a.id AS account_id
+      FROM order_entries e
+      JOIN orders o ON o.id = e.order_id
+      JOIN accounts a ON a.id = o.self_registration_account_id
+      WHERE e.id = $1 AND e.event_id = $2 AND e.status = 'withdrawn' AND o.status = 'confirmed' AND lower(a.email) LIKE '%.test'
+    `, [input.entryId, event.id]);
+    if (!entry?.withdrawn_at) throw new HttpError(404, 'No withdrawn fictional self-registration entry was found for this event.');
+    await db.lock(`refunds:${entry.order_id}`);
+    await db.lock(`credit-issue:${event.organizationId}:${input.requestId}`);
+    const previous = await db.get<IssueRow & { source_entry_id: string | null }>(`
+      SELECT id, rider_account_id, issued_cents, expires_at, reason, source_entry_id
+      FROM rider_credits WHERE organization_id = $1 AND issue_request_id = $2
+    `, [event.organizationId, input.requestId]);
+    if (previous) {
+      if (previous.source_entry_id !== input.entryId || previous.expires_at !== expiresAt || previous.reason !== input.reason) {
+        throw new HttpError(409, 'This credit request ID was already used with different details.');
+      }
+      return { id: previous.id, issuedCents: previous.issued_cents, expiresAt, reused: true };
+    }
+    if (await db.get('SELECT 1 FROM rider_credits WHERE source_entry_id = $1', [input.entryId])) {
+      throw new HttpError(409, 'Credit was already issued for this entry.');
+    }
+    if (await hasOrderCredit(db, entry.order_id) || await orderHasApprovedDeferral(db, entry.order_id)) {
+      throw new HttpError(409, 'This purchase used credit or a deferral. Settle it through that workflow instead.');
+    }
+    if (await db.get('SELECT 1 FROM refunds WHERE order_id = $1 AND (entry_id = $2 OR entry_id IS NULL) AND status = ANY($3) LIMIT 1',
+      [entry.order_id, input.entryId, ACTIVE_REFUND_STATUSES])) {
+      throw new HttpError(409, 'Cash was already returned for this entry. It cannot also be returned as credit.');
+    }
+    const config = await repo.getVersion(event.id, entry.published_version);
+    const line = paidLine(entry.quote_json, entry);
+    if (!line) throw new HttpError(409, 'Review the original purchase amount.');
+    // Judge the accepted policy on the day the rider withdrew, not the day finance issues the credit.
+    const entitlement = refundPolicyEntitlement(config.registration.refundRules, config.days.map((day) => day.date).sort()[0],
+      todayIn(config.event.timeZone, new Date(entry.withdrawn_at)), line.totalCents, 'withdrawal');
+    if (entitlement?.returnAs !== 'credit' || entitlement.amountCents <= 0) {
+      throw new HttpError(422, 'The accepted withdrawal policy does not return this entry as credit.');
+    }
+    if (expiresAt <= now.toISOString()) throw new HttpError(422, 'Credit must expire after it is issued.');
+    const id = newId('credit');
+    await db.run(`
+      INSERT INTO rider_credits (id, organization_id, rider_account_id, issued_by_account_id, issue_request_id,
+        source_order_id, source_entry_id, issued_cents, currency, issued_at, expires_at, reason, policy_version)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'USD', $9, $10, $11, 'local-entry-only-v1')
+    `, [id, event.organizationId, entry.account_id, issuer, input.requestId, entry.order_id, input.entryId,
+      entitlement.amountCents, now.toISOString(), expiresAt, input.reason]);
+    return { id, issuedCents: entitlement.amountCents, expiresAt, reused: false };
   });
 }
 
