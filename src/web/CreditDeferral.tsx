@@ -29,14 +29,16 @@ export function CreditDeferralControl({ entryId, categoryName, amountPaidCents, 
     return (
       <p className="note small" role="status">
         {status.status === 'requested' && <>You asked to defer {categoryName} as credit. The organizer has not decided yet{canRequest ? ', and this entry still races until they do' : ''}.</>}
-        {status.status === 'approved' && <>Deferred as credit: {formatDollars(status.entryCents)} toward a later event by this organizer{status.creditExpiresAt ? `, usable until ${formatDate(status.creditExpiresAt)}` : ''}.</>}
+        {status.status === 'approved' && <>Deferred as credit: {formatDollars(status.entryCents)} toward a later event by this organizer{status.creditExpiresAt ? `, usable until ${formatDate(status.creditExpiresAt.slice(0, 10))} UTC` : ''}.</>}
         {status.status === 'declined' && <>The organizer declined your request to defer {categoryName} as credit.</>}
       </p>
     );
   }
   // Offer the action only when the server says submission would succeed; a withdrawn entry only shows earlier outcomes.
   // The empty marker records that eligibility loaded, so an absent button is a decision, not a page still loading.
-  if (!canRequest || !status.eligible || amountPaidCents <= 0) return <span hidden data-credit-deferral="unavailable" />;
+  if (!canRequest || !status.eligible || amountPaidCents <= 0) {
+    return error ? <p className="small text-error" role="alert" data-credit-deferral="unavailable">{error}</p> : <span hidden data-credit-deferral="unavailable" />;
+  }
   if (!open) {
     return (
       <button type="button" className="btn btn--ghost btn--small" aria-label={`Ask to defer ${categoryName} as credit`} onClick={() => setOpen(true)}>
@@ -56,7 +58,11 @@ export function CreditDeferralControl({ entryId, categoryName, amountPaidCents, 
       // The request may have been saved even though its response was lost: show any saved request instead of an error.
       const fresh = await api.creditDeferralStatus(entryId).catch(() => null);
       if (fresh && fresh.status !== 'none') setStatus(fresh);
-      else setError((e as ApiError).message);
+      else {
+        // A now-ineligible entry (for example, checked in meanwhile) stops offering the request; the error says why.
+        if (fresh && !fresh.eligible) setStatus(fresh);
+        setError((e as ApiError).message);
+      }
     } finally {
       setBusy(false);
     }
