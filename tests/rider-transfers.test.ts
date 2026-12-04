@@ -152,6 +152,12 @@ describe('rider transfer offers', () => {
 
     const db = openDb(s.databaseUrl);
     try {
+      // An organizer correction of the previous rider stays stored but is not shown with the order any more.
+      await db.run(`INSERT INTO rider_corrections (id, event_id, order_id, changes_json, cleared_reviews_json, reason, corrected_by, created_at)
+        VALUES ('rc_before_transfer', $1, $2, $3, '[]', 'Fictional earlier fix', NULL, '2027-03-01T17:00:00Z')`, [s.eventId, s.orderId, JSON.stringify([{ field: 'phone', before: '555-555-0101', after: '555-555-0102' }])]);
+      const shown = (await s.app.inject({ method: 'GET', url: `/api/orders/${s.orderId}`, headers: recipient })).json() as { corrections: unknown[] };
+      expect(shown.corrections).toEqual([]);
+      expect(await db.get('SELECT 1 FROM rider_corrections WHERE id = $1', ['rc_before_transfer'])).toBeTruthy();
       const record = await db.get<{ previous_json: { rider_json: { firstName: string }; check_in_code: string } }>('SELECT previous_json FROM rider_transfers WHERE id = $1', [offer.id]);
       expect(record?.previous_json).toMatchObject({ rider_json: { firstName: 'Test' }, check_in_code: before.checkInCode });
       const reviewed = await db.all<{ license_reviewed: boolean }>('SELECT license_reviewed FROM order_entries WHERE order_id = $1', [s.orderId]);

@@ -101,7 +101,9 @@ export function createRiderTransfers(db: Db, repo: Repo, clock: () => Date) {
       const { config } = await repo.getPublished(row.event_id);
       const status = offerState(row, nowIso());
       // A used, cancelled or expired link shows nothing more about the order, which may since belong to someone else.
-      const entries = status !== 'open' ? [] : await db.all<{ category_id: string }>(`SELECT category_id FROM order_entries WHERE order_id = $1 AND status = 'confirmed' ORDER BY id`, [row.order_id]);
+      // The entries are read only while the same offer is still open, in one query.
+      const entries = status !== 'open' ? [] : await db.all<{ category_id: string }>(`SELECT e.category_id FROM order_entries e JOIN rider_transfers t ON t.order_id = e.order_id
+        WHERE t.id = $1 AND t.cancelled_at IS NULL AND t.accepted_at IS NULL AND t.expires_at > $2 AND e.status = 'confirmed' ORDER BY e.id`, [row.id, nowIso()]);
       return {
         status,
         eventId: row.event_id,

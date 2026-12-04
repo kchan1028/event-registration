@@ -222,7 +222,10 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
     const corrections = groupByOrder(
       await db.all<CorrectionRow>(
         `SELECT c.order_id, c.changes_json, c.cleared_reviews_json, c.reason, a.email AS corrected_by_email, c.created_at
-         FROM rider_corrections c LEFT JOIN accounts a ON a.id = c.corrected_by WHERE c.order_id = ANY($1) ORDER BY c.created_at, c.seq`,
+         FROM rider_corrections c LEFT JOIN accounts a ON a.id = c.corrected_by WHERE c.order_id = ANY($1)
+           -- Corrections of a rider who handed the order to someone else hold that person's details; the rows stay stored.
+           AND NOT EXISTS (SELECT 1 FROM rider_transfers t WHERE t.order_id = c.order_id AND t.accepted_at >= c.created_at::timestamptz)
+         ORDER BY c.created_at, c.seq`,
         [ids],
       ),
     );

@@ -651,9 +651,16 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
   // A rider sees their own orders; organizers who may see orders see their events' orders.
   app.get('/api/orders/:id', async (req) => {
     const { id } = idParam.parse(req.params);
-    const kind = await access.requireOrderAccess(me(req), { orderId: id }, { rider: true, juniorViewer: true, permission: 'orders.view' });
-    const order = await orders.getOrder(id);
-    return kind === 'rider' ? order : omitStaffEmergencyContact(order);
+    const account = me(req);
+    const event = await db.get<{ event_id: string }>('SELECT event_id FROM orders WHERE id = $1', [id]);
+    if (!event) throw new HttpError(404, 'Order not found.');
+    // The shared event lock keeps the access check and the read on one side of a rider transfer, which changes who may see the order.
+    return db.transaction(async () => {
+      await db.lockShared(eventLock(event.event_id));
+      const kind = await access.requireOrderAccess(account, { orderId: id }, { rider: true, juniorViewer: true, permission: 'orders.view' });
+      const order = await orders.getOrder(id);
+      return kind === 'rider' ? order : omitStaffEmergencyContact(order);
+    });
   });
 
   // The signed-in person's own registrations, plus those of juniors who named them as their login.

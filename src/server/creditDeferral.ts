@@ -94,7 +94,9 @@ export async function requestCreditDeferral(db: Db, accountId: string, entryId: 
     const found = await sourceEntry(db, entryId, accountId);
     if (!found) throw new HttpError(404, 'Entry not found.');
     await db.lock(eventLock(found.event_id));
-    const source = (await sourceEntry(db, entryId, accountId))!;
+    // The order may have changed hands (a transfer) while this request waited for the lock.
+    const source = await sourceEntry(db, entryId, accountId);
+    if (!source) throw new HttpError(404, 'Entry not found.');
     const { charge, reasons } = await eligibility(db, entryId, source);
     if (reasons.length) throw new HttpError(409, reasons[0]);
     if (charge !== input.expectedEntryCents) throw new HttpError(409, 'The entry amount changed. Review it before requesting credit.');
