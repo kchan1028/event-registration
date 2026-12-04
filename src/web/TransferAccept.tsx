@@ -44,6 +44,7 @@ export function TransferAccept({ token }: { token: string }) {
           if (previous !== null && event && event.publishedVersion !== previous) {
             setForm((f) => ({ ...f, agreed: false, signatureName: '' }));
             setAddenda([]);
+            setAnswers({}); // a question may have changed under the same ID
           }
           return event?.publishedVersion ?? null;
         });
@@ -178,16 +179,34 @@ export function TransferOfferControl({ orderId }: { orderId: string }) {
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const refresh = () => api.transferStatus(orderId).then(setStatus).catch(() => undefined);
+  const [readFailed, setReadFailed] = useState(false);
+  const refresh = () => api.transferStatus(orderId)
+    .then((s) => { setStatus(s); setReadFailed(false); })
+    .catch(() => setReadFailed(true));
   useEffect(() => { void refresh(); }, [orderId]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // A failed first read offers a retry instead of a button that may be wrong. After a create or withdraw, the state
+  // that action returned stays on screen even if the confirming read fails.
+  if (readFailed && !status) {
+    return (
+      <p className="note small" role="alert">
+        Could not check this registration's transfer status.{' '}
+        <button type="button" className="btn btn--ghost btn--small" onClick={() => void refresh()}>Try again</button>
+      </p>
+    );
+  }
   if (!status) return null;
   if (status.offer) {
     const link = `${window.location.origin}${window.location.pathname}${href({ page: 'transfer', token: status.offer.token })}`;
     const cancel = async () => {
       setBusy(true);
       setError(null);
-      try { await api.cancelTransfer(orderId, status.offer!.id); await refresh(); } catch (e) { setError((e as ApiError).message); } finally { setBusy(false); }
+      try {
+        await api.cancelTransfer(orderId, status.offer!.id);
+        // Withdrawn: stop showing the link at once, then read whether a new offer can be made.
+        setStatus({ ...status, offer: null, canOffer: false });
+        void refresh();
+      } catch (e) { setError((e as ApiError).message); } finally { setBusy(false); }
     };
     return (
       <div className="note small" role="group" aria-label="Transfer offer">
@@ -202,14 +221,17 @@ export function TransferOfferControl({ orderId }: { orderId: string }) {
     );
   }
   if (!status.canOffer) return <span hidden data-rider-transfer="unavailable" />;
-  if (!open) return <button type="button" className="btn btn--ghost btn--small" onClick={() => setOpen(true)}>Transfer to another rider</button>;
+  if (!open) return <button type="button" className="btn btn--ghost btn--small" onClick={() => { setConfirmed(false); setError(null); setOpen(true); }}>Transfer to another rider</button>;
   const send = async () => {
     setBusy(true);
     setError(null);
     try {
-      await api.offerTransfer(orderId, email);
+      const offer = await api.offerTransfer(orderId, email);
+      // Show the saved offer and its link from this response; a later read only confirms it.
+      setStatus({ offer, canOffer: false, reasons: [] });
       setOpen(false);
-      await refresh();
+      setConfirmed(false);
+      void refresh();
     } catch (e) {
       setError((e as ApiError).message);
       await refresh();
