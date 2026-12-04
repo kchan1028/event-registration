@@ -42,8 +42,14 @@ test('typed code and name lookup work after camera permission is denied', async 
   await expect(cameraError).toHaveCount(0);
 
   // Scanner style: lowercase code without the dash, Enter with no pause.
-  await search.fill(ready.checkInCode.replace('-', '').toLowerCase());
+  const typed = ready.checkInCode.replace('-', '').toLowerCase();
+  // Wait on the lookup itself, so a failure says whether the server answered or the screen dropped the answer (#323).
+  const lookup = page.waitForResponse((r) => r.url().includes(`/api/events/${eventId}/check-in?`) && new URL(r.url()).searchParams.get('q') === typed);
+  await search.fill(typed);
   await search.press('Enter');
+  const answer = await lookup;
+  expect(answer.status(), 'typed-code lookup status').toBe(200);
+  expect((await answer.json()).riders.map((r: Rider) => r.orderId), 'typed-code lookup riders').toEqual([ready.orderId]);
   await expect(detail).toContainText(ready.name);
   await expect(detail).toContainText('Ready to race');
 
