@@ -110,4 +110,75 @@ describe('rider transfer offers', () => {
     expect(closed.statusCode).toBe(409);
     expect(closed.json().error).toContain('Registration has closed');
   });
+
+  it('hands the paid order to the named rider with their own details and a new waiver', async () => {
+    const s = await setup();
+    expect((await s.pay()).statusCode).toBe(200);
+    const before = (await s.app.inject({ method: 'GET', url: `/api/orders/${s.orderId}` })).json() as { checkInCode: string };
+    const offer = (await s.offer()).json() as NonNullable<Status['offer']>;
+    const recipient = as(RECIPIENT);
+    const link = `/api/rider/transfers/${offer.token}`;
+
+    // Only the named email can open the link.
+    expect((await s.app.inject({ method: 'GET', url: link, headers: as('stranger@example.test') })).statusCode).toBe(404);
+    expect((await s.app.inject({ method: 'GET', url: link })).statusCode).toBe(404); // the sender is not the recipient
+    const view = (await s.app.inject({ method: 'GET', url: link, headers: recipient })).json();
+    expect(view).toMatchObject({ status: 'open', eventId: s.eventId, categories: [{ id: s.cat.id }] });
+    expect(JSON.stringify(view)).not.toContain('Test Rider');
+
+    const ev = (await s.app.inject({ method: 'GET', url: `/api/events/${s.eventId}` })).json() as { config: EventConfig };
+    const next = { ...RIDER, firstName: 'Next', lastName: 'Rider', email: RECIPIENT, racingAge: 45 };
+    const waiver = { version: ev.config.registration.waiverVersion, read: true, agreed: true, signatureName: 'Next Rider', signerRole: 'rider' };
+    const accept = (payload: Record<string, unknown>) => s.app.inject({ method: 'POST', url: `${link}/accept`, headers: recipient, payload });
+
+    // Their own eligibility, adulthood and signature are checked first; nothing changes on a refusal.
+    expect((await accept({ rider: { ...next, racingAge: 25 }, waiver })).statusCode).toBe(422);
+    expect((await accept({ rider: { ...next, racingAge: 16, guardian: { name: 'Guardian Rider', email: '', phone: '555-555-0100' } }, waiver })).statusCode).toBe(422);
+    expect((await accept({ rider: next, waiver: { ...waiver, signatureName: 'Someone Else' } })).statusCode).toBe(422);
+    expect((await accept({ rider: next, waiver: { ...waiver, version: 'old' } })).statusCode).toBe(409);
+    expect((await s.app.inject({ method: 'GET', url: `/api/orders/${s.orderId}` })).statusCode).toBe(200);
+
+    const done = await accept({ rider: next, waiver });
+    expect(done.statusCode, done.body).toBe(200);
+    expect((await accept({ rider: next, waiver })).json()).toEqual(done.json()); // a repeat answers the same
+
+    // The order now belongs to the recipient: the sender loses it, the check-in code changes, the payment does not.
+    // The sender is also this event's organizer in tests, so a rider-only route shows the loss: 403, not the old 200.
+    expect((await s.app.inject({ method: 'GET', url: s.transferUrl })).statusCode).toBe(403);
+    const after = (await s.app.inject({ method: 'GET', url: `/api/orders/${s.orderId}`, headers: recipient })).json() as { status: string; checkInCode: string; totalCents: number; rider: { firstName: string } };
+    expect(after).toMatchObject({ status: 'confirmed', rider: { firstName: 'Next' } });
+    expect(after.checkInCode).not.toBe(before.checkInCode);
+    expect((await s.app.inject({ method: 'GET', url: link, headers: recipient })).json()).toMatchObject({ status: 'accepted' });
+
+    const db = openDb(s.databaseUrl);
+    try {
+      const record = await db.get<{ previous_json: { rider_json: { firstName: string }; check_in_code: string } }>('SELECT previous_json FROM rider_transfers WHERE id = $1', [offer.id]);
+      expect(record?.previous_json).toMatchObject({ rider_json: { firstName: 'Test' }, check_in_code: before.checkInCode });
+      const reviewed = await db.all<{ license_reviewed: boolean }>('SELECT license_reviewed FROM order_entries WHERE order_id = $1', [s.orderId]);
+      expect(reviewed.every((e) => !e.license_reviewed)).toBe(true);
+    } finally {
+      await db.close();
+    }
+
+    // Money stays with whoever paid: the transferred entry is never returned as credit.
+    const entryId = (await s.app.inject({ method: 'GET', url: `/api/orders/${s.orderId}`, headers: recipient })).json().entries[0].id as string;
+    expect((await s.app.inject({ method: 'POST', url: `/api/order-entries/${entryId}/withdraw`, payload: { reason: 'Fictional withdrawal' } })).statusCode).toBe(200);
+    const credit = await s.app.inject({ method: 'POST', url: `/api/events/${s.eventId}/demo-withdrawal-credits`, payload: { requestId: 'transfer-credit-1', entryId, expiresAt: '2028-03-01T00:00:00Z', reason: 'Fictional credit' } });
+    expect(credit.statusCode, credit.body).toBe(409);
+    expect(credit.json().error).toContain('transferred');
+  });
+
+  it('refuses a cancelled or expired offer', async () => {
+    const s = await setup();
+    expect((await s.pay()).statusCode).toBe(200);
+    const first = (await s.offer()).json() as NonNullable<Status['offer']>;
+    await s.cancel(first.id);
+    const recipient = as(RECIPIENT);
+    const accept = (token: string) => s.app.inject({ method: 'POST', url: `/api/rider/transfers/${token}/accept`, headers: recipient, payload: { rider: RIDER, waiver: {} } });
+    expect((await s.app.inject({ method: 'GET', url: `/api/rider/transfers/${first.token}`, headers: recipient })).json()).toMatchObject({ status: 'cancelled' });
+    expect((await accept(first.token)).statusCode).toBe(400); // the body is checked before the offer
+    const second = (await s.offer()).json() as NonNullable<Status['offer']>;
+    s.advanceDays(8);
+    expect((await s.app.inject({ method: 'GET', url: `/api/rider/transfers/${second.token}`, headers: recipient })).json()).toMatchObject({ status: 'expired' });
+  });
 });

@@ -6,6 +6,7 @@ import type { Db } from './db';
 import { orderHasApprovedDeferral } from './deferralSettlement';
 import { paidLine, type Orders } from './orders';
 import { eventLock, HttpError } from './repo';
+import { orderWasTransferred } from './riderTransfers';
 import { simulatedPaymentEvidence } from './simulatedPaymentEvidence';
 
 /**
@@ -56,6 +57,8 @@ async function blockers(db: Db, entryId: string, source: SourceRow): Promise<str
   const evidence = await simulatedPaymentEvidence(db, source.order_id, source.total_cents);
   if (!evidence.recordedTotal || evidence.providerEvidence || evidence.hasRefundHistory) reasons.push('Reconcile the original payment first.');
   if (await db.get('SELECT 1 FROM rider_credits WHERE source_entry_id = $1', [entryId])) reasons.push('Credit was already issued for this entry.');
+  // Money stays with whoever paid: a registration handed to another rider is never turned into their credit.
+  if (await orderWasTransferred(db, source.order_id)) reasons.push('This registration was transferred from another rider, so it cannot be deferred as credit.');
   // Check-ins are per order and race day; only a check-in on this entry's own day blocks it.
   const dayId = paidLine(source.quote_json, source)?.dayId;
   if (dayId && await db.get('SELECT 1 FROM check_ins WHERE order_id = $1 AND day_id = $2 LIMIT 1', [source.order_id, dayId])) {

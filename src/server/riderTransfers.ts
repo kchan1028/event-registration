@@ -1,9 +1,11 @@
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
-import { localNow, windowState } from '../shared/checkout';
+import { checkExtras, orderExtrasSchema, pruneExtras } from '../shared/categoryExtras';
+import { checkSelection, checkSignature, localNow, profileOf, riderDetailsSchema, waiverAcceptanceSchema, windowState, type WaiverEvidence } from '../shared/checkout';
 import { newId } from '../shared/factory';
 import type { Db } from './db';
 import { orderHasApprovedDeferral } from './deferralSettlement';
+import { checkInCode } from './orders';
 import { eventLock, HttpError, type Repo } from './repo';
 
 /**
@@ -11,7 +13,9 @@ import { eventLock, HttpError, type Repo } from './repo';
  * who manages a paid order can hand the whole order to another person without organizer approval. No fee, and no
  * price difference is charged or refunded. Allowed until registration closes for any category the order still has an active entry in.
  * The recipient must sign in with the named email, give their own details and sign a new waiver (acceptance is a
- * separate step). This module offers and cancels the handover; nothing about the order changes until it is accepted.
+ * separate step). Nothing about the order changes until it is accepted. Acceptance moves the order to the recipient's
+ * account and keeps the replaced details in the transfer record; the payment record is untouched, and a transferred
+ * order is never turned into new credit (see orderWasTransferred), so money stays with whoever paid.
  */
 export const TRANSFER_OFFER_DAYS = 7;
 
@@ -23,6 +27,15 @@ const offerBody = z.object({
 type OrderRow = { id: string; event_id: string; status: string; junior_profile_id: string | null; has_guardian: boolean };
 
 type OfferRow = { id: string; recipient_email: string; token: string; offered_at: string; expires_at: string };
+
+/** True once the order has been handed to another rider. Credit issuance refuses such an order: money stays with the payer. */
+export async function orderWasTransferred(db: Db, orderId: string): Promise<boolean> {
+  return Boolean(await db.get('SELECT 1 FROM rider_transfers WHERE order_id = $1 AND accepted_at IS NOT NULL LIMIT 1', [orderId]));
+}
+
+const acceptBody = z.object({ rider: z.unknown(), waiver: z.unknown(), extras: z.unknown().optional() }).strict();
+
+type AcceptRow = OfferRow & { order_id: string; event_id: string; cancelled_at: string | null; accepted_at: string | null };
 
 /** Open offer for the order: not cancelled, not accepted and not expired at `at`. */
 const openOffer = (db: Db, orderId: string, at: string) =>
@@ -70,7 +83,89 @@ export function createRiderTransfers(db: Db, repo: Repo, clock: () => Date) {
   const view = (offer: OfferRow | null | undefined) =>
     offer ? { id: offer.id, recipientEmail: offer.recipient_email, token: offer.token, offeredAt: offer.offered_at, expiresAt: offer.expires_at } : null;
 
+  /** The offer behind a link, only for the account signed in with the named email; anyone else learns nothing. */
+  async function byToken(token: string, account: { email: string }) {
+    const row = await db.get<AcceptRow>(`SELECT id, order_id, event_id, recipient_email, token, offered_at, expires_at, cancelled_at, accepted_at
+      FROM rider_transfers WHERE token = $1`, [token]);
+    if (!row || row.recipient_email !== account.email.toLowerCase()) throw new HttpError(404, 'This transfer offer was not found.');
+    return row;
+  }
+
+  const offerState = (row: AcceptRow, at: string) =>
+    row.accepted_at ? 'accepted' : row.cancelled_at ? 'cancelled' : row.expires_at <= at ? 'expired' : 'open';
+
   return {
+    /** What the recipient sees when opening the link: the event and categories they would take over. No rider details. */
+    async recipientView(token: string, account: { email: string }) {
+      const row = await byToken(token, account);
+      const { config } = await repo.getPublished(row.event_id);
+      const entries = await db.all<{ category_id: string }>(`SELECT category_id FROM order_entries WHERE order_id = $1 AND status = 'confirmed' ORDER BY id`, [row.order_id]);
+      return {
+        status: offerState(row, nowIso()),
+        eventId: row.event_id,
+        eventName: config.event.name,
+        expiresAt: row.expires_at,
+        categories: entries.map((e) => ({ id: e.category_id, name: config.categories.find((c) => c.id === e.category_id)?.name ?? 'Removed category' })),
+        waiverVersion: config.registration.waiverVersion,
+      };
+    },
+
+    /**
+     * The recipient takes over the order with their own details and a new waiver. Every category is rechecked for
+     * them, under the event lock, with the same blockers as the offer.
+     */
+    async accept(token: string, account: { id: string; email: string }, input: unknown) {
+      const body = acceptBody.parse(input);
+      const rider = riderDetailsSchema.parse(body.rider);
+      const waiver = waiverAcceptanceSchema.parse(body.waiver);
+      return db.transaction(async () => {
+        const first = await byToken(token, account);
+        await db.lock(eventLock(first.event_id));
+        const row = await byToken(token, account);
+        const at = nowIso();
+        if (row.accepted_at && (await db.get('SELECT 1 FROM rider_transfers WHERE id = $1 AND accepted_by = $2', [row.id, account.id]))) {
+          return { orderId: row.order_id, accepted: true }; // a repeated accept answers the same
+        }
+        const state = offerState(row, at);
+        if (state !== 'open') throw new HttpError(409, `This transfer offer is ${state === 'accepted' ? 'already used' : state}. Ask the rider to send a new one.`);
+        const order = await orderRow(row.order_id);
+        if (!order) throw new HttpError(404, 'This transfer offer was not found.');
+        const reasons = await blockers(order);
+        if (reasons.length) throw new HttpError(409, reasons[0], { reasons });
+
+        const { config } = await repo.getPublished(row.event_id);
+        if (waiver.version !== config.registration.waiverVersion) throw new HttpError(409, 'The waiver changed. Read the current version and accept it again.');
+        if (await repo.waiverVersionHasOtherText(row.event_id, config)) throw new HttpError(409, 'Transfers are paused: this waiver version was published with more than one text. Ask the organizer.');
+        const categoryIds = (await db.all<{ category_id: string }>(`SELECT category_id FROM order_entries WHERE order_id = $1 AND status = 'confirmed'`, [row.order_id])).map((e) => e.category_id);
+        const check = checkSelection(config, categoryIds, profileOf(rider), { nowLocal: localNow(config.event.timeZone, clock()) });
+        if (!check.ok) throw new HttpError(422, check.problems[0], check.problems);
+        if (check.needsGuardian || rider.guardian) throw new HttpError(422, 'A rider who needs a parent or guardian cannot take over a registration here. Contact the organizer.');
+        const signatureProblem = checkSignature(rider, waiver, false);
+        if (signatureProblem) throw new HttpError(422, signatureProblem);
+        const submitted = orderExtrasSchema.parse(body.extras ?? {});
+        const extraProblems = checkExtras(config, categoryIds, submitted);
+        if (extraProblems.length) throw new HttpError(422, extraProblems[0].message, extraProblems);
+        // The recipient may not hold two places in the same category.
+        if (await db.get(`SELECT 1 FROM order_entries e JOIN orders o ON o.id = e.order_id
+            WHERE o.account_id = $1 AND o.event_id = $2 AND o.id <> $3 AND e.status = 'confirmed' AND e.category_id = ANY($4::text[]) LIMIT 1`,
+          [account.id, row.event_id, row.order_id, categoryIds])) {
+          throw new HttpError(409, 'You already have an entry in a category on this registration.');
+        }
+
+        const before = await db.get<Record<string, unknown>>(`SELECT rider_json, waiver_json, waiver_evidence_json, extras_json, account_id, self_registration_account_id, adult_history_claim_id, check_in_code FROM orders WHERE id = $1`, [row.order_id]);
+        const reviews = await db.all(`SELECT id, license_reviewed, license_review_note, license_reviewed_at FROM order_entries WHERE order_id = $1 ORDER BY id`, [row.order_id]);
+        const evidence: WaiverEvidence = { signerAccountId: account.id, riderRacingAge: rider.racingAge, acceptedAt: at };
+        await db.run(`UPDATE orders SET rider_json = $2, waiver_json = $3, waiver_evidence_json = $4, extras_json = $5, account_id = $6,
+            self_registration_account_id = $6, adult_history_claim_id = NULL, check_in_code = $7, updated_at = $8 WHERE id = $1`,
+          [row.order_id, JSON.stringify(rider), JSON.stringify(waiver), JSON.stringify(evidence), JSON.stringify(pruneExtras(config, categoryIds, submitted)), account.id, checkInCode(), at]);
+        // The organizer's license review was of the previous rider.
+        await db.run(`UPDATE order_entries SET license_reviewed = false, license_review_note = NULL, license_reviewed_at = NULL WHERE order_id = $1`, [row.order_id]);
+        await db.run(`UPDATE rider_transfers SET accepted_at = $2, accepted_by = $3, previous_json = $4 WHERE id = $1`,
+          [row.id, at, account.id, JSON.stringify({ ...before, entries: reviews })]);
+        return { orderId: row.order_id, accepted: true };
+      });
+    },
+
     /** What the managing rider sees: an open offer, or whether one can be made and why not. */
     async status(orderId: string) {
       const order = await orderRow(orderId);

@@ -135,7 +135,7 @@ function fullMessage(name: string, limit: LimitUsage): string {
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
 /** Opaque check-in code: identifies the order, contains no rider details, hard to guess. */
-function checkInCode(): string {
+export function checkInCode(): string {
   let s = '';
   for (let i = 0; i < 10; i++) s += CODE_ALPHABET[randomInt(CODE_ALPHABET.length)];
   return `${s.slice(0, 5)}-${s.slice(5)}`;

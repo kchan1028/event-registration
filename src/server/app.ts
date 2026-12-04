@@ -1044,6 +1044,17 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
     return riderTransfers.cancel(id, offerId);
   });
 
+  // The recipient's side: only the account signed in with the named email sees or accepts the offer.
+  const transferToken = z.object({ token: z.string().min(16).max(64) });
+  app.get('/api/rider/transfers/:token', async (req, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    return riderTransfers.recipientView(transferToken.parse(req.params).token, me(req));
+  });
+  app.post('/api/rider/transfers/:token/accept', async (req, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    return riderTransfers.accept(transferToken.parse(req.params).token, me(req), req.body);
+  });
+
   // Credit-based deferral (owner decision, December 4, 2026): rider acknowledges credit-only, staff approve, credit expires in 12 months.
   const creditDeferralsOff = () => process.env.NODE_ENV === 'production' || payments.mode !== 'simulated';
   app.post('/api/rider/order-entries/:id/demo-credit-deferral-requests', async (req, reply) => {

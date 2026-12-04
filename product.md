@@ -355,7 +355,7 @@ Status: Implemented locally and verified with unit, API, and representative brow
 - Include fictional success, duplicate notification, declined/retried, expired hold, and unresolved-license examples. Keep payment, entry, waiver, and readiness states separate and label every payment as simulated.
 - Provide one-scenario and full-collection loaders. Reruns must not duplicate events or orders. Reset must delete only records owned by the generated case-study organization and preserve unrelated local data.
 - Use reserved example addresses and phone numbers. Never load real rider data, contact a provider, or create live charges.
-- Represent unsupported workflows as documented future requirements, not fake working states. Cross-event packages, real refunds, rider-to-rider transfer acceptance, provider/credit cancellation fulfillment, and approved post-order waiver resolution remain Planned; limited atomic simulated cancellation is documented below.
+- Represent unsupported workflows as documented future requirements, not fake working states. Cross-event packages, real refunds, rider-to-rider transfer screens, provider/credit cancellation fulfillment, and approved post-order waiver resolution remain Planned; limited atomic simulated cancellation is documented below.
 
 Acceptance: two independent builds produce equal configurations and stable IDs; the full collection loads and reruns safely; collection reset preserves an unrelated organization; pricing boundaries, eligibility, shared capacity, package totals, atomic reservation, duplicate requests/notifications, recovery states, and readiness transitions pass automated tests; browser tests complete a rider decline/retry purchase and organizer license-review/export journey and render empty and 120-category organizer states. Exact cases and expected outcomes are in [fixture documentation](docs/fixtures/README.md#generated-race-case-studies).
 
@@ -975,7 +975,7 @@ The remaining points were chosen by the author as defaults the owner can change:
 - Allowed only while registration is open for every category the order still has an active entry in (a withdrawn entry has no place to hand over), before any check-in, before the race's start list is locked, with no open withdrawal, category-change or deferral request, and not for junior registrations. A bib assigned before race day stays with the entry.
 - An offer lasts seven days or until cancelled. The replaced rider details are kept in the transfer record for organizers.
 
-Status: offer and cancel are Implemented locally (API). Acceptance, the credit guard, the rider and recipient screens, and the organizer setting are Planned in the following changes.
+Status: offer, cancel and acceptance are Implemented locally (API), with the credit guard. On acceptance the order also gets a new check-in code, and the organizer's license review starts again for the new rider. The rider and recipient screens and the organizer setting are Planned in the following changes.
 
 ### Passkeys as an organizer second factor
 

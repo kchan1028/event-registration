@@ -467,6 +467,8 @@ One row per source entry (unique). It records the requesting account, the accept
 
 ### rider_transfers
 
+Acceptance rewrites the order's `rider_json`, `waiver_json`, `waiver_evidence_json`, `extras_json`, `account_id`, `self_registration_account_id` (the recipient), `adult_history_claim_id` (cleared) and `check_in_code`, and clears each entry's license review. It is the one place the app replaces waiver evidence; the replaced values stay in `previous_json`. Payment, refund and quote records are not changed.
+
 A rider's offer to hand a whole paid order to another person (product.md, Rider transfer to another person). At most one open offer per order (`rider_transfers_one_open`: not cancelled and not accepted). An offer counts as open in the app only until `expires_at`, seven days after `offered_at`; making a new offer closes an expired one first.
 
 | Column | Notes |
@@ -476,7 +478,7 @@ A rider's offer to hand a whole paid order to another person (product.md, Rider 
 | `recipient_email` | Lowercased email the recipient must sign in with |
 | `token` | Unique private link token |
 | `offered_at`, `expires_at`, `cancelled_at` | Offer lifetime. Cancelled and accepted are never both set |
-| `accepted_at`, `accepted_by`, `previous_json` | Set together on acceptance (Planned in the next change): the recipient account and the rider, waiver, waiver evidence, answers and managing account the order had before |
+| `accepted_at`, `accepted_by`, `previous_json` | Set together on acceptance: the recipient account, and the order's previous rider, waiver, waiver evidence, answers, managing and self-registration accounts, history claim, check-in code and each entry's license review |
 
 ### rider_credit_restorations
 
