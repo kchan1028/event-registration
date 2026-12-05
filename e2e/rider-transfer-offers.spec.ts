@@ -1301,3 +1301,85 @@ test('a recipient whose event changed while the form was open sees why and accep
     await context.close();
   }
 });
+
+test('the receipt transfer form needs the handover agreement and shows a refused offer', async ({ baseURL, browser, page }) => {
+  const { eventId, eventUrl } = await publishedDemo(page.request);
+  await publishChange(page.request, eventUrl, (config) => {
+    config.registration.riderTransfersEnabled = true;
+    openRegistrationWindows(config);
+  });
+  const email = `transfer-refused-${eventId}@example.test`;
+  const paid = await placeOrder(page.request, eventId, await currentConfig(page.request, eventUrl), email, ['RR-M35-34'], true);
+  const context = await browser.newContext({ baseURL, extraHTTPHeaders: { Authorization: `Bearer test:${email}` } });
+  try {
+    await context.addInitScript((account) => sessionStorage.setItem('cyclereg.test-session', account), email);
+    const rider = await context.newPage();
+    await rider.goto(`/#/orders/${paid.id}`);
+    const panel = rider.getByRole('region', { name: 'Transfer registration' });
+    const create = panel.getByRole('button', { name: 'Create transfer offer' });
+
+    let offerPosts = 0;
+    rider.on('request', (r) => {
+      if (r.method() === 'POST' && r.url().endsWith(`/api/rider/orders/${paid.id}/transfer`)) offerPosts += 1;
+    });
+    await panel.getByLabel('Email the other rider signs in with').fill(RECIPIENT);
+    await create.click();
+    expect(await panel.getByRole('checkbox').evaluate((box: HTMLInputElement) => box.validity.valueMissing)).toBe(true);
+    expect(offerPosts).toBe(0);
+
+    await panel.getByLabel('Email the other rider signs in with').fill(email);
+    await panel.getByRole('checkbox').check();
+    const refused = rider.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/api/rider/orders/${paid.id}/transfer`));
+    await create.click();
+    expect((await refused).status()).toBe(422);
+    await expect(panel.getByRole('alert')).toContainText('Enter the other rider’s email, not your own.');
+    await expect(panel.getByRole('textbox', { name: 'Private transfer link' })).toHaveCount(0);
+    await expect(create).toBeEnabled();
+
+    const status = await transferStatus(page.request, paid.id, { Authorization: `Bearer test:${email}` });
+    expect(status.offer).toBeNull();
+  } finally {
+    await context.close();
+  }
+});
+
+test('the private link copied from the receipt opens the named rider acceptance page', { tag: '@smoke' }, async ({ baseURL, browser, page }) => {
+  const { eventId, eventUrl } = await publishedDemo(page.request);
+  await publishChange(page.request, eventUrl, (config) => {
+    config.registration.riderTransfersEnabled = true;
+    openRegistrationWindows(config);
+  });
+  const email = `transfer-link-${eventId}@example.test`;
+  const paid = await placeOrder(page.request, eventId, await currentConfig(page.request, eventUrl), email, ['RR-M35-34'], true);
+  const senderContext = await browser.newContext({ baseURL, extraHTTPHeaders: { Authorization: `Bearer test:${email}` } });
+  let link: string;
+  try {
+    await senderContext.addInitScript((account) => sessionStorage.setItem('cyclereg.test-session', account), email);
+    const sender = await senderContext.newPage();
+    await sender.goto(`/#/orders/${paid.id}`);
+    const panel = sender.getByRole('region', { name: 'Transfer registration' });
+    await panel.getByLabel('Email the other rider signs in with').fill(RECIPIENT);
+    await panel.getByRole('checkbox').check();
+    await panel.getByRole('button', { name: 'Create transfer offer' }).click();
+    const privateLink = panel.getByRole('textbox', { name: 'Private transfer link' });
+    await expect(privateLink).toHaveValue(/#\/rider-transfers\//);
+    link = await privateLink.inputValue();
+  } finally {
+    await senderContext.close();
+  }
+
+  const status = await transferStatus(page.request, paid.id, { Authorization: `Bearer test:${email}` });
+  expect(status.offer?.recipientEmail).toBe(RECIPIENT);
+  expect(link).toContain(`#/rider-transfers/${encodeURIComponent(status.offer!.token)}`);
+
+  const recipientContext = await browser.newContext({ baseURL, extraHTTPHeaders: { Authorization: `Bearer test:${RECIPIENT}` } });
+  try {
+    await recipientContext.addInitScript((account) => sessionStorage.setItem('cyclereg.test-session', account), RECIPIENT);
+    const recipient = await recipientContext.newPage();
+    await recipient.goto(link);
+    await expect(recipient.getByRole('heading', { name: 'Registration transfer', level: 1 })).toBeVisible();
+    await expect(recipient.getByRole('button', { name: 'Accept registration transfer' })).toBeVisible();
+  } finally {
+    await recipientContext.close();
+  }
+});
