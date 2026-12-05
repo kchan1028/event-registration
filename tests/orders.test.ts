@@ -545,6 +545,9 @@ describe('rider checkout: holds and simulated payment', () => {
     const fixed = await app.inject({ method: 'POST', url: `/api/orders/${o.id}/rider-corrections`, payload: { changes: { licenseNumber: '999999' }, reason: 'Fictional license typo' } });
     expect(fixed.statusCode, fixed.body).toBe(200);
     const reviewUrl = `/api/order-entries/${paid.entries[0].id}/license-review`;
+    const missing = await app.inject({ method: 'POST', url: reviewUrl, payload: {} });
+    expect(missing.statusCode).toBe(400);
+    expect(missing.json().details).toContainEqual({ path: 'expectedRider', message: 'Reload this page and review the license again.' });
     const stale = await app.inject({ method: 'POST', url: reviewUrl, payload: { expectedRider: shown } });
     expect(stale.statusCode).toBe(409);
     expect(stale.json().error).toContain('changed since you opened');
