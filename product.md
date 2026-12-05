@@ -975,7 +975,7 @@ The remaining points were chosen by the author as defaults the owner can change:
 - Allowed only while registration is open for every category the order still has an active entry in (a withdrawn entry has no place to hand over), before any check-in, before the race's start list is locked, with no withdrawal or category-change request on record (even a closed one, whose history names the rider who asked), no open deferral request, not in a cancelled race or day, not while the organizer has linked the order to another as the same rider, not for an order bought with a discount code (its per-rider limit counts the buyer), and not for junior registrations. A bib assigned before race day stays with the entry.
 - An offer lasts seven days or until cancelled. The replaced rider details are kept in the transfer record for organizers.
 
-Status: offer, cancel and acceptance are Implemented locally (API), with the credit guard. On acceptance the order also gets a new check-in code, and the organizer's license review starts again for the new rider. Organizers can set the transfer policy in Event setup. The rider and recipient screens remain Planned.
+Status: offer, cancel and acceptance are Implemented locally (API), with the credit guard. On acceptance the order also gets a new check-in code, and the organizer's license review starts again for the new rider. Organizers can set the transfer policy in Event setup. The named recipient opens the private link, reviews the entries and terms, and signs a new waiver to accept. Sender controls on the receipt remain Planned.
 
 ### Passkeys as an organizer second factor
 
