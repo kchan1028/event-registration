@@ -565,6 +565,8 @@ The adult reporting-link browser test verifies staff review, link and unlink, co
 
 The checkout browser test opens recovery help after a simulated decline and readiness help on the confirmed receipt.
 
+The junior checkout browser test opens the parent guide on racer details and the waiver, then verifies that checkout records the guardian signature.
+
 ## 8. Keeping this plan current
 
 Every change reviews whether this plan needs updating, and updates it in the same pull request when the change introduces or modifies:

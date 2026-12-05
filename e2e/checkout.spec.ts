@@ -210,8 +210,12 @@ test('junior with guardian: only the guardian’s typed name signs', async ({ pa
   await expect(page.locator('.tray .quote__total')).toContainText('$18.45');
   await page.getByRole('button', { name: 'Continue to racer details' }).click();
   await expect(page.getByLabel('Guardian name')).toHaveValue('Jordan Demo');
+  await page.getByText('Help registering a junior rider', { exact: true }).click();
+  await expect(page.getByText(/Enter the junior’s rider details/)).toBeVisible();
   await page.getByRole('button', { name: 'Continue to the waiver' }).click();
 
+  await page.getByText('Help registering a junior rider', { exact: true }).click();
+  await expect(page.getByText(/then types their own full name/)).toBeVisible();
   await expect(page.getByRole('checkbox', { name: 'I’m registering myself' })).toHaveCount(0);
   await signAndReview(page, 'Casey Demo');
   await expect(page.locator('.error-summary')).toContainText("The typed name must match the rider's name (or the guardian's, for a minor).");

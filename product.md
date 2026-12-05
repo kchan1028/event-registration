@@ -539,7 +539,7 @@ Acceptance: a walk-up rider can register, satisfy or be routed for required chec
 
 ### 7. Self-service help and guidance
 
-Status: Two rider guides are Implemented locally. Checkout recovery is available during checkout and on unfinished orders. Race-day readiness is available on receipts with an active confirmed entry. Delivery order is in [roadmap.md](roadmap.md#self-service-help).
+Status: In-app help is Implemented locally for checkout recovery, race-day readiness, and junior registration. The junior guide is available where guardians enter their details and sign the waiver. Checkout recovery is available during checkout and on unfinished orders. Race-day readiness is available on receipts with an active confirmed entry. Delivery order is in [roadmap.md](roadmap.md#self-service-help).
 
 The goal is that a rider, parent, or volunteer can tell what to do next, finish a key task, and recover from a problem without contacting the organizer. Help is a fallback: before writing help for a confusing step, first try a clearer label, a simpler step, or a better message on the screen itself. Add help only when the screen cannot carry the explanation.
 
@@ -648,7 +648,7 @@ Every task guide has these parts, in this order:
 | Responsibility | Owner |
 |---|---|
 | Screen copy, error messages, and empty states | Author of the change, reviewed by the other agent under the [cross-agent review](CONTRIBUTING.md) rules |
-| Task guides and FAQs | Project owner for the two rider guides ([scope decision](#self-service-help-ownership-and-scope-decision)) |
+| Task guides and FAQs | Project owner for the in-app guides ([scope decision](#self-service-help-ownership-and-scope-decision)) |
 | Event-specific rules and support contact | The event's organizer and support owner |
 | Accuracy review when a workflow changes | Author of that change, in the same pull request |
 
@@ -1112,7 +1112,7 @@ At phone widths (640 CSS pixels and below), show each rider’s name, snapshot s
 
 ### Self-service help ownership and scope decision
 
-Resolved December 5, 2026 by the project owner. The first release covers checkout recovery and race-day readiness inside the app. The project owner owns both guides. Review checkout recovery when reservation retry, payment confirmation, or My registrations changes. Review race-day readiness when the receipt, waiver, license review, or check-in instructions change. The first review was December 5, 2026. Other topics and help discovery remain Proposed.
+Resolved December 5, 2026 by the project owner. The first release covers checkout recovery and race-day readiness inside the app. The project owner owns both guides. Review checkout recovery when reservation retry, payment confirmation, or My registrations changes. Review race-day readiness when the receipt, waiver, license review, or check-in instructions change. The first review was December 5, 2026. The owner approved a follow-up guide for junior registration and waiver signing on December 5, 2026. The project owner owns it. Review it when racer details, guardian fields, or waiver signing changes. Other topics and help discovery remain Proposed.
 
 ## Research baseline
 
