@@ -559,6 +559,8 @@ The sender receipt browser test drops the response after the server cancels an o
 
 The event Reports browser test verifies the unpublished state, registration counts for registration roles, and protected finance downloads.
 
+The adult rider reporting-link migration test verifies separate organization scope, one active link per ordered pair, and retained history after unlinking.
+
 ## 8. Keeping this plan current
 
 Every change reviews whether this plan needs updating, and updates it in the same pull request when the change introduces or modifies:

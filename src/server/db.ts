@@ -1170,6 +1170,23 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE rider_transfers ADD COLUMN accepted_version integer;
   ALTER TABLE rider_transfers ADD COLUMN accepted_terms_json jsonb;
   ALTER TABLE rider_transfers ADD CONSTRAINT rider_transfers_accepted_terms CHECK ((accepted_at IS NULL) = (accepted_version IS NULL) AND (accepted_at IS NULL) = (accepted_terms_json IS NULL));`,
+  // 82: reporting-only links between confirmed adult rider identities in one organization.
+  `CREATE TABLE adult_rider_reporting_links (
+    id text PRIMARY KEY,
+    organization_id text NOT NULL REFERENCES organizations(id),
+    first_account_id text NOT NULL REFERENCES accounts(id),
+    second_account_id text NOT NULL REFERENCES accounts(id),
+    linked_by text NOT NULL REFERENCES accounts(id),
+    linked_at timestamptz NOT NULL,
+    unlinked_by text REFERENCES accounts(id),
+    unlinked_at timestamptz,
+    CHECK (first_account_id COLLATE "C" < second_account_id COLLATE "C"),
+    CHECK ((unlinked_by IS NULL) = (unlinked_at IS NULL)),
+    CHECK (unlinked_at IS NULL OR unlinked_at >= linked_at)
+  );
+  CREATE UNIQUE INDEX adult_rider_reporting_links_active_pair
+    ON adult_rider_reporting_links (organization_id, first_account_id, second_account_id)
+    WHERE unlinked_at IS NULL;`,
 ];
 
 /** timestamptz values come back as ISO 8601 UTC strings instead of Date objects. */
