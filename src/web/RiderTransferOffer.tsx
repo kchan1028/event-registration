@@ -6,6 +6,7 @@ export function RiderTransferOfferControl({ orderId }: { orderId: string }) {
   const [email, setEmail] = useState('');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [readFailed, setReadFailed] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -13,39 +14,59 @@ export function RiderTransferOfferControl({ orderId }: { orderId: string }) {
       if (active) setStatus(result);
     }).catch((failure: unknown) => {
       if (active && !(failure instanceof ApiError && [403, 404, 409].includes(failure.status))) {
-        setError('Transfer options could not load. Refresh this page to try again.');
+        setError('Transfer options could not load.');
+        setReadFailed(true);
       }
     });
     return () => { active = false; };
   }, [orderId]);
 
+  async function refreshStatus() {
+    try {
+      setStatus(await api.riderTransferStatus(orderId));
+      setReadFailed(false);
+    } catch {
+      setReadFailed(true);
+      setError('Transfer options could not load. Try checking the offer again.');
+    }
+  }
+
+  async function retryStatus() {
+    setPending(true);
+    setError(null);
+    await refreshStatus();
+    setPending(false);
+  }
+
   async function updateOffer(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!status || pending || readFailed) return;
     setPending(true);
     setError(null);
     try {
-      if (status?.offer) {
+      if (status.offer) {
         await api.cancelRiderTransfer(orderId, status.offer.id);
-        setStatus(await api.riderTransferStatus(orderId));
+        setStatus(null);
+        await refreshStatus();
       } else {
         const offer = await api.offerRiderTransfer(orderId, email);
         setStatus({ offer, canOffer: false, reasons: [] });
         setEmail('');
       }
     } catch (failure) {
-      setError(failure instanceof ApiError ? failure.message : 'The result could not be confirmed. Refresh before trying again.');
+      setError(failure instanceof ApiError ? failure.message : 'The result could not be confirmed.');
+      await refreshStatus();
     } finally {
       setPending(false);
     }
   }
 
-  if (!status && !error) return null;
-  if (status && !status.offer && !status.canOffer) return null;
+  if (!error && !readFailed && (!status || (!status.offer && !status.canOffer))) return null;
 
   return (
     <section className="receipt" aria-label="Transfer registration">
       <h2>Transfer registration</h2>
-      {status && (
+      {status && !readFailed && (
         <form onSubmit={(event) => void updateOffer(event)}>
           {status.offer ? (
             <>
@@ -79,6 +100,7 @@ export function RiderTransferOfferControl({ orderId }: { orderId: string }) {
         </form>
       )}
       {error && <p className="small text-error" role="alert">{error}</p>}
+      {readFailed && <button type="button" className="btn btn--ghost btn--small" disabled={pending} onClick={() => void retryStatus()}>Check transfer offer again</button>}
     </section>
   );
 }
