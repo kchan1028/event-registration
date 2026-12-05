@@ -259,6 +259,13 @@ export interface TestEntryResult {
 }
 
 /** A rider's credit-based deferral request and, once approved, the credit it issued (src/server/creditDeferral.ts). */
+export interface RiderTransferOffer {
+  id: string;
+  recipientEmail: string;
+  token: string;
+  expiresAt: string;
+}
+
 export interface RiderTransferPreview {
   status: 'open' | 'accepted' | 'cancelled' | 'expired';
   eventId: string;
@@ -266,6 +273,12 @@ export interface RiderTransferPreview {
   categories: { id: string; name: string }[];
   waiverVersion: string;
   publishedVersion: number;
+}
+
+export interface RiderTransferStatus {
+  offer: RiderTransferOffer | null;
+  canOffer: boolean;
+  reasons: string[];
 }
 
 export type CreditDeferralStatus = CreditDeferralRequest | { status: 'none'; eligible: boolean; entryCents: number; reason: string | null };
@@ -584,6 +597,9 @@ export const api = {
     request<{ id: string; status: 'requested'; entryCents: number }>('POST', `/api/rider/order-entries/${encodeURIComponent(entryId)}/demo-credit-deferral-requests`, { expectedEntryCents, acknowledgeCreditOnly: true }),
   riderTransferPreview: (token: string) => request<RiderTransferPreview>('GET', `/api/rider/transfers/${encodeURIComponent(token)}`),
   acceptRiderTransfer: (token: string, data: object) => request<{ orderId: string; accepted: true }>('POST', `/api/rider/transfers/${encodeURIComponent(token)}/accept`, data),
+  riderTransferStatus: (orderId: string) => request<RiderTransferStatus>('GET', `/api/rider/orders/${encodeURIComponent(orderId)}/transfer`),
+  offerRiderTransfer: (orderId: string, recipientEmail: string) => request<RiderTransferOffer>('POST', `/api/rider/orders/${encodeURIComponent(orderId)}/transfer`, { recipientEmail, acknowledgeHandover: true }),
+  cancelRiderTransfer: (orderId: string, offerId: string) => request<{ cancelled: true }>('POST', `/api/rider/orders/${encodeURIComponent(orderId)}/transfer/${encodeURIComponent(offerId)}/cancel`),
   withdrawalStatus: (entryId: string) => request<{ preview: WithdrawalPolicyPreview; openRequest: WithdrawalRequest | null }>('GET', `/api/rider/order-entries/${encodeURIComponent(entryId)}/withdrawal`),
   transferOptions: (entryId: string) => request<{ from: WithdrawalPolicyPreview; options: TransferOption[] }>('GET', `/api/rider/order-entries/${encodeURIComponent(entryId)}/transfer-options`),
   requestTransfer: (entryId: string, body: { clientRequestId: string; reason: string; toCategoryId: string; expectedCategoryId: string; expectedNewPriceCents: number }) => request<WithdrawalRequest>('POST', `/api/rider/order-entries/${encodeURIComponent(entryId)}/transfer-requests`, body),
