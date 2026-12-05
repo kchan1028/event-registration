@@ -46,6 +46,10 @@ Records return `plan_confirmed` and `executionAvailable: false`. The confirmatio
 
 Financial-preflight reads require current event finance authority and an event-scoped confirmation lookup. They return only identifiers, nominal amounts and blocker codes, without rider contacts or provider references. The assessment locks the event and affected order refund-request locks in sorted order; provider/refund updates outside these locks still require fresh execution-time reconciliation. Any provider evidence, refund history or uncertain payment blocks simulated eligibility. Even an eligible response cannot execute or authorize cancellation.
 
+## Adult rider reporting links
+
+Owners and registration managers can link or unlink two confirmed adult self-registration identities in their organization. The server checks the reviewed records again before saving. Active links affect event and finance summary rider counts. Orders, account access, race-day identity and financial records keep their existing permissions and values.
+
 ## Local reconciliation evidence export
 
 The organizer Reports page uses the existing event permissions. Registration roles see counts and pace. The server reserves ledger totals and the finance downloads for ledger roles.

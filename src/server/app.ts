@@ -1,3 +1,4 @@
+import { createAdultReportingLinks } from './adultReportingLinks';
 import { approveDemoDeferral, declineDemoDeferral, previewDemoDeferral, requestDemoDeferral, reviewDemoDeferral, riderDemoDeferral } from './deferralPreview';
 import { refundMixedDemoEntry } from './proportionalCreditRefund';
 import { returnDemoEntryCredit } from './creditRestoration';
@@ -131,6 +132,7 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
   const orders = createOrders(db, repo, clock, opts.holdMinutes ?? Number(process.env.HOLD_MINUTES ?? 10), coupons, juniors, emailSender.mode === 'resend' ? emailSender.from : undefined);
   const refunds = createRefunds(db, paymentProvider, clock, repo, emailSender.mode === 'resend' ? emailSender.from : undefined);
   const identity = createIdentity(db, orders, clock);
+  const adultReportingLinks = createAdultReportingLinks(db, clock);
   const resolutions = createResolutions(db, orders, clock);
   const savedViews = createSavedViews(db, clock);
   const orgTemplates = createOrgTemplates(db, repo, clock);
@@ -1397,6 +1399,35 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
     return identity.searchParticipantOrders(id, query);
   });
 
+  const reportingLinkPair = z.object({
+    orderNumbers: z.tuple([z.string(), z.string()]).transform((numbers) => numbers.map((number) => number.trim().toUpperCase()) as [string, string])
+      .refine((numbers) => numbers.every((number) => /^(?:CR|DEMO)-[A-F0-9]{8}$/.test(number)), 'Enter two full order references.'),
+  });
+  async function reportingLinkOrders(eventId: string, numbers: [string, string]) {
+    const matches = await Promise.all(numbers.map((orderNumber) => identity.searchParticipantOrders(eventId, { orderNumber })));
+    if (matches.some((result) => result.orders.length !== 1)) throw new HttpError(404, 'Each order reference must match one confirmed registration in this organization.');
+    const [first, second] = matches.map((result) => result.orders[0]);
+    return { orderIds: [first.orderId, second.orderId] as [string, string], riders: [first, second] };
+  }
+  app.post('/api/events/:id/adult-reporting-links/preview', async (req, reply) => {
+    const { id } = await onEvent(req, 'entries.manage');
+    const { orderNumbers } = reportingLinkPair.parse(req.body);
+    reply.header('Cache-Control', 'no-store');
+    const { orderIds, riders } = await reportingLinkOrders(id, orderNumbers);
+    const preview = await adultReportingLinks.preview(id, orderIds);
+    return { review: preview.review, linked: preview.linked, riders: riders.map(({ orderId, orderNumber, eventName }) => ({
+      orderNumber, eventName, riderName: preview.riders.find((rider) => rider.id === orderId)!.riderName,
+    })) };
+  });
+  app.post('/api/events/:id/adult-reporting-links', async (req) => {
+    const { id } = await onEvent(req, 'entries.manage');
+    const { orderNumbers, review, action } = reportingLinkPair.extend({
+      review: z.string().regex(/^[a-f0-9]{64}$/), action: z.enum(['link', 'unlink']),
+    }).parse(req.body);
+    const { orderIds } = await reportingLinkOrders(id, orderNumbers);
+    return adultReportingLinks.change(id, orderIds, review, action, me(req).id);
+  });
+
   app.get('/api/events/:id/orders/:orderId/participant-history', async (req, reply) => {
     const { id, orderId } = await onEvent(req, 'entries.manage', eventOrderParams);
     reply.header('Cache-Control', 'no-store');
@@ -1470,7 +1501,7 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
   app.get('/api/events/:id/summary', async (req) => {
     const { id, roles } = await onEvent(req, 'orders.view');
     const list = (await orders.listOrders(id)).filter(isLiveOrder);
-    return eventSummary(list, await identity.keyOf(id), await waitlist.statuses(id), can(roles, 'export.ledger'));
+    return eventSummary(list, await adultReportingLinks.keyOf(id, await identity.keyOf(id)), await waitlist.statuses(id), can(roles, 'export.ledger'));
   });
 
   app.get('/api/events/:id/registration-pace/options', async (req, reply) => {
@@ -1547,7 +1578,7 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
       else {
         const list = (await orders.listOrders(p.id)).filter(isLiveOrder);
         if (p.kind === 'finance-summary.csv') {
-          const summary = eventSummary(list, await identity.keyOf(p.id), await waitlist.statuses(p.id), true);
+          const summary = eventSummary(list, await adultReportingLinks.keyOf(p.id, await identity.keyOf(p.id)), await waitlist.statuses(p.id), true);
           body = financeSummaryCsv(summary, p.id, generatedAt, list);
         } else if (p.kind === 'entries.csv') {
           // The Registrations view: the same entry filters as the screen, applied to the rows the role may export.

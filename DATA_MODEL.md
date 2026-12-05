@@ -856,7 +856,7 @@ Start-list locks (migration 8). The organizer locks a race's start list when sen
 
 ### adult_rider_reporting_links
 
-Each row records one pair of account IDs in one organization. The IDs must be distinct and stored in byte order. The partial unique index allows one active row per organization and pair. Removing a link sets `unlinked_by` and `unlinked_at` together and retains the original `linked_by` and `linked_at`. A later link creates a new row. Account references preserve the identities and actors in the audit record. The table stores no order, payment, waiver, bib, or check-in data. Staff actions and report reads remain Planned.
+Each row records one pair of account IDs in one organization. The IDs must be distinct and stored in byte order. The partial unique index allows one active row per organization and pair. Removing a link sets `unlinked_by` and `unlinked_at` together and retains the original `linked_by` and `linked_at`. A later link creates a new row. Account references preserve the identities and actors in the audit record. The table stores no order, payment, waiver, bib, or check-in data. Owners and registration managers can link two confirmed adult self-registration identities in their organization. The event summary and finance summary use active links to group rider counts.
 
 ### rider_links
 
