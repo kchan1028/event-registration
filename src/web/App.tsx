@@ -20,7 +20,7 @@ export type Route =
   | { page: 'checkin'; eventId: string }
   | { page: 'roster'; eventId: string }
   | { page: 'event'; eventId: string; view: 'race'; raceId: string | null }
-  | { page: 'event'; eventId: string; view: 'setup' | 'pools' | 'publish' | 'preview' | 'registrations' | 'import' | 'startlists' };
+  | { page: 'event'; eventId: string; view: 'setup' | 'pools' | 'publish' | 'preview' | 'registrations' | 'reports' | 'import' | 'startlists' };
 
 export function parseHash(hash: string): Route {
   const parts = hash.replace(/^#\/?/, '').split('?')[0].split('/').filter(Boolean).map(decodeURIComponent);
@@ -34,7 +34,7 @@ export function parseHash(hash: string): Route {
   const view = parts[2];
   if (view === 'check-in') return { page: 'checkin', eventId };
   if (view === 'roster') return { page: 'roster', eventId };
-  if (view === 'setup' || view === 'pools' || view === 'publish' || view === 'preview' || view === 'registrations' || view === 'import' || view === 'startlists') return { page: 'event', eventId, view };
+  if (view === 'setup' || view === 'pools' || view === 'publish' || view === 'preview' || view === 'registrations' || view === 'reports' || view === 'import' || view === 'startlists') return { page: 'event', eventId, view };
   return { page: 'event', eventId, view: 'race', raceId: view === 'race' ? (parts[3] ?? null) : null };
 }
 
@@ -73,6 +73,7 @@ const organizerTitles = {
   publish: 'Publish event',
   preview: 'Registration preview',
   registrations: 'Registrations',
+  reports: 'Reports',
   import: 'Import categories',
   startlists: 'Start lists',
 };

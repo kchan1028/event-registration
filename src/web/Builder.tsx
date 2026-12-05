@@ -14,6 +14,7 @@ import { Preview } from './Preview';
 import { Publish } from './Publish';
 import type { PublishReview } from '../shared/impact';
 import { StartLists } from './StartLists';
+import { Reports } from './Reports';
 import { Registrations } from './Registrations';
 import { CsvImport } from './CsvImport';
 import { dayHue, Icon, Pending, ThemeToggle } from './ui';
@@ -329,6 +330,7 @@ export function Builder({ route }: { route: Extract<Route, { page: 'event' }> })
           {route.view === 'pools' && !draft.readOnly && <Pools draft={draft} />}
           {route.view === 'publish' && !draft.readOnly && <Publish draft={draft} onOpenIssue={openIssue} />}
           {route.view === 'registrations' && (can(roles, 'orders.view') ? <Registrations draft={draft} /> : <NoAccess>Registrations need a registration manager, finance, or owner role.</NoAccess>)}
+          {route.view === 'reports' && (can(roles, 'orders.view') ? <Reports key={route.eventId} eventId={route.eventId} published={draft.data.publishedVersion !== null} roles={roles} /> : <NoAccess>Reports need a registration manager, finance, or owner role.</NoAccess>)}
           {route.view === 'import' && !draft.readOnly && <CsvImport draft={draft} />}
           {route.view === 'startlists' && (can(roles, 'startlists') ? <StartLists draft={draft} /> : <NoAccess>Start lists need a timer and exports, registration manager, or owner role.</NoAccess>)}
         </main>
@@ -480,6 +482,11 @@ function Rail({ draft, route, activeRaceId, errors, warnings }: { draft: Draft; 
           aria-current={route.view === 'registrations' ? 'page' : undefined}
         >
           Registrations
+        </a>
+      )}
+      {can(roles, 'orders.view') && (
+        <a className={`rail__item ${route.view === 'reports' ? 'is-active' : ''}`} href={href({ page: 'event', eventId: ev, view: 'reports' })} aria-current={route.view === 'reports' ? 'page' : undefined}>
+          Reports
         </a>
       )}
       {can(roles, 'checkin') && (
