@@ -84,6 +84,31 @@ test('siblings sharing an email can both enter, and a repeat for either sibling 
   }
 });
 
+test('a parent and the junior they booked under the same email can both enter one category, but neither twice', async ({ page }) => {
+  const { code, waiver, order, pay } = await demoEvent(page);
+  const familyEmail = 'shared.family.duplicate@example.test';
+  const guardian = { name: 'Fictional Parent', relationship: 'Parent', email: 'guardian.duplicate@example.test', phone: '' };
+  const junior = { ...RIDER, firstName: 'Sam', email: familyEmail, racingAge: 16, licenseCategory: '5', guardian };
+  const juniorWaiver = { ...waiver, signatureName: guardian.name, signerRole: 'guardian' };
+  const parent = { ...RIDER, firstName: 'Fictional', lastName: 'Parent', email: familyEmail, racingAge: 44, licenseCategory: '4' };
+  const parentWaiver = { ...waiver, signatureName: 'Fictional Parent' };
+
+  // The junior's order carries a guardian, so the shared email alone does not make the parent the same rider.
+  const juniorOrder = await order([code('RR-45')], { rider: junior, waiver: juniorWaiver });
+  expect(juniorOrder.status(), await juniorOrder.text()).toBe(201);
+  expect((await (await pay((await juniorOrder.json()).id)).json()).status).toBe('confirmed');
+  const parentOrder = await order([code('RR-45')], { rider: parent, waiver: parentWaiver });
+  expect(parentOrder.status(), await parentOrder.text()).toBe(201);
+
+  // A repeat for either of them is still refused, while the parent's entry is only a hold.
+  const parentAgain = await order([code('RR-45')], { rider: { ...parent, email: familyEmail.toUpperCase() }, waiver: parentWaiver });
+  expect(parentAgain.status(), await parentAgain.text()).toBe(409);
+  expect((await parentAgain.json()).error).toMatch(DUPLICATE);
+  const juniorAgain = await order([code('RR-45')], { rider: junior, waiver: juniorWaiver });
+  expect(juniorAgain.status(), await juniorAgain.text()).toBe(409);
+  expect((await juniorAgain.json()).error).toMatch(DUPLICATE);
+});
+
 test('a self-registered account cannot enter the same category again under another email', async ({ page }) => {
   const { code, order } = await demoEvent(page);
   const account = { Authorization: 'Bearer test:self-duplicate-rider@example.test' };
