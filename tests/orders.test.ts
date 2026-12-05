@@ -136,7 +136,7 @@ describe('rider checkout: holds and simulated payment', () => {
     } finally {
       await db.close();
     }
-    const refused = await order([code('RR-M35-34')], { rider: { ...RIDER, firstName: 'Second' } });
+    const refused = await order([code('RR-M35-34')], { rider: { ...RIDER, firstName: 'Second', email: 'second.rider@example.test' } });
     expect(refused.statusCode).toBe(409);
     expect(refused.json().error).toContain('Registration is paused');
     expect((await order([code('RR-M35-34')], key)).json().id).toBe(committed.json().id);
@@ -145,7 +145,7 @@ describe('rider checkout: holds and simulated payment', () => {
     config.registration.waiverVersion = 'unambiguous';
     await app.inject({ method: 'PUT', url: `/api/events/${eventId}/config`, payload: { revision, config } });
     expect((await publishReviewed(app, `/api/events/${eventId}`, { acknowledgeWarnings: true, acknowledgeImpact: true, waiverChangeReason: 'Fictional waiver update' })).statusCode).toBe(200);
-    const resumed = await order([code('RR-M35-34')], { rider: { ...RIDER, firstName: 'Second' }, waiver: { version: 'unambiguous', read: true, agreed: true, signatureName: 'Second Rider', signerRole: 'rider' } });
+    const resumed = await order([code('RR-M35-34')], { rider: { ...RIDER, firstName: 'Second', email: 'second.rider@example.test' }, waiver: { version: 'unambiguous', read: true, agreed: true, signatureName: 'Second Rider', signerRole: 'rider' } });
     expect(resumed.statusCode).toBe(201);
   });
 
@@ -207,8 +207,14 @@ describe('rider checkout: holds and simulated payment', () => {
     expect(replay.statusCode, replay.body).toBe(201);
     expect(replay.json()).toEqual(linked);
 
-    const proxy = await place(rider, 'adult-proxy-order', { selfRegistrationConfirmed: false });
-    const omitted = await place(rider, 'adult-confirmation-omitted');
+    const sameAccount = await place(rider, 'adult-second-entry', {
+      selfRegistrationConfirmed: true, rider: { ...RIDER, email: 'alternate-rider@example.test' },
+    });
+    expect(sameAccount.statusCode, sameAccount.body).toBe(409);
+    expect(sameAccount.json().error).toContain('already have an entry');
+
+    const proxy = await place(rider, 'adult-proxy-order', { selfRegistrationConfirmed: false, rider: { ...RIDER, email: 'proxy-rider@example.test' } });
+    const omitted = await place(rider, 'adult-confirmation-omitted', { rider: { ...RIDER, email: 'other-proxy@example.test' } });
     for (const result of [proxy, omitted]) {
       expect(result.statusCode, result.body).toBe(201);
       expect(result.json()).not.toHaveProperty('selfRegistrationConfirmed');
@@ -343,7 +349,7 @@ describe('rider checkout: holds and simulated payment', () => {
 
   it('refuses expired holds, confirmed orders and holds with provider activity', async () => {
     const { app, eventId, order, code, clock, databaseUrl, pay } = await setup();
-    const makeOrder = async (reference: string) => (await order([code('RR-M35-34')], { clientRequestId: reference })).json<{ id: string }>();
+    const makeOrder = async (reference: string) => (await order([code('RR-M35-34')], { clientRequestId: reference, rider: { ...RIDER, email: `${reference}@example.test` } })).json<{ id: string }>();
     const release = (reference: string) => app.inject({
       method: 'POST', url: `/api/events/${eventId}/reservation-release`, payload: { reference, riderRequested: true, reason: 'Fictional request' },
     });
@@ -383,7 +389,7 @@ describe('rider checkout: holds and simulated payment', () => {
   it('serializes a simulated payment with a simultaneous staff release', async () => {
     const { app, eventId, order, code, pay } = await setup();
     const reference = 'staff-release-concurrent';
-    const created = (await order([code('RR-M35-34')], { clientRequestId: reference })).json<{ id: string }>();
+    const created = (await order([code('RR-M35-34')], { clientRequestId: reference, rider: { ...RIDER, email: `${reference}@example.test` } })).json<{ id: string }>();
     const [paid, released] = await Promise.all([
       pay(created.id, 'success'),
       app.inject({ method: 'POST', url: `/api/events/${eventId}/reservation-release`, payload: { reference, riderRequested: true, reason: 'Fictional request' } }),
@@ -421,7 +427,7 @@ describe('rider checkout: holds and simulated payment', () => {
     expect(ok.statusCode).toBe(201);
     const o = ok.json() as Order;
     expect(o.entries[0].readiness.find((r) => r.key === 'guardian')?.state).toBe('done');
-    const adult = (await order([code('RR-45')], { rider: { ...RIDER, racingAge: 19, licenseCategory: '5' } })).json() as Order;
+    const adult = (await order([code('RR-45')], { rider: { ...RIDER, email: 'adult.rider@example.test', racingAge: 19, licenseCategory: '5' } })).json() as Order;
     expect(adult.entries[0].readiness.some((r) => r.key === 'guardian')).toBe(false);
   });
 
@@ -453,7 +459,7 @@ describe('rider checkout: holds and simulated payment', () => {
     const rider60 = { ...RIDER, racingAge: 61, licenseCategory: '3' };
     expect((await order([code('RR-M60')], { rider: rider60 })).statusCode).toBe(201); // takes the 60th place
     const before = await entriesCount();
-    const res = await order([code('CR-M35-34'), code('RR-M60')], { rider: rider60 });
+    const res = await order([code('CR-M35-34'), code('RR-M60')], { rider: { ...rider60, email: 'bundle.rider@example.test' } });
     expect(res.statusCode).toBe(409);
     expect(res.json().error).toMatch(/Nothing was held/);
     expect(await entriesCount()).toBe(before);
@@ -490,12 +496,50 @@ describe('rider checkout: holds and simulated payment', () => {
 
     clock.advance(11);
     expect(((await app.inject({ method: 'GET', url: `/api/orders/${slow.id}` })).json() as Order).status).toBe('expired');
-    const fast = (await order([code('RR-M60')], { rider: rider60 })).json() as Order;
+    const fast = (await order([code('RR-M60')], { rider: { ...rider60, email: 'fast.rider@example.test' } })).json() as Order;
     expect(((await pay(fast.id, 'success')).json() as Order).status).toBe('confirmed');
 
     const late = (await pay(slow.id, 'success')).json() as Order;
     expect(late.status).toBe('needs_attention');
     expect(late.checkInCode).toBeNull();
+  });
+
+  it('blocks a duplicate rider email at checkout and at late payment even when capacity remains', async () => {
+    const { order, pay, code, clock } = await setup();
+    const categoryIds = [code('RR-M35-34')];
+    const first = await order(categoryIds);
+    expect(first.statusCode, first.body).toBe(201);
+    const sameEmail = { rider: { ...RIDER, email: RIDER.email.toUpperCase() } };
+
+    const duplicate = await order(categoryIds, sameEmail);
+    expect(duplicate.statusCode, duplicate.body).toBe(409);
+    expect(duplicate.json().error).toContain('already have an entry');
+
+    clock.advance(11);
+    const replacement = await order(categoryIds, sameEmail);
+    expect(replacement.statusCode, replacement.body).toBe(201);
+    const paid = await pay(replacement.json<Order>().id, 'success');
+    expect(paid.json<Order>().status).toBe('confirmed');
+
+    const late = await pay(first.json<Order>().id, 'success');
+    expect(late.statusCode, late.body).toBe(409);
+    expect(late.json().error).toContain('already have an entry');
+  });
+
+  it('allows siblings to share a rider email and rejects a repeat entry for either sibling', async () => {
+    const { order, pay, code, waiver } = await setup();
+    const categoryIds = [code('RR-45')];
+    const guardian = { name: 'Test Parent', relationship: 'Parent', email: 'parent@example.test', phone: '' };
+    const junior = { ...RIDER, racingAge: 17, licenseCategory: '5', guardian };
+    const signed = { ...waiver, signatureName: guardian.name, signerRole: 'guardian' };
+    for (const firstName of ['Alex', 'Jamie']) {
+      const rival = await order(categoryIds, { rider: { ...junior, firstName }, waiver: signed });
+      expect(rival.statusCode, rival.body).toBe(201);
+      expect((await pay(rival.json<Order>().id, 'success')).json<Order>().status).toBe('confirmed');
+    }
+    const repeat = await order(categoryIds, { rider: { ...junior, firstName: 'ALEX' }, waiver: signed });
+    expect(repeat.statusCode, repeat.body).toBe(409);
+    expect(repeat.json().error).toContain('already have an entry');
   });
 
   it('a late payment after expiry confirms when the places are still free', async () => {

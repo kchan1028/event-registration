@@ -222,7 +222,10 @@ describe('organizer-managed waitlist API', () => {
       await mailer.dispatchNextRiderEmail();
       expect(send).toHaveBeenCalledTimes(4);
       expect((await s.order({ offerToken: offers[2].offerToken })).statusCode).toBe(201);
-      const checkout = await s.order({ offerToken: offers[3].offerToken });
+      const checkout = await s.order({
+        offerToken: offers[3].offerToken,
+        rider: { ...RIDER, email: 'open-session-rider@example.test' },
+      });
       expect(checkout.statusCode).toBe(201);
       const { id: pendingOrderId } = checkout.json<{ id: string }>();
       await db.run("UPDATE orders SET hold_expires_at = now() - interval '1 second' WHERE id = $1", [pendingOrderId]);

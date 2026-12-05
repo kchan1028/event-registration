@@ -232,7 +232,9 @@ describe('coupons API', () => {
     // Checking the code before details are entered cannot tell who the rider is, so it passes.
     expect((await s.check('ONCE')).statusCode).toBe(200);
     // A sibling on the same family email is a different rider.
-    expect((await s.order([s.code('RR-D23')], 'ONCE', { ...RIDER, firstName: 'Sibling' })).statusCode).toBe(201);
+    const sibling = await s.order([s.code('RR-D23')], 'ONCE', { ...RIDER, firstName: 'Sibling' });
+    expect(sibling.statusCode).toBe(201);
+    await s.app.inject({ method: 'POST', url: `/api/orders/${sibling.json<Order>().id}/cancel` });
     // Cancelling the first hold gives the rider their use back.
     await s.app.inject({ method: 'POST', url: `/api/orders/${first.id}/cancel` });
     expect((await s.order([s.code('RR-D23')], 'ONCE')).statusCode).toBe(201);

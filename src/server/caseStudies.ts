@@ -83,11 +83,11 @@ export function createCaseStudyFixtures(db: Db, repo: Repo, orders: Orders, refu
     await orders.pay(successful.id, 'case-attempt-success', 'success');
     for (const entry of successful.entries) await orders.reviewLicense(entry.id, 'Seeded fictional license review for check-in rehearsal');
 
-    const retried = await saturdayOnly('declined-retried', morgan);
+    const retried = await saturdayOnly('declined-retried', { ...morgan, firstName: 'Alex', email: 'alex-retry@example.test', licenseNumber: 'DEMO-CASE-018' });
     await orders.pay(retried.id, 'case-attempt-declined', 'failure');
     await orders.pay(retried.id, 'case-attempt-retry', 'success');
 
-    await saturdayOnly('expired', morgan);
+    await saturdayOnly('expired', { ...morgan, firstName: 'Jamie', email: 'jamie-expired@example.test', licenseNumber: 'DEMO-CASE-019' });
     await db.run(`UPDATE orders SET hold_expires_at = '2000-01-01T00:00:00.000Z' WHERE event_id = $1 AND client_request_id = 'case-study-expired'`, [eventId]);
 
     const ready = await saturdayOnly('taylor-ready', { firstName: 'Taylor', email: 'taylor-ready@example.test', phone: '202-555-0143', team: 'Blue Demo Team', racingAge: 41, licenseNumber: 'DEMO-CASE-010', contactName: 'Casey Example', contactPhone: '202-555-0177' });

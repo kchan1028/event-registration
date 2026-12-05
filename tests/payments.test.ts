@@ -44,8 +44,8 @@ async function setup(opts: { holdMinutes?: number; client?: Stripe; email?: Emai
   const code = (c: string) => event.config.categories.find((x) => x.timingCode === c)!.id;
   const waiver = { version: event.config.registration.waiverVersion, read: true, agreed: true, signatureName: 'Test Rider', signerRole: 'rider' };
   let r = 0;
-  const order = async (codes: string[]) =>
-    (await app.inject({ method: 'POST', url: `/api/rider/events/${eventId}/orders`, payload: { clientRequestId: `req-${++r}-xxxxxxxx`, categoryIds: codes.map(code), rider: RIDER, waiver } })).json() as Order;
+  const order = async (codes: string[], rider = RIDER) =>
+    (await app.inject({ method: 'POST', url: `/api/rider/events/${eventId}/orders`, payload: { clientRequestId: `req-${++r}-xxxxxxxx`, categoryIds: codes.map(code), rider, waiver } })).json() as Order;
   const checkout = (orderId: string, headers: Record<string, string> = {}) => app.inject({ method: 'POST', url: `/api/orders/${orderId}/checkout-session`, headers });
   const get = async (orderId: string) => (await app.inject({ method: 'GET', url: `/api/orders/${orderId}` })).json() as Order;
 
@@ -551,7 +551,7 @@ describe('Stripe hosted Checkout (test mode)', () => {
       onSessionCreated: async (session) => { if (deliver) await deliver(session.id); },
     });
     const o = await order(['RR-M35-34']);
-    const other = await order(['RR-M35-34']);
+    const other = await order(['RR-M35-34'], { ...RIDER, email: 'other.rider@example.test' });
     const missing = paidSession(o, 'cs_test_1', { metadata: { order_id: 'order_not_this' }, client_reference_id: 'order_not_this' });
     deliver = async (sessionId) => {
       const namedOther = paidSession(o, sessionId, { metadata: { order_id: other.id }, client_reference_id: other.id });
@@ -642,6 +642,20 @@ describe('Stripe hosted Checkout (test mode)', () => {
     clock.advance(40); // one minute before the provider deadline, 30 minutes after the capacity hold
     expect((await webhook('evt_test_late', 'checkout.session.completed', paidSession(o))).json()).toMatchObject({ result: 'confirmed' });
     expect((await get(o.id)).status).toBe('confirmed');
+  });
+
+  it('sends a late provider payment to review if a new checkout already holds the category', async () => {
+    const { order, checkout, webhook, paidSession, get, clock } = await setup();
+    const first = await order(['RR-M35-34']);
+    await checkout(first.id);
+    clock.advance(11);
+    const replacement = await order(['RR-M35-34']);
+    expect(replacement.status).toBe('held');
+
+    const notification = await webhook('evt_test_late_duplicate', 'checkout.session.completed', paidSession(first));
+    expect(notification.json()).toMatchObject({ result: 'needs_attention' });
+    expect(await get(first.id)).toMatchObject({ status: 'needs_attention', checkInCode: null });
+    expect((await get(replacement.id)).status).toBe('held');
   });
 
   it('records a second paid session for the same order as a duplicate charge, not a second entry', async () => {

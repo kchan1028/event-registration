@@ -9,7 +9,8 @@ import { orderHasApprovedDeferral } from './deferralSettlement';
 import { omitStaffEmergencyContact } from './emergencyContacts';
 import { FAMILY_LOCK } from './juniors';
 import { checkInCode } from './orders';
-import { eventLock, HttpError, liveEntrySql, type Repo } from './repo';
+import { eventLock, HttpError, type Repo } from './repo';
+import { hasLiveRiderEntry } from './liveRiderEntry';
 
 /**
  * Rider transfer to another person (project-owner decisions, December 4, 2026): when the event allows it, the rider
@@ -215,9 +216,9 @@ export function createRiderTransfers(db: Db, repo: Repo, clock: () => Date) {
         // The recipient may not race twice in one category: any live entry they self-registered, or booked by anyone with
         // their email as the rider's. Orders they only manage for someone else (a junior) carry that person's details.
         // A live checkout hold counts too, or paying for it afterwards would leave two places.
-        if (await db.get(`SELECT 1 FROM order_entries oe JOIN orders o ON o.id = oe.order_id
-            WHERE (o.self_registration_account_id = $1 OR lower(o.rider_json ->> 'email') = $6) AND o.event_id = $2 AND o.id <> $3 AND ${liveEntrySql('$5')} AND oe.category_id = ANY($4::text[]) LIMIT 1`,
-          [account.id, row.event_id, row.order_id, categoryIds, at, account.email.toLowerCase()])) {
+        if (await hasLiveRiderEntry(db, {
+          eventId: row.event_id, orderId: row.order_id, categoryIds, at, accountId: account.id, rider,
+        })) {
           throw new HttpError(409, 'You already have an entry in a category on this registration.');
         }
 
