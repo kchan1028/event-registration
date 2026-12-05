@@ -15,6 +15,7 @@ import { OmniumNominations } from './registrations/OmniumNominations';
 import { OrderRow } from './registrations/OrderRow';
 import { ParticipantCount } from './registrations/ParticipantCount';
 import { OrganizerParticipantHistory } from './registrations/OrganizerParticipantHistory';
+import { AdultReportingLinks } from './registrations/AdultReportingLinks';
 import { SameRider } from './registrations/SameRider';
 import { FinanceDownloads } from './registrations/FinanceDownloads';
 import { ReservationLookup } from './registrations/ReservationLookup';
@@ -229,6 +230,7 @@ export function Registrations({ draft }: { draft: Draft }) {
       {canManage && <OmniumNominations eventId={eventId} refreshKey={orders} />}
       {canManage && <ChangesToResolve eventId={eventId} refreshKey={orders} />}
 
+      {published && canManage && <AdultReportingLinks key={`adult-reporting-links:${eventId}`} eventId={eventId} onChanged={reload} />}
       {canManage && <SameRider eventId={eventId} onChanged={reload} />}
 
       {canManage && <Waitlists key={`${eventId}:${email?.toLowerCase() ?? ''}`} draft={draft} onChanged={reload} />}

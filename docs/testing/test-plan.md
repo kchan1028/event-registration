@@ -561,6 +561,8 @@ The event Reports browser test verifies the unpublished state, registration coun
 
 The adult rider reporting-link migration test verifies separate organization scope, one active link per ordered pair, and retained history after unlinking.
 
+The adult reporting-link browser test verifies staff review, link and unlink, consistent summary and finance CSV rider totals, unchanged order and payment totals, and refusal for an unrelated account.
+
 ## 8. Keeping this plan current
 
 Every change reviews whether this plan needs updating, and updates it in the same pull request when the change introduces or modifies:

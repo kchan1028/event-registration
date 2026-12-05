@@ -259,6 +259,12 @@ export interface TestEntryResult {
 }
 
 /** A rider's credit-based deferral request and, once approved, the credit it issued (src/server/creditDeferral.ts). */
+export interface AdultReportingLinkPreview {
+  review: string;
+  linked: boolean;
+  riders: { orderNumber: string; eventName: string; riderName: string }[];
+}
+
 export interface RiderTransferOffer {
   id: string;
   recipientEmail: string;
@@ -595,6 +601,10 @@ export const api = {
   creditDeferralStatus: (entryId: string) => request<CreditDeferralStatus>('GET', `/api/rider/order-entries/${encodeURIComponent(entryId)}/demo-credit-deferral-requests`),
   requestCreditDeferral: (entryId: string, expectedEntryCents: number) =>
     request<{ id: string; status: 'requested'; entryCents: number }>('POST', `/api/rider/order-entries/${encodeURIComponent(entryId)}/demo-credit-deferral-requests`, { expectedEntryCents, acknowledgeCreditOnly: true }),
+  previewAdultReportingLink: (eventId: string, orderNumbers: [string, string]) =>
+    request<AdultReportingLinkPreview>('POST', `/api/events/${eventId}/adult-reporting-links/preview`, { orderNumbers }),
+  changeAdultReportingLink: (eventId: string, orderNumbers: [string, string], review: string, action: 'link' | 'unlink') =>
+    request<{ linked: boolean }>('POST', `/api/events/${eventId}/adult-reporting-links`, { orderNumbers, review, action }),
   riderTransferPreview: (token: string) => request<RiderTransferPreview>('GET', `/api/rider/transfers/${encodeURIComponent(token)}`),
   acceptRiderTransfer: (token: string, data: object) => request<{ orderId: string; accepted: true }>('POST', `/api/rider/transfers/${encodeURIComponent(token)}/accept`, data),
   riderTransferStatus: (orderId: string) => request<RiderTransferStatus>('GET', `/api/rider/orders/${encodeURIComponent(orderId)}/transfer`),
