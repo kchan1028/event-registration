@@ -168,3 +168,36 @@ test('the duplicate adult riders panel is not offered before the event is publis
   await expect(page.getByRole('heading', { name: 'Registrations' }).first()).toBeVisible();
   await expect(page.getByRole('region', { name: 'Duplicate adult riders' })).toHaveCount(0);
 });
+
+test('the panel discards a review when a reference is edited and refuses a stale confirmation', async ({ page }) => {
+  const stamp = Date.now();
+  const { eventId, event, orderNumbers } = await publishedEventWithAdultOrders(page, [
+    { email: `panel-a-${stamp}@example.test`, firstName: 'Riley' },
+    { email: `panel-b-${stamp}@example.test`, firstName: 'Rilee' },
+  ]);
+  await page.goto(`/#/events/${eventId}/registrations`);
+  const panel = page.getByRole('region', { name: 'Duplicate adult riders' });
+  const reviewed = panel.getByRole('list', { name: 'Reviewed riders' });
+  await panel.getByLabel('First order reference').fill(orderNumbers[0]);
+  await panel.getByLabel('Second order reference').fill(orderNumbers[1]);
+  await panel.getByRole('button', { name: 'Review rider records' }).click();
+  await expect(reviewed).toContainText('Riley Fictional');
+
+  // Editing either reference throws away the review so a confirmation cannot apply to other orders.
+  await panel.getByLabel('Second order reference').fill(orderNumbers[1].slice(0, -1));
+  await expect(reviewed).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: 'Confirm reporting link' })).toHaveCount(0);
+  await panel.getByLabel('Second order reference').fill(orderNumbers[1]);
+  await panel.getByRole('button', { name: 'Review rider records' }).click();
+  await expect(reviewed).toContainText('Rilee Fictional');
+
+  // Someone else links the riders after this review; confirming the old review is refused.
+  const links = `${event}/adult-reporting-links`;
+  const fresh = await (await page.request.post(`${links}/preview`, { data: { orderNumbers } })).json();
+  expect((await page.request.post(links, { data: { orderNumbers, review: fresh.review, action: 'link' } })).status()).toBe(200);
+  await panel.getByRole('button', { name: 'Confirm reporting link' }).click();
+  await expect(panel.getByRole('alert')).toHaveText('The rider records or link changed. Review them again.');
+  await expect(reviewed).toHaveCount(0);
+  await panel.getByRole('button', { name: 'Review rider records' }).click();
+  await expect(panel.getByRole('button', { name: 'Remove reporting link' })).toBeVisible();
+});
