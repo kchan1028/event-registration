@@ -4,6 +4,7 @@
 // @covers src/web/App.tsx
 // @covers src/web/api.ts
 // @covers src/server/riderTransfers.ts
+// @covers src/server/liveRiderEntry.ts
 // @covers src/server/app.ts
 // @covers src/server/db.ts
 // @covers src/server/orders.ts
@@ -693,6 +694,71 @@ test('an entry booked under the recipient email by someone else blocks the trans
   expect(after.rider.email).toBe(senderEmail);
   expect(after.checkInCode).toBe(before.checkInCode);
   expect((await getOrder(api, booked.id, { Authorization: `Bearer test:${teammate}` })).rider.email).toBe(RECIPIENT);
+});
+
+test('a parent whose email is on their junior entry can still accept a transfer into that category', async ({ page }) => {
+  const api = page.request;
+  const { eventId, eventUrl } = await publishedDemo(api);
+  const config = await publishChange(api, eventUrl, (draft) => {
+    draft.registration.riderTransfersEnabled = true;
+    openRegistrationWindows(draft);
+  });
+  const cat45 = categoryByTiming(config, 'RR-45');
+  const parent = { Authorization: `Bearer test:${RECIPIENT}` };
+  const waiver = { version: config.registration.waiverVersion, read: true, agreed: true };
+  const emergencyContact = { name: 'Fictional Contact', phone: '555-555-0199' };
+
+  // The parent books their junior under the parent's own email, as a guardian.
+  const junior = await api.post(`/api/rider/events/${eventId}/orders`, { headers: parent, data: {
+    clientRequestId: `xfer-family-${eventId}`.slice(0, 64),
+    categoryIds: [cat45.id],
+    rider: {
+      firstName: 'Sam', lastName: 'Rider', email: RECIPIENT, team: '', racingAge: 17, licenseCategory: '5', licenseType: 'annual',
+      competitionClass: 'men', collegiateDivision: null, guardian: { name: 'Next Rider', relationship: 'Parent', email: RECIPIENT, phone: '' },
+      emergencyContact,
+    },
+    waiver: { ...waiver, signatureName: 'Next Rider', signerRole: 'guardian' },
+  } });
+  expect(junior.status(), await junior.text()).toBe(201);
+  const juniorOrder = await pay(api, ((await junior.json()) as OrderView).id, parent);
+  expect(juniorOrder.status).toBe('confirmed');
+
+  const senderEmail = `transfer-family-${eventId}@example.test`;
+  const sender = { Authorization: `Bearer test:${senderEmail}` };
+  const created = await api.post(`/api/rider/events/${eventId}/orders`, { headers: sender, data: {
+    clientRequestId: `xfer-${senderEmail}`.slice(0, 64),
+    selfRegistrationConfirmed: true,
+    categoryIds: [cat45.id],
+    rider: {
+      firstName: 'Fictional', lastName: 'Sender', email: senderEmail, team: '', racingAge: 40, licenseCategory: '4', licenseType: 'annual',
+      competitionClass: 'men', collegiateDivision: null, guardian: null, emergencyContact,
+    },
+    waiver: { ...waiver, signatureName: 'Fictional Sender', signerRole: 'rider' },
+  } });
+  expect(created.status(), await created.text()).toBe(201);
+  const order = await pay(api, ((await created.json()) as OrderView).id, sender);
+  const offered = await offerTransfer(api, order.id, sender);
+  expect(offered.ok(), await offered.text()).toBe(true);
+  const offer = (await offered.json()) as OfferView;
+
+  // The junior's entry carries the parent's email but names the junior, so it is not the parent's own entry.
+  const done = await acceptTransfer(api, offer.token, config, [cat45.id], { rider: { ...nextRider(), licenseCategory: '4' } });
+  expect(done.status(), await done.text()).toBe(200);
+  expect(await done.json()).toEqual({ orderId: order.id, accepted: true });
+  expect(await getOrder(api, order.id, parent)).toMatchObject({ status: 'confirmed', rider: { firstName: 'Next', email: RECIPIENT } });
+  const stillJunior = await getOrder(api, juniorOrder.id, parent);
+  expect(stillJunior).toMatchObject({ status: 'confirmed', rider: { firstName: 'Sam', email: RECIPIENT } });
+  expect(stillJunior.entries.map((entry) => entry.status)).toEqual(['confirmed']);
+
+  // The parent now holds an entry of their own, so a second checkout in that category is refused.
+  const again = await api.post(`/api/rider/events/${eventId}/orders`, { headers: parent, data: {
+    clientRequestId: `xfer-again-${eventId}`.slice(0, 64),
+    categoryIds: [cat45.id],
+    rider: { ...nextRider(), licenseCategory: '4' },
+    waiver: { ...waiver, signatureName: 'Next Rider', signerRole: 'rider' },
+  } });
+  expect(again.status(), await again.text()).toBe(409);
+  expect((await again.json()).error).toContain('already have an entry or checkout hold');
 });
 
 test('a discount code, a same-rider link, or a cancelled race blocks a transfer offer', async ({ page }) => {
