@@ -6,6 +6,7 @@ import { creditDeferralExpiry } from '../src/server/creditDeferral';
 import type { APIRequestContext } from '@playwright/test';
 import { expect, test, type Page } from './fixtures';
 import { publishReviewed } from './support/publish';
+import { expectedRiderOf } from './support/license';
 
 // Fictional credit-based deferral: staff withdraw a cash-paid standalone entry and issue
 // same-organization credit that expires 12 months after approval. The rider must acknowledge
@@ -350,8 +351,9 @@ test('a check-in blocks credit deferral only on that entry\'s race day', { tag: 
   const saturdayRequest = await ask(page.request, saturday.id, headers, saturday.amountPaidCents);
   expect(saturdayRequest.status(), await saturdayRequest.text()).toBe(201);
   const saturdayRequestId = (await saturdayRequest.json()).id as string;
+  const shown = await expectedRiderOf(page.request, held.orderId);
   for (const entry of order.entries) {
-    expect((await page.request.post(`/api/order-entries/${entry.id}/license-review`, { data: {} })).status()).toBe(200);
+    expect((await page.request.post(`/api/order-entries/${entry.id}/license-review`, { data: { expectedRider: shown } })).status()).toBe(200);
   }
   expect((await page.request.put(`${eventUrl}/bib-settings`, {
     data: { scope: 'weekend', ranges: [{ scope: 'weekend', first: 100, last: 199 }] },

@@ -9,6 +9,7 @@ import type { StartLists } from '../src/server/startlists';
 import { as, DEFAULT_TEST_ORGANIZER } from './support/auth';
 import { testApp, testDatabaseUrl } from './support/db';
 import { publishReviewed } from './support/publish';
+import { expectedRider } from './support/license';
 
 /* Organizer transfers and withdrawals (product.md acceptance: "Category change"). */
 
@@ -193,7 +194,7 @@ describe('license review', () => {
     const order = await s.buy(['RR-M35-34', 'CR-M35-34']);
     const [gone, kept] = order.entries;
     expect((await s.withdraw(gone.id)).statusCode).toBe(200);
-    const review = (entryId: string) => s.app.inject({ method: 'POST', url: `/api/order-entries/${entryId}/license-review`, payload: { note: 'License card seen' } });
+    const review = (entryId: string) => s.app.inject({ method: 'POST', url: `/api/order-entries/${entryId}/license-review`, payload: { note: 'License card seen', expectedRider: expectedRider((order as Order & { rider: Parameters<typeof expectedRider>[0] }).rider) } });
     const refused = await review(gone.id);
     expect(refused.statusCode).toBe(409);
     expect((refused.json() as { error: string }).error).toBe('This entry was withdrawn, so its license cannot be reviewed.');

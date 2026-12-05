@@ -8,6 +8,7 @@ import { newCategory, newId } from '../src/shared/factory';
 import type { WaiverEvidence } from '../src/shared/checkout';
 import { publishReviewed } from './support/publish';
 import { as } from './support/auth';
+import { expectedRider } from './support/license';
 
 type Order = {
   id: string;
@@ -527,7 +528,7 @@ describe('rider checkout: holds and simulated payment', () => {
     expect(paid.entries[0].readiness.find((r) => r.key === 'license')!.state).toBe('needs_review');
     const reviewUrl = `/api/order-entries/${paid.entries[0].id}/license-review`;
     expect((await app.inject({ method: 'POST', url: reviewUrl, payload: { note: 123 } })).statusCode).toBe(400);
-    const confirmation = await app.inject({ method: 'POST', url: reviewUrl, payload: {} });
+    const confirmation = await app.inject({ method: 'POST', url: reviewUrl, payload: { expectedRider: expectedRider((paid as Order & { rider: Parameters<typeof expectedRider>[0] }).rider) } });
     expect(confirmation.statusCode).toBe(200);
     const reviewed = confirmation.json() as Order;
     expect(reviewed.entries[0].readiness.find((r) => r.key === 'license')!.state).toBe('done');

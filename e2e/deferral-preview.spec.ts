@@ -16,6 +16,7 @@ import type { APIRequestContext } from '@playwright/test';
 import pg from 'pg';
 import { expect, test, type Page } from './fixtures';
 import { publishReviewed } from './support/publish';
+import { expectedRiderOf } from './support/license';
 
 const FULL_CATEGORY = 'This category is full. There is no online waitlist for this category. Choose another category.';
 
@@ -954,7 +955,7 @@ test('checking in the original entry blocks deferral approval', { tag: '@smoke' 
   expect(before.status(), await before.text()).toBe(200);
   expect(await before.json()).toMatchObject({ approvalRestrictions: [] });
 
-  const license = await page.request.post(`/api/order-entries/${source.entryId}/license-review`, { data: {} });
+  const license = await page.request.post(`/api/order-entries/${source.entryId}/license-review`, { data: { expectedRider: await expectedRiderOf(page.request, source.id) } });
   expect(license.status(), await license.text()).toBe(200);
   const sourceCategory = category(sourceConfig, 'RR-M35-34');
   const race = sourceConfig.races.find((item) => item.id === sourceCategory.raceId);

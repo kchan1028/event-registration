@@ -1290,8 +1290,11 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
     await access.requireOrderAccess(me(req), { entryId: id }, { permission: 'entries.manage' });
     const body = z.object({
       note: z.string().trim().max(300).optional(),
-      // The rider the organizer's page showed. A correction or transfer since then refuses the review (#678).
-      expectedRider: z.object({ firstName: z.string().max(60), lastName: z.string().max(60), licenseNumber: z.string().max(30), racingAge: z.number().int().nullable() }).optional(),
+      // The rider the organizer's page showed. A correction or transfer since then refuses the review (#678). Required, so
+      // a page loaded before this rule (which does not send it) is told to reload rather than reviewing blind.
+      expectedRider: z.object({ firstName: z.string().max(60), lastName: z.string().max(60), licenseNumber: z.string().max(30), racingAge: z.number().int().nullable() }, {
+        error: 'Reload this page and review the license again.',
+      }),
     }).parse(req.body ?? {});
     return omitStaffEmergencyContact(await orders.reviewLicense(id, body.note || null, body.expectedRider));
   });

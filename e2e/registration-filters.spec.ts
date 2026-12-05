@@ -13,6 +13,7 @@ import { ENTRY_COLUMNS } from '../src/shared/exports';
 import { sortRegistrations } from '../src/shared/registrationFilters';
 import { expect, test } from './fixtures';
 import { publishReviewed } from './support/publish';
+import { expectedRiderOf } from './support/license';
 
 type Entry = { id: string; dayId: string; raceId: string; categoryId: string; status: string; licenseReviewed: boolean; raceName: string };
 type Order = { id: string; status: string; orderNumber: string; createdAt: string; rider: { firstName: string; lastName: string }; entries: Entry[]; quote: { bundle: { id: string } | null } };
@@ -228,7 +229,7 @@ test('a saved license review view exports only confirmed entries still awaiting 
   expect(toReview.entries.filter((entry) => entry.status === 'confirmed' && !entry.licenseReviewed).length).toBe(2);
   expect(toWithdraw.entries.filter((entry) => entry.status === 'confirmed' && !entry.licenseReviewed).length).toBe(2);
   expect(kept.dayId).not.toBe(marked.dayId);
-  expect((await page.request.post(`/api/order-entries/${marked.id}/license-review`, { data: { note: 'Fictional license reviewed for the saved view' } })).ok()).toBe(true);
+  expect((await page.request.post(`/api/order-entries/${marked.id}/license-review`, { data: { note: 'Fictional license reviewed for the saved view', expectedRider: await expectedRiderOf(page.request, toReview.id) } })).ok()).toBe(true);
   expect((await page.request.post(`/api/order-entries/${pulled.id}/withdraw`, { data: { reason: 'Fictional withdrawal for the license filter' } })).ok()).toBe(true);
   const live = await (await page.request.get(`${eventUrl}/orders`)).json() as Order[];
   const still = live.filter((order) => order.status === 'confirmed')

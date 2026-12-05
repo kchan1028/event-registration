@@ -5,6 +5,7 @@ import { parseCsv } from '../../src/shared/csv';
 import { publishReviewed } from '../support/publish';
 import { rolePage } from './roles';
 import { reviewFictionalLicenses } from './license-review';
+import { expectedRiderOf } from '../support/license';
 
 function csvField(text: string, entryId: string, column: string): string | undefined {
   const [columns, ...rows] = parseCsv(text);
@@ -214,8 +215,9 @@ test('@rehearsal race-day desk, roster, exceptions, outage, shift and timer hand
       expect((await page.request.post(`/api/orders/${order.id}/payment`, {
         data: { attemptId: `race-day-walk-up-${order.id}`, outcome: 'success' },
       })).ok()).toBe(true);
+      const shown = await expectedRiderOf(page.request, order.id);
       for (const entry of order.entries) {
-        const reviewed = await page.request.post(`/api/order-entries/${entry.id}/license-review`, { data: {} });
+        const reviewed = await page.request.post(`/api/order-entries/${entry.id}/license-review`, { data: { expectedRider: shown } });
         expect(reviewed.ok(), await reviewed.text()).toBe(true);
       }
       const listed = await (await page.request.get(`${eventUrl}/check-in?day=${desk.dayId}&q=${encodeURIComponent('Quinn Fictional')}`)).json() as CheckInList;

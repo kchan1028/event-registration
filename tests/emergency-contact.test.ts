@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { as, DEFAULT_TEST_ORGANIZER, fakeAuth } from './support/auth';
 import { testApp, testDatabaseUrl } from './support/db';
 import { publishReviewed } from './support/publish';
+import { expectedRider } from './support/license';
 
 const PHONE = '555-555-0199';
 const NAME = 'Robin Demo';
@@ -284,7 +285,7 @@ describe('emergency contact lookup', () => {
       expect(riderRead.body).toContain(nextPhone);
       expect(riderRead.body).toContain('Morgan Reason');
     };
-    await hidesContact(await app.inject({ method: 'POST', url: `/api/order-entries/${entryId}/license-review`, headers: owner, payload: { note: 'License card seen' } }));
+    await hidesContact(await app.inject({ method: 'POST', url: `/api/order-entries/${entryId}/license-review`, headers: owner, payload: { note: 'License card seen', expectedRider: expectedRider((after.json() as { rider: Parameters<typeof expectedRider>[0] }).rider) } }));
     await hidesContact(await app.inject({ method: 'POST', url: `/api/order-entries/${entryId}/transfer`, headers: owner, payload: { toCategoryId: crit, reason: 'Move to the Sunday crit' } }));
     await hidesContact(await app.inject({ method: 'POST', url: `/api/orders/${orderId}/refunds`, headers: owner, payload: { clientRequestId: 'staff-redact-refund', amountCents: 100, reason: 'Partial refund for the road race' } }));
     // Requested, with no payment reference, so retry returns the order without calling a provider.

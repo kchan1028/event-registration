@@ -6,6 +6,7 @@ import type { OrderView } from '../src/server/orders';
 import { buildBerkeleyOmniumEvent } from '../src/shared/berkeleyOmnium';
 import { rolePage } from './rehearsals/roles';
 import { publishReviewed } from './support/publish';
+import { expectedRider } from './support/license';
 
 interface WeekendCase {
   eventId: string;
@@ -64,7 +65,7 @@ async function closeOutWeekend(page: Page, { eventId, roadCode, criteriumCode, t
     expect(weekend.entries).toHaveLength(2);
     await prepareCloseOut?.(weekend);
     for (const entry of weekend.entries.filter((e) => !e.licenseReviewed)) {
-      expect((await page.request.post(`/api/order-entries/${entry.id}/license-review`, { data: { note: 'Fictional second-day license review for local rehearsal' } })).status()).toBe(200);
+      expect((await page.request.post(`/api/order-entries/${entry.id}/license-review`, { data: { note: 'Fictional second-day license review for local rehearsal', expectedRider: expectedRider(weekend.rider) } })).status()).toBe(200);
     }
     expect((await page.request.put(`/api/events/${eventId}/bib-settings`, { data: { scope: 'weekend', ranges: [{ scope: 'weekend', first: 100, last: 199 }] } })).status()).toBe(200);
     const first: CheckInList = await (await page.request.get(`/api/events/${eventId}/check-in`)).json();

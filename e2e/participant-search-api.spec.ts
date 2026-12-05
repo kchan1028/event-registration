@@ -5,6 +5,7 @@ import { expect, test } from './fixtures';
 import { publishReviewed } from './support/publish';
 
 import type { EventConfig } from '../src/shared/schema';
+import { expectedRiderOf } from './support/license';
 
 type Rider = {
   firstName: string;
@@ -886,7 +887,7 @@ async function assignActiveBib(request: APIRequestContext, eventUrl: string, ord
   const entry = order.entries.find((row) => row.status === 'confirmed');
   expect(entry, orderId).toBeTruthy();
   expect((await request.post(`/api/order-entries/${entry!.id}/license-review`, {
-    data: { note: 'Fictional license reviewed for bib search' },
+    data: { note: 'Fictional license reviewed for bib search', expectedRider: await expectedRiderOf(request, orderId) },
   })).status()).toBe(200);
   const desk = await (await request.get(`${eventUrl}/check-in`)).json() as {
     dayId: string;

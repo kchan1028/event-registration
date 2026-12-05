@@ -1002,6 +1002,7 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
     },
 
     /** Organizer marks a license as reviewed and records the time. A supplied note replaces the previous note. */
+    /** `expectedRider`: the rider an organizer's page showed (the route requires it). Demo seeders review their own fresh orders and omit it. */
     async reviewLicense(entryId: string, note: string | null, expectedRider?: { firstName: string; lastName: string; licenseNumber: string; racingAge: number | null }) {
       return db.transaction(async () => {
         await lockEventOf(`SELECT event_id FROM order_entries WHERE id = $1`, entryId);
