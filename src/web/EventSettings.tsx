@@ -258,8 +258,15 @@ export function EventSettings({ draft }: { draft: Draft }) {
           </label>
         )}
         <label className="check">
-          <input type="checkbox" checked={!!config.registration.riderTransfersEnabled} onChange={(e) => update((c) => ({ ...c, registration: { ...c.registration, riderTransfersEnabled: e.target.checked || undefined } }))} />
-          Let riders transfer a paid registration to another person until registration closes (no fee; the new rider signs a new waiver; no money changes hands)
+          <input
+            type="checkbox"
+            checked={config.registration.riderTransfersEnabled === true}
+            onChange={(e) => {
+              const riderTransfersEnabled = e.target.checked;
+              update((c) => ({ ...c, registration: { ...c.registration, riderTransfersEnabled } }));
+            }}
+          />
+          Allow riders to transfer paid registrations to another person
         </label>
         <RefundRulesEditor config={config} update={update} />
         <Field label="Other refund notes shown before payment (optional)" hint="Shown after the rules, for anything they do not cover.">
