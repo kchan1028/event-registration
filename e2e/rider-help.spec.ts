@@ -4,10 +4,11 @@ import { expect, test } from './fixtures';
 import { publishReviewed } from './support/publish';
 import { seedRegistrationCase } from './support/registration-case';
 
-/* Rider help panels: checkout recovery before payment, race-day readiness after, neither on a shared kiosk. */
+/* Rider help panels: checkout recovery before payment, race-day readiness after, junior guide for guardians, none on a shared kiosk. */
 
 const RECOVERY = 'Help with an interrupted checkout';
 const RACE_DAY = 'Help getting ready for race day';
+const JUNIOR = 'Help registering a junior rider';
 
 test('a rider’s unfinished order offers checkout recovery help, and the paid order offers race-day help instead', { tag: '@smoke' }, async ({ page, browser, baseURL }) => {
   const { eventId } = await (await page.request.post('/api/demo')).json();
@@ -128,6 +129,71 @@ test('a failed reservation on the waiver offers recovery help to a signed-in rid
     await failReservation(kiosk);
     await fillToWaiver(kiosk);
     await expect(kiosk.getByText(RECOVERY, { exact: true })).toHaveCount(0);
+  } finally {
+    await kioskContext.close();
+  }
+});
+
+test('a junior’s guardian gets the collapsed junior guide on racer details and the waiver', { tag: '@smoke' }, async ({ page }) => {
+  const eventId = await seedRegistrationCase(page.request, 'criterium');
+  await page.goto(`/#/register/${eventId}`);
+  await expect(page.getByRole('heading', { name: 'About you' })).toBeVisible();
+  await page.getByLabel('Use a demo rider (fake data)').selectOption('rider-casey');
+  await page.getByRole('checkbox', { name: /DVC-J1014/ }).click();
+  await page.getByRole('button', { name: 'Continue to racer details' }).click();
+
+  const guardianFields = page.locator('fieldset.guardian');
+  const detailsGuide = guardianFields.locator('details').filter({ has: page.getByText(JUNIOR, { exact: true }) });
+  await expect(detailsGuide).toHaveCount(1);
+  await expect(detailsGuide).not.toHaveAttribute('open', /.*/);
+  await expect(detailsGuide.getByText(/Guardian signature recorded/)).toBeHidden();
+  await detailsGuide.getByText(JUNIOR, { exact: true }).click();
+  await expect(detailsGuide).toHaveAttribute('open', /.*/);
+  await expect(detailsGuide.getByText(/The parent or guardian fills in their own contact details and signs the waiver/)).toBeVisible();
+  await expect(detailsGuide.getByText(/check the entry on the receipt for/)).toContainText('Guardian signature recorded');
+  await expect(detailsGuide.getByText(/contact the organizer listed for the event/)).toBeVisible();
+
+  await page.getByRole('button', { name: 'Continue to the waiver' }).click();
+  await expect(page.getByText('Signature of parent or guardian')).toBeVisible();
+  const waiverGuide = page.locator('details').filter({ has: page.getByText(JUNIOR, { exact: true }) });
+  await expect(waiverGuide).toHaveCount(1);
+  await expect(waiverGuide).not.toHaveAttribute('open', /.*/);
+  await waiverGuide.getByText(JUNIOR, { exact: true }).click();
+  await expect(waiverGuide.getByText(/types their own full name as entered in/)).toContainText('Guardian name');
+});
+
+test('an adult rider sees no junior guide on racer details or the waiver', async ({ page }) => {
+  const eventId = await seedRegistrationCase(page.request, 'criterium');
+  await page.goto(`/#/register/${eventId}`);
+  await expect(page.getByRole('heading', { name: 'About you' })).toBeVisible();
+  await page.getByLabel('Use a demo rider (fake data)').selectOption('rider-alex');
+  await page.getByRole('checkbox', { name: /DVC-M45/ }).check();
+  await page.getByRole('button', { name: 'Continue to racer details' }).click();
+  await expect(page.getByRole('button', { name: 'Continue to the waiver' })).toBeVisible();
+  await expect(page.getByLabel('Guardian name')).toHaveCount(0);
+  await expect(page.getByText(JUNIOR, { exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Continue to the waiver' }).click();
+  await expect(page.getByText('Your signature')).toBeVisible();
+  await expect(page.getByText(JUNIOR, { exact: true })).toHaveCount(0);
+});
+
+test('a shared kiosk shows no junior guide on racer details or the waiver', async ({ page, browser, baseURL }) => {
+  const eventId = await seedRegistrationCase(page.request, 'criterium');
+  const kioskContext = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, extraHTTPHeaders: {} });
+  try {
+    const kiosk = await kioskContext.newPage();
+    await kiosk.goto(`/?kiosk=${eventId}`);
+    await kiosk.getByRole('button', { name: 'Sign in to register' }).click();
+    await kiosk.getByLabel('Test email').fill(`kiosk.junior.${eventId}@example.test`);
+    await kiosk.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await kiosk.getByLabel('Use a demo rider (fake data)').selectOption('rider-casey');
+    await kiosk.getByRole('checkbox', { name: /DVC-J1014/ }).click();
+    await kiosk.getByRole('button', { name: 'Continue to racer details' }).click();
+    await expect(kiosk.getByLabel('Guardian name')).toHaveValue('Jordan Demo');
+    await expect(kiosk.getByText(JUNIOR, { exact: true })).toHaveCount(0);
+    await kiosk.getByRole('button', { name: 'Continue to the waiver' }).click();
+    await expect(kiosk.getByText('Signature of parent or guardian')).toBeVisible();
+    await expect(kiosk.getByText(JUNIOR, { exact: true })).toHaveCount(0);
   } finally {
     await kioskContext.close();
   }
