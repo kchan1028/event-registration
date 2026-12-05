@@ -43,7 +43,7 @@ function riderBody(config: Config, email: string, requestId: string, creditId?: 
     clientRequestId: requestId,
     selfRegistrationConfirmed: true as const,
     ...(creditId ? { creditId } : {}),
-    categoryIds: [config.categories.find((row) => row.timingCode === 'RR-M35-34')!.id],
+    categoryIds: [config.categories.find((row) => row.timingCode === (creditId ? 'RR-M35-34' : 'RR-D23'))!.id],
     rider: {
       firstName: 'Fictional', lastName: 'OverReturn', email, team: '', racingAge: 40, licenseCategory: '3', licenseType: 'annual',
       competitionClass: 'men', collegiateDivision: null, guardian: null, emergencyContact: { name: 'Pat Fictional', phone: '555-555-0198' },

@@ -38,7 +38,7 @@ function orderBody(config: EventConfig, firstName: string, requestId: string, cr
     clientRequestId: requestId,
     selfRegistrationConfirmed: true as const,
     ...(creditId ? { creditId } : {}),
-    categoryIds: [config.categories.find((category) => category.timingCode === 'RR-M35-34')!.id],
+    categoryIds: [config.categories.find((category) => category.timingCode === (creditId ? 'RR-M35-34' : 'RR-D23'))!.id],
     rider: {
       firstName, lastName: 'Fictional', email: 'organizer@example.test', team: '', racingAge: 40,
       licenseCategory: '3', licenseType: 'annual', competitionClass: 'men', collegiateDivision: null,
