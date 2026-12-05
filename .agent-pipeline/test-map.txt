@@ -82,6 +82,7 @@ src/server/identity.ts=e2e/participant-search-api.spec.ts
 src/server/identity.ts=e2e/participant-search-screen.spec.ts
 src/server/identity.ts=e2e/rider-transfer-offers.spec.ts
 src/server/liveRiderEntry.ts=e2e/duplicate-category-entry.spec.ts
+src/server/liveRiderEntry.ts=e2e/rider-transfer-offers.spec.ts
 src/server/omniumNominations.ts=e2e/award-components.spec.ts
 src/server/omniumNominations.ts=e2e/omnium-nominations.spec.ts
 src/server/orders.ts=e2e/award-components.spec.ts
