@@ -215,6 +215,7 @@ src/web/Registrations.tsx=e2e/participant-search-screen.spec.ts
 src/web/Registrations.tsx=e2e/registration-filters.spec.ts
 src/web/Registrations.tsx=e2e/registration-pace-screen.spec.ts
 src/web/Reports.tsx=e2e/event-reports.spec.ts
+src/web/RiderHelp.tsx=e2e/checkout.spec.ts
 src/web/RiderTransferOffer.tsx=e2e/rider-transfer-offers.spec.ts
 src/web/RiderTransferRecipient.tsx=e2e/rider-transfer-offers.spec.ts
 src/web/Roster.tsx=e2e/time-trial-rider-time.spec.ts
