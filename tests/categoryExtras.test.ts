@@ -5,6 +5,7 @@ import { buildDemoEvent } from '../src/shared/demo';
 import type { EventConfig } from '../src/shared/schema';
 import { validateConfig } from '../src/shared/validation';
 import { publishReviewed } from './support/publish';
+import { expectedRider } from './support/license';
 
 /* Per-category rider questions, waiver addenda, and bib ranges. */
 
@@ -86,12 +87,12 @@ describe('category extras API', () => {
 
     const ok = await order({ answers: { [cat.id]: { 'q-club': 'Demo Wheelers' } }, addenda: [cat.id], acceptedTerms: [{ categoryId: cat.id, ...cat.addendum }] }, 3);
     expect(ok.statusCode).toBe(201);
-    const created = ok.json() as { id: string; answers: { label: string; answer: string }[]; addenda: { title: string }[]; entries: { id: string }[] };
+    const created = ok.json() as { id: string; answers: { label: string; answer: string }[]; addenda: { title: string }[]; entries: { id: string }[]; rider: Parameters<typeof expectedRider>[0] };
     expect(created.answers).toEqual([expect.objectContaining({ label: 'Club', answer: 'Demo Wheelers' })]);
     expect(created.addenda).toEqual([expect.objectContaining({ title: 'Masters rules' })]);
 
     expect((await app.inject({ method: 'POST', url: `/api/orders/${created.id}/payment`, payload: { attemptId: 'attempt-extras-1', outcome: 'success' } })).statusCode).toBe(200);
-    for (const e of created.entries) await app.inject({ method: 'POST', url: `/api/order-entries/${e.id}/license-review`, payload: { note: 'License card seen' } });
+    for (const e of created.entries) await app.inject({ method: 'POST', url: `/api/order-entries/${e.id}/license-review`, payload: { note: 'License card seen', expectedRider: expectedRider(created.rider) } });
 
     const entries = (await app.inject({ method: 'GET', url: `/api/events/${eventId}/exports/entries.csv` })).body;
     expect(entries).toContain('Club: Demo Wheelers');

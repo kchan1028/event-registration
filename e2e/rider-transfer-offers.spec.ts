@@ -22,6 +22,7 @@ import { openDb } from '../src/server/db';
 import type { EventConfig } from '../src/shared/schema';
 import { expect, test } from './fixtures';
 import { publishReviewed } from './support/publish';
+import { expectedRiderOf } from './support/license';
 
 const RECIPIENT = 'next.rider@example.test';
 const WEEK_MS = 7 * 86_400_000;
@@ -194,7 +195,7 @@ test('a check-in or a locked start list blocks a transfer offer', async ({ page 
   // An open or closed withdrawal request is covered by its own test below.
   expect(await transferStatus(api, order.id, headers)).toEqual({ offer: null, canOffer: true, reasons: [] });
 
-  const reviewed = await api.post(`/api/order-entries/${entry.id}/license-review`, { data: { note: 'Fictional license review for a transfer offer' } });
+  const reviewed = await api.post(`/api/order-entries/${entry.id}/license-review`, { data: { note: 'Fictional license review for a transfer offer', expectedRider: await expectedRiderOf(api, order.id) } });
   expect(reviewed.status(), await reviewed.text()).toBe(200);
   const bibs = await api.put(`${eventUrl}/bib-settings`, { data: { scope: 'weekend', ranges: [{ scope: 'weekend', first: 100, last: 199 }] } });
   expect(bibs.status(), await bibs.text()).toBe(200);
@@ -460,7 +461,7 @@ test('acceptance hides the previous rider corrections and blocks turning the ent
   const recipient = { Authorization: `Bearer test:${RECIPIENT}` };
   const order = await placeOrder(api, eventId, config, senderEmail, [road.id], true);
   const entry = order.entries[0];
-  const reviewed = await api.post(`/api/order-entries/${entry.id}/license-review`, { data: { note: 'Fictional review of the rider who is leaving' } });
+  const reviewed = await api.post(`/api/order-entries/${entry.id}/license-review`, { data: { note: 'Fictional review of the rider who is leaving', expectedRider: await expectedRiderOf(api, order.id) } });
   expect(reviewed.status(), await reviewed.text()).toBe(200);
   const corrected = await api.post(`/api/orders/${order.id}/rider-corrections`, { data: { changes: { phone: '555-555-0102' }, reason: 'Fictional earlier fix' } });
   expect(corrected.status(), await corrected.text()).toBe(200);

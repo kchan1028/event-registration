@@ -8,6 +8,7 @@ import { newCategory, newId } from '../src/shared/factory';
 import type { WaiverEvidence } from '../src/shared/checkout';
 import { publishReviewed } from './support/publish';
 import { as } from './support/auth';
+import { expectedRider } from './support/license';
 
 type Order = {
   id: string;
@@ -527,12 +528,31 @@ describe('rider checkout: holds and simulated payment', () => {
     expect(paid.entries[0].readiness.find((r) => r.key === 'license')!.state).toBe('needs_review');
     const reviewUrl = `/api/order-entries/${paid.entries[0].id}/license-review`;
     expect((await app.inject({ method: 'POST', url: reviewUrl, payload: { note: 123 } })).statusCode).toBe(400);
-    const confirmation = await app.inject({ method: 'POST', url: reviewUrl, payload: {} });
+    const confirmation = await app.inject({ method: 'POST', url: reviewUrl, payload: { expectedRider: expectedRider((paid as Order & { rider: Parameters<typeof expectedRider>[0] }).rider) } });
     expect(confirmation.statusCode).toBe(200);
     const reviewed = confirmation.json() as Order;
     expect(reviewed.entries[0].readiness.find((r) => r.key === 'license')!.state).toBe('done');
     const list = (await app.inject({ method: 'GET', url: `/api/events/${eventId}/orders` })).json() as Order[];
     expect(list).toHaveLength(1);
+  });
+
+  it('refuses a license review from a page that showed rider details changed since (#678)', async () => {
+    const { app, order, pay, code } = await setup();
+    const o = (await order([code('RR-M35-34')])).json() as Order;
+    const paid = (await pay(o.id, 'success')).json() as Order & { rider: { firstName: string; lastName: string; licenseNumber?: string; racingAge: number } };
+    const shown = { firstName: paid.rider.firstName, lastName: paid.rider.lastName, licenseNumber: paid.rider.licenseNumber ?? '', racingAge: paid.rider.racingAge };
+    // Another organizer corrects the license number, which clears the review.
+    const fixed = await app.inject({ method: 'POST', url: `/api/orders/${o.id}/rider-corrections`, payload: { changes: { licenseNumber: '999999' }, reason: 'Fictional license typo' } });
+    expect(fixed.statusCode, fixed.body).toBe(200);
+    const reviewUrl = `/api/order-entries/${paid.entries[0].id}/license-review`;
+    const missing = await app.inject({ method: 'POST', url: reviewUrl, payload: {} });
+    expect(missing.statusCode).toBe(400);
+    expect(missing.json().details).toContainEqual({ path: 'expectedRider', message: 'Reload this page and review the license again.' });
+    const stale = await app.inject({ method: 'POST', url: reviewUrl, payload: { expectedRider: shown } });
+    expect(stale.statusCode).toBe(409);
+    expect(stale.json().error).toContain('changed since you opened');
+    const current = await app.inject({ method: 'POST', url: reviewUrl, payload: { expectedRider: { ...shown, licenseNumber: '999999' } } });
+    expect(current.statusCode, current.body).toBe(200);
   });
 
   it('requires the typed signature to match the rider and an emergency contact', async () => {

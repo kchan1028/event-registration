@@ -4,6 +4,7 @@ import { testApp } from './support/db';
 import { pairKey, suggestMatches, type IdentityOrder } from '../src/shared/riderIdentity';
 import type { EventConfig } from '../src/shared/schema';
 import { publishReviewed } from './support/publish';
+import { expectedRider } from './support/license';
 
 /* Rider identity across orders: suggested matches, organizer-confirmed links. */
 
@@ -54,9 +55,10 @@ async function setup() {
     const paid = await app.inject({ method: 'POST', url: `/api/orders/${id}/payment`, headers, payload: { attemptId: `attempt-${n}-xxxx`, outcome: 'success' } });
     expect(paid.statusCode).toBe(200);
     // Clear the license so the rider is ready at check-in.
-    for (const e of (paid.json() as { entries: { id: string; dayId: string }[] }).entries) {
+    const paidOrder = paid.json() as { rider: Parameters<typeof expectedRider>[0]; entries: { id: string; dayId: string }[] };
+    for (const e of paidOrder.entries) {
       expect((await app.inject({ method: 'POST', url: `/api/events/${eventId}/check-in/${id}/walk-up`, payload: { dayId: e.dayId, entryId: e.id } })).statusCode).toBe(200);
-      expect((await app.inject({ method: 'POST', url: `/api/order-entries/${e.id}/license-review`, payload: { note: 'License card seen' } })).statusCode).toBe(200);
+      expect((await app.inject({ method: 'POST', url: `/api/order-entries/${e.id}/license-review`, payload: { note: 'License card seen', expectedRider: expectedRider(paidOrder.rider) } })).statusCode).toBe(200);
     }
     return id;
   };

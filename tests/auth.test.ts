@@ -13,6 +13,7 @@ import { as, fakeAuth } from './support/auth';
 import { testApp, testDatabaseUrl } from './support/db';
 import { takeOffTeam } from './support/membership';
 import { publishReviewed } from './support/publish';
+import { expectedRider } from './support/license';
 
 // Sign-in and organizer roles (ADR 0003 Phase 2, product.md "Sign-in and account security").
 // Sessions are faked: `as(email)` signs a request in as a fictional .test address.
@@ -133,7 +134,7 @@ describe('organizations are isolated from each other', () => {
       ['one order', 'GET', `/api/orders/${order.id}`],
       ['transfer', 'POST', `/api/order-entries/${entryId}/transfer`, { toCategoryId: categoryId, reason: 'Moving the rider' }],
       ['withdraw', 'POST', `/api/order-entries/${entryId}/withdraw`, { reason: 'Rider withdrew' }],
-      ['license review', 'POST', `/api/order-entries/${entryId}/license-review`, { note: 'Checked the card' }],
+      ['license review', 'POST', `/api/order-entries/${entryId}/license-review`, { note: 'Checked the card', expectedRider: expectedRider(RIDER) }],
       ['check-in list', 'GET', `/api/events/${eventId}/check-in`],
       ['check in', 'POST', `/api/events/${eventId}/check-in/${order.id}`, { dayId: event.config.days[0].id }],
       ['bib settings', 'PUT', `/api/events/${eventId}/bib-settings`, {}],

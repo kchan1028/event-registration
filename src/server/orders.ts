@@ -1002,13 +1002,22 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
     },
 
     /** Organizer marks a license as reviewed and records the time. A supplied note replaces the previous note. */
-    async reviewLicense(entryId: string, note: string | null) {
+    /** `expectedRider`: the rider an organizer's page showed (the route requires it). Demo seeders review their own fresh orders and omit it. */
+    async reviewLicense(entryId: string, note: string | null, expectedRider?: { firstName: string; lastName: string; licenseNumber: string; racingAge: number | null }) {
       return db.transaction(async () => {
         await lockEventOf(`SELECT event_id FROM order_entries WHERE id = $1`, entryId);
         const row = await db.get<{ order_id: string; status: EntryRow['status'] }>(`SELECT order_id, status FROM order_entries WHERE id = $1`, [entryId]);
         if (!row) throw new HttpError(404, 'Entry not found.');
         if (row.status === 'withdrawn') throw new HttpError(409, 'This entry was withdrawn, so its license cannot be reviewed.');
         if (row.status === 'cancelled') throw new HttpError(409, 'This entry was cancelled, so its license cannot be reviewed.');
+        if (expectedRider) {
+          // Under the event lock: the review is of the rider the page showed, not whoever holds the entry now.
+          const current = (await db.get<{ rider_json: { firstName: string; lastName: string; licenseNumber?: string; racingAge: number | null } }>('SELECT rider_json FROM orders WHERE id = $1', [row.order_id]))!.rider_json;
+          if (current.firstName !== expectedRider.firstName || current.lastName !== expectedRider.lastName
+            || (current.licenseNumber ?? '') !== expectedRider.licenseNumber || current.racingAge !== expectedRider.racingAge) {
+            throw new HttpError(409, "This rider's details changed since you opened this page. Reload and review the license again.");
+          }
+        }
         await db.run(`UPDATE order_entries SET license_reviewed = true, license_review_note = COALESCE($1, license_review_note), license_reviewed_at = $2 WHERE id = $3`, [note, nowIso(), entryId]);
         return view(row.order_id);
       });

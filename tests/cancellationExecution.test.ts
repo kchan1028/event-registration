@@ -6,6 +6,7 @@ import { CANCELLATION_NOT_EXECUTED } from '../src/shared/cancellations';
 import type { PaymentProvider } from '../src/server/payments';
 import { takeOffTeam } from './support/membership';
 import { publishReviewed } from './support/publish';
+import { expectedRider } from './support/license';
 
 const input = (confirmationId: string, clientRequestId = 'atomic-cancellation-request') => ({ confirmationId, clientRequestId, acknowledgeSimulatedCancellation: true });
 async function prepared(policy: Parameters<typeof setup>[0] = 'full_refund') {
@@ -337,7 +338,7 @@ describe('atomic simulated cancellation', () => {
 
   it.each([false, true])('blocks cancelled-day check-in and manual bibs with reviewed licenses=%s', async (reviewed) => {
     const s = await prepared(); const dayId = s.config.races.find((r) => r.id === s.cat('RR-M35-34').raceId)!.dayId;
-    if (reviewed) for (const e of s.order.entries) expect((await s.app.inject({ method: 'POST', url: `/api/order-entries/${e.id}/license-review`, payload: { note: 'Fictional reviewed license' } })).statusCode).toBe(200);
+    if (reviewed) for (const e of s.order.entries) expect((await s.app.inject({ method: 'POST', url: `/api/order-entries/${e.id}/license-review`, payload: { note: 'Fictional reviewed license', expectedRider: expectedRider(s.order.rider) } })).statusCode).toBe(200);
     expect((await s.app.inject({ method: 'PUT', url: `/api/events/${s.eventId}/bib-settings`, payload: { scope: 'day', ranges: [{ scope: dayId, first: 100, last: 199 }] } })).statusCode).toBe(200);
     expect((await s.execute(input((await s.makePlan()).id))).statusCode).toBe(200);
     const list = (await s.app.inject({ method: 'GET', url: `/api/events/${s.eventId}/check-in?day=${dayId}` })).json();
@@ -349,7 +350,7 @@ describe('atomic simulated cancellation', () => {
   });
   it('assigns no automatic bib after every entry is cancelled', async () => {
     const s = await prepared();
-    for (const e of s.order.entries) await s.app.inject({ method: 'POST', url: `/api/order-entries/${e.id}/license-review`, payload: { note: 'Fictional reviewed license' } });
+    for (const e of s.order.entries) await s.app.inject({ method: 'POST', url: `/api/order-entries/${e.id}/license-review`, payload: { note: 'Fictional reviewed license', expectedRider: expectedRider(s.order.rider) } });
     const draft = (await s.app.inject({ method: 'GET', url: `/api/events/${s.eventId}` })).json(); draft.config.registration.demoIgnoreWindows = false;
     for (const c of draft.config.categories) c.registration.closesAt = '2027-03-01T11:00';
     expect((await s.app.inject({ method: 'PUT', url: `/api/events/${s.eventId}/config`, payload: { revision: draft.revision, config: draft.config } })).statusCode).toBe(200);
@@ -385,7 +386,7 @@ describe('atomic simulated cancellation', () => {
 
   it('retains existing check-in and bib history and permits only audited correction of an issued bib', async () => {
     const s = await prepared(); const dayId = s.config.races.find((r) => r.id === s.cat('RR-M35-34').raceId)!.dayId;
-    for (const e of s.order.entries) await s.app.inject({ method: 'POST', url: `/api/order-entries/${e.id}/license-review`, payload: { note: 'Fictional reviewed license' } });
+    for (const e of s.order.entries) await s.app.inject({ method: 'POST', url: `/api/order-entries/${e.id}/license-review`, payload: { note: 'Fictional reviewed license', expectedRider: expectedRider(s.order.rider) } });
     await s.app.inject({ method: 'PUT', url: `/api/events/${s.eventId}/bib-settings`, payload: { scope: 'day', ranges: [{ scope: dayId, first: 100, last: 199 }] } });
     expect((await s.app.inject({ method: 'POST', url: `/api/events/${s.eventId}/check-in/${s.order.id}/walk-up`, payload: { dayId, entryId: s.order.entries[0].id } })).statusCode).toBe(200);
     const before = await s.app.inject({ method: 'POST', url: `/api/events/${s.eventId}/check-in/${s.order.id}`, payload: { dayId, bib: null } }); expect(before.statusCode, before.body).toBe(200);

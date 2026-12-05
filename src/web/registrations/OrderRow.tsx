@@ -82,7 +82,7 @@ export function OrderRow({ order, categories, canManage, canRefund, onChange, pa
       {(order.status === 'confirmed' || order.status === 'needs_attention') && <RefundPanel key={`${session.email?.toLowerCase()}:${order.id}`} order={order} canRefund={canRefund} canManage={canManage} onChange={onChange} />}
       <ul className="order__entries">
         {order.entries.map((e) => (
-          <EntryLine key={e.id} entry={e} confirmed={order.status === 'confirmed'} canManage={canManage} onChange={onChange}>
+          <EntryLine key={e.id} entry={e} rider={order.rider} confirmed={order.status === 'confirmed'} canManage={canManage} onChange={onChange}>
             {canManage && order.status === 'confirmed' && e.status === 'confirmed' && (
               <EntryChange entry={e} categories={categories} taken={order.entries.filter((x) => x.status === 'confirmed').map((x) => x.categoryId)} onChange={onChange} />
             )}
@@ -98,7 +98,7 @@ export function OrderRow({ order, categories, canManage, canRefund, onChange, pa
   );
 }
 
-function EntryLine({ entry, confirmed, canManage, onChange, children }: { entry: OrderView['entries'][number]; confirmed: boolean; canManage: boolean; onChange: (o: OrderView) => void; children?: ReactNode }) {
+function EntryLine({ entry, rider, confirmed, canManage, onChange, children }: { entry: OrderView['entries'][number]; rider: OrderView['rider']; confirmed: boolean; canManage: boolean; onChange: (o: OrderView) => void; children?: ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
     <li className="order__entry">
@@ -120,7 +120,8 @@ function EntryLine({ entry, confirmed, canManage, onChange, children }: { entry:
             label={`Review the license for ${entry.categoryName}`}
             submitLabel="Mark reviewed"
             onSubmit={async () => {
-              onChange(await api.reviewLicense(entry.id));
+              // Names the rider this page shows, so a review cannot land on details changed since (#678).
+              onChange(await api.reviewLicense(entry.id, { firstName: rider.firstName, lastName: rider.lastName, licenseNumber: rider.licenseNumber ?? '', racingAge: rider.racingAge }));
               setOpen(false);
             }}
             onCancel={() => setOpen(false)}

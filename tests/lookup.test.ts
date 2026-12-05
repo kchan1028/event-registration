@@ -4,6 +4,7 @@ import { applyCorrection, matchesRegistration, normalizeText } from '../src/shar
 import { checkSignature, type RiderDetails } from '../src/shared/checkout';
 import type { EventConfig } from '../src/shared/schema';
 import { publishReviewed } from './support/publish';
+import { expectedRider } from './support/license';
 
 /* Registration lookup and manual corrections (product.md 4, Organizer workspace). */
 
@@ -231,8 +232,8 @@ describe('registration lookup and corrections API', () => {
     const s = await setup();
     const o = await s.buy(RIDER, ['RR-M35-34']);
     const reviewUrl = `/api/order-entries/${o.entries[0].id}/license-review`;
-    expect((await s.app.inject({ method: 'POST', url: reviewUrl, payload: { note: 'License card seen' } })).statusCode).toBe(200);
-    const confirmed = await s.app.inject({ method: 'POST', url: reviewUrl, payload: {} });
+    expect((await s.app.inject({ method: 'POST', url: reviewUrl, payload: { note: 'License card seen', expectedRider: expectedRider(o.rider) } })).statusCode).toBe(200);
+    const confirmed = await s.app.inject({ method: 'POST', url: reviewUrl, payload: { expectedRider: expectedRider(o.rider) } });
     expect(confirmed.statusCode).toBe(200);
     expect(confirmed.json().entries[0]).toMatchObject({ licenseReviewed: true, licenseReviewNote: 'License card seen' });
     const fixedTeam = (await s.correct(o.id, { team: 'New Team' }, 'Changed clubs')).json() as Order;

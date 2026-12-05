@@ -322,7 +322,7 @@ Run `tests/automatic-bibs.test.ts` with check-in, bib reassignment and start-lis
 
 ### License, waiver and guardian blockers at check-in
 
-In the scripted desk and manual-exception runs, finish each license review before opening the next. Check the approval response and wait for its confirmation controls to clear.
+`tests/orders.test.ts` checks that a license review submitted after a license-number correction requires the current rider details (#678). The test rejects requests with missing or stale details and accepts a request with the corrected number. In the scripted desk and manual-exception runs, finish each license review before opening the next. Check the approval response and wait for its confirmation controls to clear.
 
 `tests/checkin.test.ts` uses disposable paid demo orders with two altered waiver snapshots: a blank signature name and a junior’s own signature in place of the required guardian’s. Verify lookup gives the corresponding registration desk referral and each check-in attempt returns a conflict without issuing a bib or recording check-in. The refusal returns the same blocked desk card as lookup, and the separate signing evidence stays intact. A refused check-in for an expired hold hidden from lookup returns only the error message.
 

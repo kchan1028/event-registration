@@ -3,6 +3,7 @@ import { expect, test } from './fixtures';
 import type { CheckInList } from '../src/shared/checkin';
 import type { EventConfig } from '../src/shared/schema';
 import { publishReviewed } from './support/publish';
+import { expectedRiderOf } from './support/license';
 
 /*
  * Race-day check-in search. A barcode scanner types the check-in code and presses Enter at once,
@@ -294,7 +295,7 @@ test('a paid rider can receive a bib only on a day they entered', async ({ page 
   });
   expect(paid.ok(), await paid.text()).toBe(true);
   expect((await api.post(`/api/order-entries/${order.entries[0].id}/license-review`, {
-    data: { note: 'Fictional license reviewed for race-day rehearsal' },
+    data: { note: 'Fictional license reviewed for race-day rehearsal', expectedRider: await expectedRiderOf(api, order.id) },
   })).ok()).toBe(true);
   expect((await api.put(`${eventUrl}/bib-settings`, {
     data: { scope: 'weekend', ranges: [{ scope: 'weekend', first: 100, last: 199 }] },
@@ -997,7 +998,7 @@ test('a license correction replaces the volunteer’s stale ready card when chec
     await expect(issue).toHaveCount(0);
     expect((await readDesk(code)).riders[0]).toMatchObject({ payment: 'confirmed', bib: null, checkedInAt: null });
 
-    expect((await organizer.post(`/api/order-entries/${ready.entries[0].id}/license-review`, { data: {} })).ok()).toBe(true);
+    expect((await organizer.post(`/api/order-entries/${ready.entries[0].id}/license-review`, { data: { expectedRider: await expectedRiderOf(organizer, ready.orderId) } })).ok()).toBe(true);
     await search.press('Enter');
     await expect(result).toContainText('Ready to race');
     await issue.click();
