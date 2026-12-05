@@ -1382,10 +1382,10 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
     return identity.participantGroups(id);
   });
 
+  const orderNumber = z.string().trim().toUpperCase().regex(/^(?:CR|DEMO)-[A-F0-9]{8}$/, 'Enter the full order reference.');
   app.post('/api/events/:id/participant-search', async (req, reply) => {
     const { id } = await onEvent(req, 'entries.manage');
     const term = z.string().trim().min(3).max(100).refine((s) => !s.includes('\0'));
-    const orderNumber = z.string().trim().toUpperCase().regex(/^(?:CR|DEMO)-[A-F0-9]{8}$/, 'Enter the full order reference.');
     const licenseNumber = z.string().trim().max(30)
       .transform((value) => value.replace(/[^a-z0-9]/gi, '').toUpperCase())
       .pipe(z.string().min(1, 'Enter the full license number.'));
@@ -1399,10 +1399,7 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
     return identity.searchParticipantOrders(id, query);
   });
 
-  const reportingLinkPair = z.object({
-    orderNumbers: z.tuple([z.string(), z.string()]).transform((numbers) => numbers.map((number) => number.trim().toUpperCase()) as [string, string])
-      .refine((numbers) => numbers.every((number) => /^(?:CR|DEMO)-[A-F0-9]{8}$/.test(number)), 'Enter two full order references.'),
-  });
+  const reportingLinkPair = z.object({ orderNumbers: z.tuple([orderNumber, orderNumber]) });
   async function reportingLinkOrders(eventId: string, numbers: [string, string]) {
     const matches = await Promise.all(numbers.map((orderNumber) => identity.searchParticipantOrders(eventId, { orderNumber })));
     if (matches.some((result) => result.orders.length !== 1)) throw new HttpError(404, 'Each order reference must match one confirmed registration in this organization.');

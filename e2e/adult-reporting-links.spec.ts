@@ -89,7 +89,6 @@ test('a reporting link change is refused when the reviewed records are stale or 
   const missing = await page.request.post(`${links}/preview`, { data: { orderNumbers: [orderNumbers[0], 'CR-00000000'] } });
   expect(missing.status()).toBe(404);
 
-  // Lowercase and padded references are normalized to the same orders.
   const preview = await page.request.post(`${links}/preview`, { data: { orderNumbers: [` ${orderNumbers[0].toLowerCase()} `, orderNumbers[1]] } });
   expect(preview.status(), await preview.text()).toBe(200);
   expect(preview.headers()['cache-control']).toBe('no-store');
@@ -158,7 +157,6 @@ test('the panel discards a review when a reference is edited and refuses a stale
   await panel.getByRole('button', { name: 'Review rider records' }).click();
   await expect(reviewed).toContainText('Riley Fictional');
 
-  // Editing either reference throws away the review so a confirmation cannot apply to other orders.
   await panel.getByLabel('Second order reference').fill(orderNumbers[1].slice(0, -1));
   await expect(reviewed).toHaveCount(0);
   await expect(panel.getByRole('button', { name: 'Confirm reporting link' })).toHaveCount(0);
@@ -166,7 +164,6 @@ test('the panel discards a review when a reference is edited and refuses a stale
   await panel.getByRole('button', { name: 'Review rider records' }).click();
   await expect(reviewed).toContainText('Rilee Fictional');
 
-  // Someone else links the riders after this review; confirming the old review is refused.
   const links = `${event}/adult-reporting-links`;
   const fresh = await (await page.request.post(`${links}/preview`, { data: { orderNumbers } })).json();
   expect((await page.request.post(links, { data: { orderNumbers, review: fresh.review, action: 'link' } })).status()).toBe(200);
