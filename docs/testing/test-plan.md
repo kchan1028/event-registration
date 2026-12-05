@@ -557,6 +557,8 @@ Rider transfer browser tests use fictional sender and recipient sessions to veri
 
 The sender receipt browser test drops the response after the server cancels an offer. The receipt checks the saved status and stops showing the private link.
 
+The event Reports browser test verifies the unpublished state, registration counts for registration roles, and protected finance downloads.
+
 ## 8. Keeping this plan current
 
 Every change reviews whether this plan needs updating, and updates it in the same pull request when the change introduces or modifies:

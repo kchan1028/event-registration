@@ -48,6 +48,8 @@ Financial-preflight reads require current event finance authority and an event-s
 
 ## Local reconciliation evidence export
 
+The organizer Reports page uses the existing event permissions. Registration roles see counts and pace. The server reserves ledger totals and the finance downloads for ledger roles.
+
 `GET /api/events/:id/exports/reconciliation.csv` uses the existing `export.ledger` authority (owner/finance), before any financial read or attachment metadata. It exports only selected event-linked source fields, including records on inactive orders; unlinked provider events are excluded. Local credit records add only credit and entry IDs, amounts and times; no rider account, issuer or reason is exported. No checkout URL, rider/contact/license/waiver fields, raw payloads, reason/failure text or support evidence is included. Provider references remain protected finance data. CSV formula escaping, no-store caching and existing cancellation labels apply. The read does not call a provider or change financial records and does not prove external settlement. The published Registrations control is hidden without ledger authority, uses the existing authenticated download helper and leaves the server authoritative for every request, including stale screens after revocation. No financial records are put into browser recovery storage; failures offer a download retry. See [Reporting](product.md#reporting).
 
 ## Saved Registrations views (Implemented locally)
