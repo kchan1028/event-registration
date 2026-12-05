@@ -9,6 +9,7 @@
 // @covers src/shared/reports.ts
 import type { APIRequestContext } from '@playwright/test';
 import { parseCsv } from '../src/shared/csv';
+import type { EventConfig } from '../src/shared/schema';
 import { openDb } from '../src/server/db';
 import { expect, test, type Page } from './fixtures';
 import { publishReviewed } from './support/publish';
@@ -26,22 +27,21 @@ async function publishedDemo(page: Page, isDemo = true) {
   const { eventId, organizationId } = await created.json();
   const eventUrl = `/api/events/${eventId}`;
   expect((await page.request.delete(`${eventUrl}/test-entries`)).status()).toBe(200);
-  if (!isDemo) {
-    const draft = await (await page.request.get(eventUrl)).json();
-    draft.config.event.isDemo = false;
-    expect((await page.request.put(`${eventUrl}/config`, { data: { config: draft.config, revision: draft.revision } })).status()).toBe(200);
-  }
+  const draft = await (await page.request.get(eventUrl)).json() as { config: EventConfig; revision: number };
+  draft.config.event.isDemo = isDemo;
+  draft.config.categories.find((row) => row.timingCode === 'CR-M35-34')!.pricing.baseCents = 5000;
+  expect((await page.request.put(`${eventUrl}/config`, { data: { config: draft.config, revision: draft.revision } })).status()).toBe(200);
   expect((await publishReviewed(page.request, eventUrl, { acknowledgeWarnings: true })).status()).toBe(200);
   const config = (await (await page.request.get(eventUrl)).json()).config as Config;
   return { eventId: eventId as string, organizationId: organizationId as string, eventUrl, config };
 }
 
-function riderBody(config: Config, email: string, requestId: string, creditId?: string) {
+function riderBody(config: Config, email: string, requestId: string, creditId?: string, categoryCode = 'RR-M35-34') {
   return {
     clientRequestId: requestId,
     selfRegistrationConfirmed: true as const,
     ...(creditId ? { creditId } : {}),
-    categoryIds: [config.categories.find((row) => row.timingCode === 'RR-M35-34')!.id],
+    categoryIds: [config.categories.find((row) => row.timingCode === categoryCode)!.id],
     rider: {
       firstName: 'Fictional', lastName: 'Spender', email, team: '', racingAge: 40, licenseCategory: '3', licenseType: 'annual',
       competitionClass: 'men', collegiateDivision: null, guardian: null, emergencyContact: { name: 'Pat Fictional', phone: '555-555-0184' },
@@ -50,9 +50,9 @@ function riderBody(config: Config, email: string, requestId: string, creditId?: 
   };
 }
 
-async function placeOrder(request: APIRequestContext, eventId: string, config: Config, email: string, requestId: string, creditId?: string) {
+async function placeOrder(request: APIRequestContext, eventId: string, config: Config, email: string, requestId: string, creditId?: string, categoryCode = 'RR-M35-34') {
   const headers = { Authorization: `Bearer test:${email}` };
-  const response = await request.post(`/api/rider/events/${eventId}/orders`, { headers, data: riderBody(config, email, requestId, creditId) });
+  const response = await request.post(`/api/rider/events/${eventId}/orders`, { headers, data: riderBody(config, email, requestId, creditId, categoryCode) });
   return { response, headers };
 }
 
@@ -68,7 +68,7 @@ test('records the cash remainder of fictional credit and keeps it out of cash re
   const { eventId, eventUrl, config } = await publishedDemo(page);
   const riderEmail = `credit-pay-${eventId}@example.test`;
   const rider = { Authorization: `Bearer test:${riderEmail}` };
-  const source = await placeOrder(page.request, eventId, config, riderEmail, `credit-src-${eventId}`.slice(0, 64));
+  const source = await placeOrder(page.request, eventId, config, riderEmail, `credit-src-${eventId}`.slice(0, 64), undefined, 'RR-D23');
   expect(source.response.status(), await source.response.text()).toBe(201);
   const sourceBody = await source.response.json();
   expect(sourceBody.totalCents).toBe(5000);
@@ -144,7 +144,7 @@ test('records the cash remainder of fictional credit and keeps it out of cash re
   expect(blockers).toContainEqual(expect.objectContaining({ code: 'payment_reconciliation', orderId: heldBody.id }));
   expect(blockers.filter((blocker) => blocker.orderId === sourceBody.id).map((blocker) => blocker.code)).not.toContain('payment_reconciliation');
 
-  const mixed = await placeOrder(page.request, eventId, config, riderEmail, `credit-mixed-${eventId}`.slice(0, 64), partialCreditId);
+  const mixed = await placeOrder(page.request, eventId, config, riderEmail, `credit-mixed-${eventId}`.slice(0, 64), partialCreditId, 'CR-M35-34');
   expect(mixed.response.status(), await mixed.response.text()).toBe(201);
   const mixedBody = await mixed.response.json();
   expect(mixedBody.creditAllocation).toMatchObject({ reservedCents: 2000, redeemedCents: 0, cashPortionCents: 3000 });
@@ -170,7 +170,7 @@ test('checkout lists only reservable credit and an expired credit cannot be spen
   const demo = await publishedDemo(page);
   const riderEmail = `credit-list-${demo.eventId}@example.test`;
   const rider = { Authorization: `Bearer test:${riderEmail}` };
-  const source = await placeOrder(page.request, demo.eventId, demo.config, riderEmail, `credit-list-src-${demo.eventId}`.slice(0, 64));
+  const source = await placeOrder(page.request, demo.eventId, demo.config, riderEmail, `credit-list-src-${demo.eventId}`.slice(0, 64), undefined, 'RR-D23');
   expect(source.response.status(), await source.response.text()).toBe(201);
   const sourceId = (await source.response.json()).id as string;
   expect((await page.request.post(`/api/orders/${sourceId}/payment`, {

@@ -40,12 +40,12 @@ async function publishedDemo(page: Page, rules: RefundRules) {
   return { eventId: eventId as string, organizationId: organizationId as string, eventUrl, config };
 }
 
-function riderBody(config: Config, email: string, requestId: string, creditId?: string) {
+function riderBody(config: Config, email: string, requestId: string, creditId?: string, categoryCode = 'RR-M35-34') {
   return {
     clientRequestId: requestId,
     selfRegistrationConfirmed: true as const,
     ...(creditId ? { creditId } : {}),
-    categoryIds: [config.categories.find((row) => row.timingCode === 'RR-M35-34')!.id],
+    categoryIds: [config.categories.find((row) => row.timingCode === categoryCode)!.id],
     rider: {
       firstName: 'Fictional', lastName: 'Returner', email, team: '', racingAge: 40, licenseCategory: '3', licenseType: 'annual',
       competitionClass: 'men', collegiateDivision: null, guardian: null, emergencyContact: { name: 'Pat Fictional', phone: '555-555-0186' },
@@ -54,9 +54,9 @@ function riderBody(config: Config, email: string, requestId: string, creditId?: 
   };
 }
 
-async function placeOrder(request: APIRequestContext, eventId: string, config: Config, email: string, requestId: string, creditId?: string) {
+async function placeOrder(request: APIRequestContext, eventId: string, config: Config, email: string, requestId: string, creditId?: string, categoryCode = 'RR-M35-34') {
   const headers = { Authorization: `Bearer test:${email}` };
-  const response = await request.post(`/api/rider/events/${eventId}/orders`, { headers, data: riderBody(config, email, requestId, creditId) });
+  const response = await request.post(`/api/rider/events/${eventId}/orders`, { headers, data: riderBody(config, email, requestId, creditId, categoryCode) });
   expect(response.status(), await response.text()).toBe(201);
   const body = await response.json();
   return { id: body.id as string, totalCents: body.totalCents as number, entries: body.entries as { id: string }[], headers };
@@ -94,7 +94,7 @@ test('returns only the unrestored credit on a full credit withdrawal and subtrac
   expect((await page.request.post(`/api/organizations/${organizationId}/members`, { data: { email: financeEmail, role: 'finance' } })).status()).toBe(200);
   const finance = { Authorization: `Bearer test:${financeEmail}` };
 
-  const source = await placeOrder(page.request, eventId, config, riderEmail, `credit-return-src-${eventId}`.slice(0, 64));
+  const source = await placeOrder(page.request, eventId, config, riderEmail, `credit-return-src-${eventId}`.slice(0, 64), undefined, 'RR-D23');
   expect(source.totalCents).toBe(5000);
   await pay(page.request, source.id, source.headers, `credit-return-src-pay-${source.id}`);
   const creditId = await issueCredit(page.request, eventUrl, finance, source.id, 'credit-return-full', 5000);
@@ -181,7 +181,7 @@ test('splits a mixed return by the original cash and credit shares', { tag: '@sm
   expect((await page.request.post(`/api/organizations/${organizationId}/members`, { data: { email: financeEmail, role: 'finance' } })).status()).toBe(200);
   const finance = { Authorization: `Bearer test:${financeEmail}` };
 
-  const source = await placeOrder(page.request, eventId, config, riderEmail, `mixed-return-src-${eventId}`.slice(0, 64));
+  const source = await placeOrder(page.request, eventId, config, riderEmail, `mixed-return-src-${eventId}`.slice(0, 64), undefined, 'RR-D23');
   expect(source.totalCents).toBe(5000);
   await pay(page.request, source.id, source.headers, `mixed-return-src-pay-${source.id}`);
   const creditId = await issueCredit(page.request, eventUrl, finance, source.id, 'mixed-return-credit', 2000);
