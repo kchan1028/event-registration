@@ -18,7 +18,7 @@ import { dayHue, Field, Icon, IntInput, Pending, ThemeToggle } from './ui';
 import { AccountMenu, SignInPrompt, useSession } from './auth';
 import { retainCheckoutFocus, setRegisterActive } from './checkoutFocus';
 import { useLoad } from './useLoad';
-import { CheckoutRecoveryHelp, RaceDayReadinessHelp } from './RiderHelp';
+import { CheckoutRecoveryHelp, JuniorRegistrationHelp, RaceDayReadinessHelp } from './RiderHelp';
 import { RiderTransferOfferControl } from './RiderTransferOffer';
 import { WithdrawalRequestControl } from './WithdrawalRequest';
 import { CreditDeferralControl } from './CreditDeferral';
@@ -1338,6 +1338,7 @@ function DetailsStep({ config, draft, update, goTo, kiosk }: { config: EventConf
       {needsGuardian && (
         <fieldset className="subfields guardian">
           <legend>Parent or guardian (required)</legend>
+          {!kiosk && <JuniorRegistrationHelp />}
           <p className="muted small">The rider's racing age is 18 or under, or a junior entry is in this order, so a parent or guardian signs the waiver for the rider.</p>
           <div className="form-row">
             <Field label="Guardian name" id={FIELD_IDS['guardian.name']} error={errors['guardian.name']}>
@@ -1544,6 +1545,7 @@ function Waiver({ ev, draft, update, goTo, setEvent, selfRegistrationIdentity }:
           </label>
         </fieldset>
       ))}
+      {needsGuardian && selfRegistrationIdentity && <JuniorRegistrationHelp />}
       <fieldset className="subfields" disabled={!w.read || busy || !!draft.pendingReservation}>
         <legend>{needsGuardian ? 'Signature of parent or guardian' : 'Your signature'}</legend>
         {!w.read && <p className="muted small">Scroll to the end of the waiver, or tick the box above, to sign.</p>}

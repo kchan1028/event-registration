@@ -27,3 +27,18 @@ export function RaceDayReadinessHelp() {
     </details>
   );
 }
+
+export function JuniorRegistrationHelp() {
+  return (
+    <details className="note small">
+      <summary>Help registering a junior rider</summary>
+      <p>Enter the junior’s rider details. The parent or guardian fills in their own contact details and signs the waiver.</p>
+      <ul>
+        <li>Use the junior’s name in <strong>Racer details</strong> and the guardian’s name and email in <strong>Parent or guardian</strong>.</li>
+        <li>The guardian reads the waiver and any extra race terms, then types their own full name as entered in <strong>Guardian name</strong>.</li>
+        <li>After checkout, check the entry on the receipt for <strong>Guardian signature recorded</strong>.</li>
+      </ul>
+      <p>If you need help, contact the organizer listed for the event.</p>
+    </details>
+  );
+}
