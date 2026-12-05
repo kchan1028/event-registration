@@ -94,6 +94,7 @@ This describes the database the local build uses today. It covers tables, relati
 | 79 | `saved_registration_views`: a view can belong to an organization instead of one event |
 | 80 | `rider_transfers`: a rider's offer to hand a paid order to another person, and on acceptance the replaced rider details |
 | 81 | `rider_transfers` records the publication and terms the recipient accepted, and a `seq` that orders transfers |
+| 82 | `adult_rider_reporting_links` stores organization-scoped links and unlink history for adult reporting identities |
 | 66 | `omnium_nomination_reviews`: an organizer's accept or decline, with a reason, of an order's omnium nomination; append-only |
 | 65 | `organization_templates`: an organization's saved event setups, frozen snapshots of a published version, versioned by name |
 
@@ -852,6 +853,10 @@ Start-list locks (migration 8). The organizer locks a race's start list when sen
 | `race_id` | Race ID inside the event configuration. Indexed with `event_id` and `locked_at` |
 | `snapshot_version` | The `start_list_snapshots.version` that was locked |
 | `locked_at` | |
+
+### adult_rider_reporting_links
+
+Each row records one pair of account IDs in one organization. The IDs must be distinct and stored in byte order. The partial unique index allows one active row per organization and pair. Removing a link sets `unlinked_by` and `unlinked_at` together and retains the original `linked_by` and `linked_at`. A later link creates a new row. Account references preserve the identities and actors in the audit record. The table stores no order, payment, waiver, bib, or check-in data. Staff actions and report reads remain Planned.
 
 ### rider_links
 

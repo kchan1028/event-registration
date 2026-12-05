@@ -559,3 +559,31 @@ it('adds deferral requests and decline records to a database with credit storage
     await db.close();
   }
 });
+
+it('scopes adult reporting links to an organization and retains inactive links', async () => {
+  const db = openDb(await testDatabaseUrl());
+  try {
+    await db.run(`INSERT INTO organizations(id, name, created_at)
+      VALUES ('link_club_a', 'Fictional Club A', now()), ('link_club_b', 'Fictional Club B', now())`);
+    await db.run(`INSERT INTO accounts(id, provider_user_id, email, created_at)
+      VALUES ('link_a', 'link_a', 'adult-a@example.test', now()),
+             ('link_b', 'link_b', 'adult-b@example.test', now()),
+             ('link_staff', 'link_staff', 'staff@example.test', now())`);
+    const link = (id: string, organization: string, first = 'link_a', second = 'link_b') => db.run(`
+      INSERT INTO adult_rider_reporting_links(id, organization_id, first_account_id, second_account_id, linked_by, linked_at)
+      VALUES ($1, $2, $3, $4, 'link_staff', now())
+    `, [id, organization, first, second]);
+    await expect(link('link_first', 'link_club_a')).resolves.toBe(1);
+    await expect(link('link_duplicate', 'link_club_a')).rejects.toMatchObject({ code: '23505' });
+    await expect(link('link_reversed', 'link_club_a', 'link_b', 'link_a')).rejects.toMatchObject({ code: '23514' });
+    await expect(link('link_other_org', 'link_club_b')).resolves.toBe(1);
+    await expect(db.run("UPDATE adult_rider_reporting_links SET unlinked_at = now() WHERE id = 'link_first'"))
+      .rejects.toMatchObject({ code: '23514' });
+    await db.run("UPDATE adult_rider_reporting_links SET unlinked_at = now(), unlinked_by = 'link_staff' WHERE id = 'link_first'");
+    await expect(link('link_again', 'link_club_a')).resolves.toBe(1);
+    expect(await db.get("SELECT unlinked_by FROM adult_rider_reporting_links WHERE id = 'link_first'"))
+      .toEqual({ unlinked_by: 'link_staff' });
+  } finally {
+    await db.close();
+  }
+});
