@@ -55,6 +55,6 @@ test('an owner opens Reports from the event rail and sees the summary and pace r
   await expect(page.getByRole('heading', { name: 'Reports', exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Reports', exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('heading', { name: 'Summary', exact: true })).toBeVisible();
-  await expect(page.getByText(/Loading registration pace/)).toHaveCount(0);
+  await expect(page.getByText('No published events from last year in this organization.')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Finance summary', exact: true })).toBeVisible();
 });
