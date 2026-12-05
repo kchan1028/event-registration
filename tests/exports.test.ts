@@ -58,7 +58,7 @@ describe('organizer exports', () => {
     const sun = order.entries.find((e) => e.categoryId === s.code('CR-M35-34'))!;
     expect((await s.app.inject({ method: 'POST', url: `/api/order-entries/${sat.id}/transfer`, payload: { toCategoryId: s.code('RR-D23'), reason: 'Prefers the domestic field' } })).statusCode).toBe(200);
     expect((await s.app.inject({ method: 'POST', url: `/api/order-entries/${sun.id}/withdraw`, payload: { reason: 'Injured' } })).statusCode).toBe(200);
-    await s.buy(['RR-D23'], false); // no money arrived: not in the ledger
+    await s.buy(['RR-M35-34'], false); // no money arrived: not in the ledger
 
     const { rows } = await s.download('ledger.csv');
     const [header, ...data] = rows;

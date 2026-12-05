@@ -78,8 +78,8 @@ describe('participant identity API', () => {
     const other = as('other-rider@participants.test');
     const first = await buy('RR-M35-34', rider, RIDER, true);
     const second = await buy('CR-M35-34', rider, RIDER, true);
-    const proxy = await buy('RR-M35-34', rider);
-    const otherAccount = await buy('CR-M35-34', other, RIDER, true);
+    const proxy = await buy('RR-M35-34', rider, { ...RIDER, email: 'proxy-rider@example.test' });
+    const otherAccount = await buy('CR-M35-34', other, { ...RIDER, email: 'other.rider@example.test' }, true);
 
     const groups = async () => {
       const response = await app.inject({ url: `/api/events/${eventId}/participant-groups` });
@@ -102,8 +102,8 @@ describe('participant identity API', () => {
     const sameContact = as('separate-account@participants.test');
     const first = await buy('RR-M35-34', rider);
     const second = await buy('CR-M35-34', rider);
-    const independent = await buy('CR-M35-34', sameContact);
-    const anotherRider = await buy('RR-M35-34', rider, { ...RIDER, firstName: 'Another' });
+    const independent = await buy('CR-M35-34', sameContact, { ...RIDER, email: 'independent.rider@example.test' });
+    const anotherRider = await buy('RR-M35-34', rider, { ...RIDER, firstName: 'Another', email: 'another.rider@example.test' });
     expect((await app.inject({
       method: 'POST',
       url: `/api/events/${eventId}/rider-identity/link`,

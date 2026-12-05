@@ -264,7 +264,7 @@ describe('atomic simulated cancellation', () => {
   });
   it('blocks live holds and routes a late payment to review after the hold expires and the race is cancelled', async () => {
     const s = await prepared();
-    const held = await s.app.inject({ method: 'POST', url: `/api/rider/events/${s.eventId}/orders`, payload: { clientRequestId: 'late-cancellation-order', categoryIds: [s.cat('RR-M35-34').id], rider: { ...s.order.rider, firstName: 'Late' }, waiver: { version: s.config.registration.waiverVersion, read: true, agreed: true, signatureName: 'Late Fictional', signerRole: 'rider' } } });
+    const held = await s.app.inject({ method: 'POST', url: `/api/rider/events/${s.eventId}/orders`, payload: { clientRequestId: 'late-cancellation-order', categoryIds: [s.cat('RR-M35-34').id], rider: { ...s.order.rider, firstName: 'Late', email: 'late.rider@example.test' }, waiver: { version: s.config.registration.waiverVersion, read: true, agreed: true, signatureName: 'Late Fictional', signerRole: 'rider' } } });
     expect(held.statusCode, held.body).toBe(201);
     const duplicate = (await testApp({ databaseUrl: s.databaseUrl, now: () => new Date('2027-03-01T18:00:00Z') })).app;
     const refusals = await Promise.all([s.execute(), duplicate.inject({ method: 'POST', url: `/api/events/${s.eventId}/cancellation-executions`, payload: input(s.plan.id) })]);
