@@ -555,6 +555,8 @@ The organizer settings browser test verifies that the transfer policy starts off
 
 Rider transfer browser tests use fictional sender and recipient sessions to verify that the private link opens the reviewed entries, acceptance moves the registration to the recipient receipt, and the closed link cannot be used again.
 
+The sender receipt browser test drops the response after the server cancels an offer. The receipt checks the saved status and stops showing the private link.
+
 ## 8. Keeping this plan current
 
 Every change reviews whether this plan needs updating, and updates it in the same pull request when the change introduces or modifies:

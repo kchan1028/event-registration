@@ -1383,3 +1383,34 @@ test('the private link copied from the receipt opens the named rider acceptance 
     await recipientContext.close();
   }
 });
+
+test('the sender receipt recovers after the server cancels an offer but the response is lost', async ({ baseURL, browser, page }) => {
+  const { eventId, eventUrl } = await publishedDemo(page.request);
+  await publishChange(page.request, eventUrl, (config) => {
+    config.registration.riderTransfersEnabled = true;
+    openRegistrationWindows(config);
+  });
+  const email = `transfer-recovery-${eventId}@example.test`;
+  const headers = { Authorization: `Bearer test:${email}` };
+  const paid = await placeOrder(page.request, eventId, await currentConfig(page.request, eventUrl), email, ['RR-M35-34'], true);
+  const offered = await offerTransfer(page.request, paid.id, headers);
+  expect(offered.status()).toBe(201);
+  const context = await browser.newContext({ baseURL, extraHTTPHeaders: headers });
+  try {
+    await context.addInitScript((account) => sessionStorage.setItem('cyclereg.test-session', account), email);
+    const rider = await context.newPage();
+    await rider.route(`**/api/rider/orders/${paid.id}/transfer/*/cancel`, async (route) => {
+      expect((await route.fetch()).ok()).toBe(true);
+      await route.abort();
+    });
+    await rider.goto(`/#/orders/${paid.id}`);
+    const panel = rider.getByRole('region', { name: 'Transfer registration' });
+    await expect(panel.getByRole('textbox', { name: 'Private transfer link' })).toBeVisible();
+    await panel.getByRole('button', { name: 'Cancel transfer offer' }).click();
+    await expect(panel.getByRole('textbox', { name: 'Private transfer link' })).toHaveCount(0);
+    await expect(panel.getByRole('button', { name: 'Create transfer offer' })).toBeEnabled();
+    expect((await transferStatus(page.request, paid.id, headers)).offer).toBeNull();
+  } finally {
+    await context.close();
+  }
+});
