@@ -130,10 +130,8 @@ test('a reporting link change is refused when the reviewed records are stale or 
   const linked = await page.request.post(links, { data: { orderNumbers, review: reviewed.review, action: 'link' } });
   expect(linked.status(), await linked.text()).toBe(200);
   expect(await linked.json()).toEqual({ linked: true });
-
-  // The old review no longer matches once the link exists, so a replay is refused.
-  const replay = await page.request.post(links, { data: { orderNumbers, review: reviewed.review, action: 'link' } });
-  expect(replay.status()).toBe(409);
+  const staleUnlink = await page.request.post(links, { data: { orderNumbers, review: reviewed.review, action: 'unlink' } });
+  expect(staleUnlink.status()).toBe(409);
   const again = await (await page.request.post(`${links}/preview`, { data: { orderNumbers } })).json();
   expect(again.linked).toBe(true);
   expect(again.review).not.toBe(reviewed.review);
