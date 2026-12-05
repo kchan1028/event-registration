@@ -17,11 +17,7 @@ test('staff can link and unlink adult riders in event reports while keeping both
   });
   expect(outsider.status()).toBe(404);
 
-  await page.goto(`/#/events/${eventId}/registrations`);
-  const panel = page.getByRole('region', { name: 'Duplicate adult riders' });
-  await panel.getByLabel('First order reference').fill(orderNumbers[0]);
-  await panel.getByLabel('Second order reference').fill(orderNumbers[1]);
-  await panel.getByRole('button', { name: 'Review rider records' }).click();
+  const panel = await reviewRiderRecords(page, eventId, orderNumbers);
   await expect(panel.getByRole('list', { name: 'Reviewed riders' })).toContainText('Sam Fictional');
   await expect(panel.getByRole('list', { name: 'Reviewed riders' })).toContainText('Samuel Fictional');
   await panel.getByRole('button', { name: 'Confirm reporting link' }).click();
@@ -43,6 +39,15 @@ test('staff can link and unlink adult riders in event reports while keeping both
   await expect(panel.getByRole('status')).toHaveText('Reporting link removed.');
   expect((await summary()).riders).toBe(before.riders);
 });
+
+async function reviewRiderRecords(page: Page, eventId: string, orderNumbers: [string, string]) {
+  await page.goto(`/#/events/${eventId}/registrations`);
+  const panel = page.getByRole('region', { name: 'Duplicate adult riders' });
+  await panel.getByLabel('First order reference').fill(orderNumbers[0]);
+  await panel.getByLabel('Second order reference').fill(orderNumbers[1]);
+  await panel.getByRole('button', { name: 'Review rider records' }).click();
+  return panel;
+}
 
 async function publishedEventWithAdultOrders(page: Page, riders: { email: string; firstName: string }[]) {
   const created = await page.request.post('/api/demo');
@@ -124,11 +129,7 @@ test('two orders from the same rider account cannot be linked and the panel show
   const sameAccount = await page.request.post(`${event}/adult-reporting-links/preview`, { data: { orderNumbers } });
   expect(sameAccount.status()).toBe(409);
 
-  await page.goto(`/#/events/${eventId}/registrations`);
-  const panel = page.getByRole('region', { name: 'Duplicate adult riders' });
-  await panel.getByLabel('First order reference').fill(orderNumbers[0]);
-  await panel.getByLabel('Second order reference').fill(orderNumbers[1]);
-  await panel.getByRole('button', { name: 'Review rider records' }).click();
+  const panel = await reviewRiderRecords(page, eventId, orderNumbers);
   await expect(panel.getByRole('alert')).toHaveText('These orders already use the same rider account.');
   await expect(panel.getByRole('list', { name: 'Reviewed riders' })).toHaveCount(0);
   await expect(panel.getByRole('button', { name: 'Review rider records' })).toBeEnabled();
@@ -149,12 +150,8 @@ test('the panel discards a review when a reference is edited and refuses a stale
     { email: `panel-a-${stamp}@example.test`, firstName: 'Riley' },
     { email: `panel-b-${stamp}@example.test`, firstName: 'Rilee' },
   ]);
-  await page.goto(`/#/events/${eventId}/registrations`);
-  const panel = page.getByRole('region', { name: 'Duplicate adult riders' });
+  const panel = await reviewRiderRecords(page, eventId, orderNumbers);
   const reviewed = panel.getByRole('list', { name: 'Reviewed riders' });
-  await panel.getByLabel('First order reference').fill(orderNumbers[0]);
-  await panel.getByLabel('Second order reference').fill(orderNumbers[1]);
-  await panel.getByRole('button', { name: 'Review rider records' }).click();
   await expect(reviewed).toContainText('Riley Fictional');
 
   await panel.getByLabel('Second order reference').fill(orderNumbers[1].slice(0, -1));
