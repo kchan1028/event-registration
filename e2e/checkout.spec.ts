@@ -1,3 +1,4 @@
+// @covers src/web/RiderHelp.tsx
 import AxeBuilder from '@axe-core/playwright';
 import { E2E_ORGANIZER, expect, test, type Page } from './fixtures';
 import { seedRegistrationCase } from './support/registration-case';
@@ -72,9 +73,13 @@ test('two races on one day: second-race discount, fees, signature errors, back n
 
   await page.getByRole('button', { name: 'Simulate a declined payment' }).click();
   await expect(page.getByRole('alert')).toContainText('declined');
+  await page.getByText('Help with an interrupted checkout', { exact: true }).click();
+  await expect(page.getByText('Check the status of your existing registration before starting another one.')).toBeVisible();
   await page.getByRole('button', { name: /Complete simulated payment \(\$59\.65\)/ }).click();
 
   await expect(page.getByRole('heading', { name: 'You’re entered' })).toBeVisible();
+  await page.getByText('Help getting ready for race day', { exact: true }).click();
+  await expect(page.getByText('Check the readiness list for each entry on this page before you race.')).toBeVisible();
   // The check-in code is also shown as a QR code for scanning at the check-in table.
   await expect(page.getByRole('img', { name: /QR code for check-in code/ })).toBeVisible();
   await expect(page.locator('.reg__meta')).toContainText(/order DEMO-/);
