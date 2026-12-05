@@ -17,6 +17,7 @@ it('issues one fictional credit to a confirmed self-registering rider and refuse
   const event = `/api/events/${eventId}`;
   const { config, revision } = (await app.inject({ url: event })).json<{ config: EventConfig; revision: number }>();
   config.registration.refundRules = REFUND_TEMPLATES.credit_only.rules;
+  config.categories.find((category) => category.timingCode === 'CR-M35-34')!.pricing.baseCents = 5000;
   const configured = await app.inject({ method: 'PUT', url: `${event}/config`, payload: { config, revision } });
   expect(configured.statusCode, configured.body).toBe(200);
   expect((await publishReviewed(app, event, { acknowledgeWarnings: true })).statusCode).toBe(200);
@@ -26,11 +27,11 @@ it('issues one fictional credit to a confirmed self-registering rider and refuse
     team: '', racingAge: 40, licenseCategory: '3', licenseType: 'annual', competitionClass: 'men',
     collegiateDivision: null, guardian: null, emergencyContact: { name: 'Fictional Contact', phone: '555-555-0180' },
   };
-  const hold = (clientRequestId: string, targetEventId = eventId, target = config, creditId?: string) => app.inject({
+  const hold = (clientRequestId: string, targetEventId = eventId, target = config, creditId?: string, code = creditId ? 'RR-D23' : 'RR-M35-34') => app.inject({
     method: 'POST', url: `/api/rider/events/${targetEventId}/orders`, headers,
     payload: {
       clientRequestId, selfRegistrationConfirmed: true, creditId,
-      categoryIds: [target.categories.find((category) => category.timingCode === 'RR-M35-34')!.id], rider: person,
+      categoryIds: [target.categories.find((category) => category.timingCode === code)!.id], rider: person,
       waiver: { version: target.registration.waiverVersion, read: true, agreed: true, signatureName: 'Fictional Rider', signerRole: 'rider' },
     },
   });
@@ -117,7 +118,7 @@ it('issues one fictional credit to a confirmed self-registering rider and refuse
     const secondIssue = await issue({ ...payload, requestId: 'second-demo-credit', cents: 2000 }, finance);
     expect(secondIssue.statusCode).toBe(201);
     const secondCreditId = secondIssue.json().id as string;
-    const mixed = await hold('credit-mixed-decline', eventId, config, secondCreditId);
+    const mixed = await hold('credit-mixed-decline', eventId, config, secondCreditId, 'CR-M35-34');
     expect(mixed.statusCode, mixed.body).toBe(201);
     expect(mixed.json().creditAllocation).toMatchObject({ reservedCents: 2000, cashPortionCents: 3000 });
     const mixedOrderId = mixed.json().id as string;
@@ -136,7 +137,7 @@ it('issues one fictional credit to a confirmed self-registering rider and refuse
     });
     expect(latePayment.statusCode).toBe(409);
     expect(latePayment.json().error).toContain('Start checkout again');
-    const retry = await hold('credit-after-release', eventId, config, secondCreditId);
+    const retry = await hold('credit-after-release', eventId, config, secondCreditId, 'CR-M35-34');
     expect(retry.statusCode, retry.body).toBe(201);
     const mixedPaid = await app.inject({
       method: 'POST', url: `/api/orders/${retry.json().id}/payment`, headers,
@@ -180,10 +181,11 @@ it('issues one fictional credit to a confirmed self-registering rider and refuse
     // A failed credit order saved before declines cancelled it still holds its credit; it must read as closed.
     const legacyIssue = await issue({ ...payload, requestId: 'legacy-failed-credit', cents: 700 }, finance);
     expect(legacyIssue.statusCode, legacyIssue.body).toBe(201);
-    const legacy = await hold('credit-legacy-failed', eventId, config, legacyIssue.json().id);
+    const legacy = await hold('credit-legacy-failed', eventId, config, legacyIssue.json().id, 'CR-M35-34');
     expect(legacy.statusCode, legacy.body).toBe(201);
     await db.run(`UPDATE orders SET status = 'payment_failed' WHERE id = $1`, [legacy.json().id]);
     expect((await app.inject({ url: `/api/orders/${legacy.json().id}`, headers })).json()).toMatchObject({ creditCheckoutEnded: true });
+    expect((await app.inject({ method: 'POST', url: `/api/orders/${legacy.json().id}/cancel`, headers })).statusCode).toBe(200);
 
     // When the hold (and so the credit reservation) runs out, the order reads as ended and cannot be paid.
     const thirdIssue = await issue({ ...payload, requestId: 'third-demo-credit', cents: 1000 }, finance);
@@ -196,7 +198,7 @@ it('issues one fictional credit to a confirmed self-registering rider and refuse
     expect(checkoutList.map((c) => c.id)).toContain(thirdIssue.json().id);
     expect(checkoutList.map((c) => c.id)).not.toContain(restricted.json().id);
     expect(((await app.inject({ url: '/api/rider/demo-credits', headers })).json() as { id: string }[]).map((c) => c.id)).toContain(restricted.json().id);
-    const lapsing = await hold('credit-hold-lapses', eventId, config, thirdIssue.json().id);
+    const lapsing = await hold('credit-hold-lapses', eventId, config, thirdIssue.json().id, 'CR-M35-34');
     expect(lapsing.statusCode, lapsing.body).toBe(201);
     expect(lapsing.json().creditAllocation).toMatchObject({ reservedCents: 1000, reservedUntil: lapsing.json().holdExpiresAt });
     now = new Date(now.getTime() + 11 * 60_000);
@@ -232,7 +234,7 @@ it('issues one fictional credit to a confirmed self-registering rider and refuse
       .rejects.toMatchObject({ status: 422 });
     expect(await db.get('SELECT expires_at FROM rider_credits WHERE id = $1', [creditId]))
       .toEqual({ expires_at: '2027-03-01T19:00:00.000Z' });
-    const afterExpiry = await hold('after-original-credit-expiry', eventId, config, creditId);
+    const afterExpiry = await hold('after-original-credit-expiry', eventId, config, creditId, 'CR-M35-34');
     expect(afterExpiry.statusCode, afterExpiry.body).toBe(422);
     expect(afterExpiry.json().error).toBe('This credit has expired.');
     const balance = await app.inject({ url: '/api/rider/demo-credits', headers });

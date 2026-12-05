@@ -51,7 +51,7 @@ describe('cancellation execution financial preflight', () => {
   it('takes multiple order refund-request locks in sorted order before evaluating eligibility', async () => {
     const s = await setup(); await s.pay();
     const second = await s.app.inject({ method: 'POST', url: `/api/rider/events/${s.eventId}/orders`, payload: {
-      clientRequestId: 'second-preflight-order', categoryIds: [s.cat('RR-M35-34').id], rider: { ...s.order.rider, firstName: 'Second' },
+      clientRequestId: 'second-preflight-order', categoryIds: [s.cat('RR-M35-34').id], rider: { ...s.order.rider, firstName: 'Second', email: 'second.rider@example.test' },
       waiver: { version: s.config.registration.waiverVersion, read: true, agreed: true, signatureName: 'Second Fictional', signerRole: 'rider' },
     } });
     expect(second.statusCode, second.body).toBe(201);

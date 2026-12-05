@@ -99,13 +99,13 @@ describe('support-approved profile claims', () => {
     const eventUrl = `/api/events/${adultEventId}`;
     await publishReviewed(s.app, eventUrl, { acknowledgeWarnings: true }, as(ORGANIZER));
     const { config } = (await s.call(ORGANIZER, 'GET', eventUrl)).json();
-    const category = config.categories.find((row: { timingCode: string }) => row.timingCode === 'RR-M35-34');
-    const placeAdult = async (clientRequestId: string, selfRegistrationConfirmed: boolean) => {
+    const placeAdult = async (clientRequestId: string, selfRegistrationConfirmed: boolean, code = 'RR-M35-34') => {
+      const category = config.categories.find((row: { timingCode: string }) => row.timingCode === code);
       const response = await s.call(RIDER, 'POST', `/api/rider/events/${adultEventId}/orders`, {
         clientRequestId,
         selfRegistrationConfirmed,
         categoryIds: [category.id],
-        rider: { ...s.body.rider, firstName: 'Adult', racingAge: 40, licenseCategory: '3', email: RIDER, guardian: null },
+        rider: { ...s.body.rider, firstName: 'Adult', racingAge: 40, licenseCategory: '3', email: selfRegistrationConfirmed ? RIDER : 'proxy-rider@example.test', guardian: null },
         waiver: { ...s.body.waiver, signatureName: 'Adult Fictional', signerRole: 'rider' },
       });
       expect(response.statusCode, response.body).toBe(201);
@@ -117,10 +117,10 @@ describe('support-approved profile claims', () => {
     expect(approval.statusCode, approval.body).toBe(200);
     const { claimId } = approval.json();
 
-    const linked = await placeAdult('adult-with-one-claim', true);
+    const linked = await placeAdult('adult-with-one-claim', true, 'RR-D23');
     expect(linked.selfRegistrationConfirmed).toBe(true);
     expect(linked).not.toHaveProperty('adultHistoryClaimId');
-    const proxy = await placeAdult('adult-for-someone-else', false);
+    const proxy = await placeAdult('adult-for-someone-else', false, 'CR-M35-34');
     expect(await placeAdult('adult-before-claim', true)).toEqual(beforeClaim);
 
     const secondJunior = await s.call(SECOND, 'POST', `/api/rider/events/${s.eventId}/orders`, {
@@ -135,7 +135,7 @@ describe('support-approved profile claims', () => {
     });
     expect(secondApproval.statusCode, secondApproval.body).toBe(200);
 
-    const ambiguous = await placeAdult('adult-with-duplicate-claims', true);
+    const ambiguous = await placeAdult('adult-with-duplicate-claims', true, 'CR-M35-34');
     expect(ambiguous.selfRegistrationConfirmed).toBe(true);
     expect(await placeAdult('adult-with-one-claim', false)).toEqual(linked);
     for (const who of [PARENT, SECOND, VIEWER]) {
@@ -222,8 +222,8 @@ describe('support-approved profile claims', () => {
     });
 
     const { config } = (await s.call(ORGANIZER, 'GET', `/api/events/${s.eventId}`)).json();
-    const adultCategory = config.categories.find((row: { timingCode: string }) => row.timingCode === 'RR-M35-34').id;
-    const placeAdult = async (clientRequestId: string) => {
+    const placeAdult = async (clientRequestId: string, code = 'RR-M35-34') => {
+      const adultCategory = config.categories.find((row: { timingCode: string }) => row.timingCode === code).id;
       const response = await s.call(RIDER, 'POST', `/api/rider/events/${s.eventId}/orders`, {
         clientRequestId,
         selfRegistrationConfirmed: true,
@@ -274,7 +274,7 @@ describe('support-approved profile claims', () => {
     const before = await evidence();
     expect(replay.json()).toEqual((await review()).json());
     expect(await evidence()).toEqual(before);
-    const ambiguous = await placeAdult('adult-after-duplicate-claim-review');
+    const ambiguous = await placeAdult('adult-after-duplicate-claim-review', 'RR-D23');
     expect(ambiguous.selfRegistrationConfirmed).toBe(true);
     const paid = await s.call(RIDER, 'POST', `/api/orders/${ambiguous.id}/payment`, {
       attemptId: 'duplicate-review-payment', outcome: 'success',
@@ -312,12 +312,12 @@ describe('support-approved profile claims', () => {
       createdAt.set(body.id, body.createdAt);
       return body.id;
     };
-    const createAdult = async (ref: string, selfRegistrationConfirmed: boolean, eventId = s.eventId) => {
+    const createAdult = async (ref: string, selfRegistrationConfirmed: boolean, eventId = s.eventId, code = 'RR-M35-34') => {
       const { config } = (await s.call(ORGANIZER, 'GET', `/api/events/${eventId}`)).json();
-      const adult = config.categories.find((row: { timingCode: string }) => row.timingCode === 'RR-M35-34');
+      const adult = config.categories.find((row: { timingCode: string }) => row.timingCode === code);
       const response = await s.call(RIDER, 'POST', `/api/rider/events/${eventId}/orders`, {
         clientRequestId: ref, categoryIds: [adult.id], selfRegistrationConfirmed,
-        rider: { ...s.body.rider, firstName: 'Adult', racingAge: 40, licenseCategory: '3', email: RIDER, guardian: null },
+        rider: { ...s.body.rider, firstName: 'Adult', racingAge: 40, licenseCategory: '3', email: selfRegistrationConfirmed ? RIDER : 'history-proxy@example.test', guardian: null },
         waiver: { ...s.body.waiver, version: config.registration.waiverVersion, signatureName: 'Adult Fictional', signerRole: 'rider' },
       });
       expect(response.statusCode, response.body).toBe(201);
@@ -368,16 +368,16 @@ describe('support-approved profile claims', () => {
     const unclaimedSame = await createAdult('before-staff-history-claim-same-org', true, sameEventId);
     const juniorSame = await createJunior('staff-history-junior-same-org', sameEventId);
     expect((await s.approve()).statusCode).toBe(200);
-    const anchor = await createAdult('staff-history-anchor', true);
+    const anchor = await createAdult('staff-history-anchor', true, s.eventId, 'RR-D23');
     const proxy = await createAdult('staff-history-proxy', false);
-    const held = await createAdult('staff-history-unpaid', true);
+    const held = await createAdult('staff-history-unpaid', true, s.eventId, 'CR-M35-34');
     const otherEvent = (await s.call(ORGANIZER, 'POST', '/api/demo')).json().eventId;
     expect(otherEvent).not.toBe(s.eventId);
     await publishReviewed(s.app, `/api/events/${otherEvent}`, { acknowledgeWarnings: true }, as(ORGANIZER));
     const otherOrder = await createAdult('staff-history-other-event', true, otherEvent);
-    const sameOrder = await createAdult('staff-history-same-org', true, sameEventId);
+    const sameOrder = await createAdult('staff-history-same-org', true, sameEventId, 'RR-D23');
     const sameProxy = await createAdult('staff-history-proxy-same-org', false, sameEventId);
-    const sameHeld = await createAdult('staff-history-same-org-unpaid', true, sameEventId);
+    const sameHeld = await createAdult('staff-history-same-org-unpaid', true, sameEventId, 'CR-M35-34');
     for (const orderId of [s.order.id, earlier, unclaimedSame, juniorSame, anchor, proxy, otherOrder, sameOrder, sameProxy]) {
       const payment = await s.call(RIDER, 'POST', `/api/orders/${orderId}/payment`, { attemptId: `staff-history-${orderId}`, outcome: 'success' });
       expect(payment.statusCode, payment.body).toBe(200);

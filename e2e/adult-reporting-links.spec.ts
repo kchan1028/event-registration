@@ -49,7 +49,7 @@ async function reviewRiderRecords(page: Page, eventId: string, orderNumbers: [st
   return panel;
 }
 
-async function publishedEventWithAdultOrders(page: Page, riders: { email: string; firstName: string }[]) {
+async function publishedEventWithAdultOrders(page: Page, riders: { email: string; firstName: string; categoryCode?: string }[]) {
   const created = await page.request.post('/api/demo');
   expect(created.status()).toBe(201);
   const { eventId } = await created.json();
@@ -57,9 +57,9 @@ async function publishedEventWithAdultOrders(page: Page, riders: { email: string
   expect((await page.request.delete(`${event}/test-entries`)).status()).toBe(200);
   expect((await publishReviewed(page.request, event, { acknowledgeWarnings: true })).status()).toBe(200);
   const { config } = await (await page.request.get(event)).json();
-  const category = config.categories.find((row: { timingCode: string }) => row.timingCode === 'RR-M35-34');
   const orderNumbers: string[] = [];
-  for (const [index, { email, firstName }] of riders.entries()) {
+  for (const [index, { email, firstName, categoryCode = 'RR-M35-34' }] of riders.entries()) {
+    const category = config.categories.find((row: { timingCode: string }) => row.timingCode === categoryCode);
     const headers = { Authorization: `Bearer test:${email}` };
     const order = await page.request.post(`/api/rider/events/${eventId}/orders`, { headers, data: {
       clientRequestId: `reporting-guard-${index}-${eventId}`,
@@ -124,7 +124,7 @@ test('two orders from the same rider account cannot be linked and the panel show
   const email = `guard-same-${Date.now()}@example.test`;
   const { eventId, event, orderNumbers } = await publishedEventWithAdultOrders(page, [
     { email, firstName: 'Jordan' },
-    { email, firstName: 'Jordan' },
+    { email, firstName: 'Jordan', categoryCode: 'RR-D23' },
   ]);
   const sameAccount = await page.request.post(`${event}/adult-reporting-links/preview`, { data: { orderNumbers } });
   expect(sameAccount.status()).toBe(409);

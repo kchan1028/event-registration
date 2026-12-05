@@ -12,15 +12,14 @@ test('organizers can open confirmed participant history for the current event', 
   const registrationsUrl = `/#/events/${eventId}/registrations`;
   expect((await publishReviewed(page.request, eventUrl, { acknowledgeWarnings: true })).status()).toBe(200);
   const { config } = await (await page.request.get(eventUrl)).json();
-  const category = config.categories.find((row: { timingCode: string }) => row.timingCode === 'RR-M35-34');
-  const createOrder = async (ref: string, selfRegistrationConfirmed: boolean, paid = true) => {
+  const createOrder = async (ref: string, selfRegistrationConfirmed: boolean, paid = true, code = 'RR-M35-34') => {
     const result = await page.request.post(`/api/rider/events/${eventId}/orders`, {
       data: {
         clientRequestId: `organizer-history-${ref}`,
-        categoryIds: [category.id],
+        categoryIds: [config.categories.find((row: { timingCode: string }) => row.timingCode === code).id],
         selfRegistrationConfirmed,
         rider: {
-          firstName: 'Sam', lastName: 'Fictional', email: 'rider@example.test', team: '',
+          firstName: 'Sam', lastName: 'Fictional', email: selfRegistrationConfirmed ? 'rider@example.test' : 'history-proxy@example.test', team: '',
           racingAge: 40, licenseCategory: '3', licenseType: 'annual', competitionClass: 'men',
           collegiateDivision: null, guardian: null,
           emergencyContact: { name: 'Pat Fictional', phone: '555-555-0199' },
@@ -41,9 +40,9 @@ test('organizers can open confirmed participant history for the current event', 
     return order;
   };
   const first = await createOrder('first', true);
-  const anchor = await createOrder('anchor', true);
+  const anchor = await createOrder('anchor', true, true, 'RR-D23');
   const proxy = await createOrder('proxy', false);
-  const held = await createOrder('held', true, false);
+  const held = await createOrder('held', true, false, 'CR-M35-34');
   const historyUrl = `${eventUrl}/orders/${anchor.id}/participant-history`;
 
   let requests = 0;
