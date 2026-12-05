@@ -34,6 +34,8 @@ test('event reports show registration counts and reserve finance reports for led
       } else {
         await expect(reportPage.getByRole('heading', { name: 'Summary', exact: true })).toBeVisible();
         await expect(reportPage.getByRole('link', { name: 'Reports', exact: true })).toHaveAttribute('aria-current', 'page');
+        await reportPage.locator('summary', { hasText: 'Registration pace' }).click();
+        await expect(reportPage.getByText('No published events from last year in this organization.')).toBeVisible();
       }
       await expect(reportPage.getByRole('button', { name: 'Download finance summary (CSV)' })).toHaveCount(role === 'finance' ? 1 : 0);
       expect((await context.request.get(`${event}/exports/finance-summary.csv`)).status()).toBe(role === 'finance' ? 200 : 403);
@@ -55,6 +57,7 @@ test('an owner opens Reports from the event rail and sees the summary and pace r
   await expect(page.getByRole('heading', { name: 'Reports', exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Reports', exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('heading', { name: 'Summary', exact: true })).toBeVisible();
+  await page.locator('summary', { hasText: 'Registration pace' }).click();
   await expect(page.getByText('No published events from last year in this organization.')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Finance summary', exact: true })).toBeVisible();
 });
