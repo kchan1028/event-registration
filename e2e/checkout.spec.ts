@@ -781,7 +781,7 @@ test('organizer checks the rider’s pending reservation by exact reference', as
 
   // Keys the checkout API accepts as sent: surrounding spaces are part of the key.
   for (const [spaced, firstName] of [[' spaced-reference-0001 ', 'Avery'], ['        ', 'Blair']] as const) {
-    const saved = await page.request.post(`/api/rider/events/${eventId}/orders`, { data: { ...(attempts[0] as object), clientRequestId: spaced, rider: { ...(attempts[0] as { rider: object }).rider, firstName }, waiver: { ...(attempts[0] as { waiver: object }).waiver, signatureName: `${firstName} Demo` } } });
+    const saved = await page.request.post(`/api/rider/events/${eventId}/orders`, { data: { ...(attempts[0] as object), clientRequestId: spaced, rider: { ...(attempts[0] as { rider: object }).rider, firstName, email: firstName.toLowerCase() + '@example.test' }, waiver: { ...(attempts[0] as { waiver: object }).waiver, signatureName: `${firstName} Demo` } } });
     expect(saved.status()).toBe(201);
     await staffReference.fill(spaced);
     await check.click();

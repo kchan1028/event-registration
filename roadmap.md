@@ -537,6 +537,8 @@ Exit gate: No critical integrity failures, financial reconciliation is complete,
 
 ## Phase 5 — Prove a two-day weekend and handoff
 
+The [duplicate category entry fix](https://github.com/kchan1028/event-registration/issues/677) applies during checkout and payment confirmation.
+
 Verify the local deliverables with fictional data. A live weekend requires a separate decision to reopen Phase 4.
 
 Deliverables:

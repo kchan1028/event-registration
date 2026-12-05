@@ -23,6 +23,7 @@ import type { RegistrationAccess } from '../shared/juniors';
 import type { Db } from './db';
 import { cancellationClosed, publicCancellationStatus, requireCancellationOpen } from './cancellationClosure';
 import { eventLock, HttpError, type Repo } from './repo';
+import { DUPLICATE_RIDER_ENTRY, hasLiveRiderEntry } from './liveRiderEntry';
 
 /**
  * Checkout: atomic holds, payment fulfillment, and organizer review.
@@ -604,6 +605,9 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
           throw new HttpError(422, 'Self-registration can only be confirmed for a signed-in adult registering without a guardian. Nothing was held.');
         }
         const selfRegistrationAccountId = input.selfRegistrationConfirmed ? accountId : null;
+        if (await hasLiveRiderEntry(db, {
+          eventId, categoryIds: input.categoryIds, at: nowIso(), accountId: selfRegistrationAccountId, rider,
+        })) throw new HttpError(409, DUPLICATE_RIDER_ENTRY);
         // Per-category questions and waiver addenda (product.md 1a).
         const submitted = orderExtrasSchema.parse(input.extras ?? {});
         const extraProblems = checkExtras(config, input.categoryIds, submitted);
@@ -758,7 +762,8 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
         let redeemedCredit = 0;
         let next: OrderStatus = status;
 
-        const closed = await cancellationClosed(db, row.event_id, (await repo.getPublished(row.event_id)).config, (await entryRows(orderId)).map((e) => e.category_id));
+        const categoryIds = (await entryRows(orderId)).map((entry) => entry.category_id);
+        const closed = await cancellationClosed(db, row.event_id, (await repo.getPublished(row.event_id)).config, categoryIds);
         if (usesCredit && closed && outcome === 'success') throw new HttpError(409, 'A selected race was cancelled. Cancel this order to release your credit.');
         if (outcome !== 'failure' && status !== 'confirmed' && closed) {
           next = 'needs_attention'; // A late payment never reopens an organizer-cancelled scope.
@@ -777,13 +782,11 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
         } else {
           // expired: try to take the places again, all or nothing.
           const config = await repo.getVersion(row.event_id, row.published_version);
-          const own = await entryRows(orderId);
-          const ids = own.map((e) => e.category_id);
           const riderRef = await repo.riderRef(orderId);
           // The hold ended, so the order needs places again: windows must still be open and every place free.
           const nowLocal = localNow(config.event.timeZone, clock());
           const windowsOpen =
-            !enforcesWindows(config) || ids.every((id) => { const c = config.categories.find((x) => x.id === id); return !c || windowState(c, nowLocal) === 'open'; });
+            !enforcesWindows(config) || categoryIds.every((id) => { const c = config.categories.find((x) => x.id === id); return !c || windowState(c, nowLocal) === 'open'; });
           // A live offer behind this order reserves its own place; don't count it against the rider.
           const ownOffer = (await db.all<{ id: string }>(`SELECT id FROM waitlist_entries WHERE order_id = $1`, [orderId])).map((r) => r.id);
           // The coupon's reservation ended with the hold; it confirms only if the cap and the rider's limit still have room.
@@ -795,7 +798,14 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
             !couponRow ||
             ((couponRow.max_redemptions === null || (await coupons.usedCount(row.coupon_id!)) < couponRow.max_redemptions) &&
               (couponRow.max_per_rider === null || (await coupons.riderUsedCount(row.coupon_id!, row.rider_json, orderId)) < couponRow.max_per_rider));
-          next = windowsOpen && couponRoom && (await admitAll(config, row.event_id, ids, riderRef, ownOffer)).ok ? 'confirmed' : 'needs_attention';
+          next = windowsOpen && couponRoom && (await admitAll(config, row.event_id, categoryIds, riderRef, ownOffer)).ok ? 'confirmed' : 'needs_attention';
+        }
+
+        if (next === 'confirmed' && status !== 'confirmed' && await hasLiveRiderEntry(db, {
+          eventId: row.event_id, orderId, categoryIds, at: t, accountId: row.self_registration_account_id, rider: row.rider_json,
+        })) {
+          if (source.provider === 'simulated') throw new HttpError(409, DUPLICATE_RIDER_ENTRY);
+          next = 'needs_attention';
         }
 
         if (next !== row.status) {
