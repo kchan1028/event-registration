@@ -539,7 +539,7 @@ Acceptance: a walk-up rider can register, satisfy or be routed for required chec
 
 ### 7. Self-service help and guidance
 
-Status: Proposed (November 16, 2026). Nothing in this section is built or committed beyond the screen copy fixes already in the local build. Delivery order is in [roadmap.md](roadmap.md#self-service-help).
+Status: Two rider guides are Implemented locally. Checkout recovery is available during checkout and on unfinished orders. Race-day readiness is available on receipts with an active confirmed entry. Delivery order is in [roadmap.md](roadmap.md#self-service-help).
 
 The goal is that a rider, parent, or volunteer can tell what to do next, finish a key task, and recover from a problem without contacting the organizer. Help is a fallback: before writing help for a confusing step, first try a clearer label, a simpler step, or a better message on the screen itself. Add help only when the screen cannot carry the explanation.
 
@@ -648,7 +648,7 @@ Every task guide has these parts, in this order:
 | Responsibility | Owner |
 |---|---|
 | Screen copy, error messages, and empty states | Author of the change, reviewed by the other agent under the [cross-agent review](CONTRIBUTING.md) rules |
-| Task guides and FAQs | Help content owner (unassigned; see the [open question](#self-service-help-ownership-and-scope-decision)) |
+| Task guides and FAQs | Project owner for the two rider guides ([scope decision](#self-service-help-ownership-and-scope-decision)) |
 | Event-specific rules and support contact | The event's organizer and support owner |
 | Accuracy review when a workflow changes | Author of that change, in the same pull request |
 
@@ -1112,7 +1112,7 @@ At phone widths (640 CSS pixels and below), show each rider’s name, snapshot s
 
 ### Self-service help ownership and scope decision
 
-Open, raised November 16, 2026; owner: project owner (help content owner unassigned). Who owns task guides and FAQs, which tasks get guides first, and where help lives (inside the app, public pages, or both)? Why it matters: [Self-service help](#7-self-service-help-and-guidance) requires one owner per topic, and the first guides should follow evidence rather than guesses. Provisional assumption: the project owner owns help content until someone else is named; the first candidates are the rider tasks in that section's evidence table; help ships inside the app first, because no public pages exist ([content guide](docs/content-guide.md)). Can proceed: clearer labels, error messages, and empty states on existing screens, under normal review. Blocked: publishing task guides or an FAQ, and choosing search or an assistant. Revisit after the Phase 1 usability sessions, or before the controlled pilot, whichever comes first.
+Resolved December 5, 2026 by the project owner. The first release covers checkout recovery and race-day readiness inside the app. The project owner owns both guides. Review checkout recovery when reservation retry, payment confirmation, or My registrations changes. Review race-day readiness when the receipt, waiver, license review, or check-in instructions change. The first review was December 5, 2026. Other topics and help discovery remain Proposed.
 
 ## Research baseline
 

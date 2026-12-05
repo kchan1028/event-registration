@@ -1,0 +1,29 @@
+export function CheckoutRecoveryHelp() {
+  return (
+    <details className="note small">
+      <summary>Help with an interrupted checkout</summary>
+      <p>Check the status of your existing registration before starting another one.</p>
+      <ul>
+        <li>If you see <strong>Retry reservation</strong>, use it from the same signed-in account. It checks whether your original request already held places.</li>
+        <li>If a payment was declined and the payment button is still available, retry from that order. If payment is still being confirmed, wait for the confirmation screen to update.</li>
+        <li>If you left checkout, open <a href="#/my-registrations">My registrations</a> to check the order. If a payment appears to have gone through but your entry is still missing, contact the event organizer before paying again.</li>
+      </ul>
+      <p>If you need help, contact the organizer listed for your event. Share the reservation reference or order number if you have it.</p>
+    </details>
+  );
+}
+
+export function RaceDayReadinessHelp() {
+  return (
+    <details className="note small">
+      <summary>Help getting ready for race day</summary>
+      <p>Check the readiness list for each entry on this page before you race.</p>
+      <ul>
+        <li>If your license needs review, bring your license to the registration desk and ask staff to review it.</li>
+        <li>If a waiver or guardian signature is missing, ask the organizer how to complete it before check-in.</li>
+        <li>Bring the check-in code shown above so staff can find your registration.</li>
+      </ul>
+      <p>If you are unsure what to bring, contact the organizer listed for your event and include your order number.</p>
+    </details>
+  );
+}

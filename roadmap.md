@@ -31,7 +31,7 @@ Status values: Planned, In progress, Implemented, Verified, Blocked. Closed for 
 | Phase 1: Test the experience without live money | Verified locally (November 29, 2026) | Automated exit gate passed. See the [technical close-out evidence](#phase-1--test-the-experience-without-live-money). |
 | Phase 2: Build the registration core | Verified locally (November 29, 2026) | Previewed withdrawal approval and the [automated local exit gate](#local-exit-gate-and-evidence) passed. |
 | Phase 3: Make race day operable | Verified locally (November 29, 2026) | Automated race-day, continuity, and support checks passed. See the [Phase 3 exit evidence](#rehearsals-and-exit-evidence). |
-| Self-service help and guidance | Proposed (November 16, 2026) | Not committed. Three help stages are mapped onto the phases below in [Self-service help](#self-service-help). Requirements: [product.md](product.md#7-self-service-help-and-guidance). Owner and first topics are an [open decision](product.md#self-service-help-ownership-and-scope-decision). |
+| Self-service help and guidance | First rider guides Implemented locally | Checkout recovery and race-day readiness are in the app. The project owner owns both topics. See [Self-service help](#self-service-help). |
 | Phase 4: Run a controlled live pilot | Closed for local scope | Live pilot canceled. No live readiness or operational acceptance recorded. |
 | Phase 5: Prove a two-day weekend and handoff | Verified locally (December 4, 2026) | Berkeley weekend and successor handoff verified with fictional data. Deferrals, credits, stage-race setup, template checks and reconciliation are implemented and covered by CI. Duplicate adult rider reporting links are Implemented locally. The event Reports page is Implemented locally, with finance totals and downloads limited to owners and finance staff. Saved Registrations views work per event and across an organization's events. Adoption work is closed for the current scope. |
 | Phase 6: Expand only from observed demand | Closed for local scope | Expansion requires observed demand and a new scope decision. |
@@ -217,7 +217,7 @@ Built November 14, 2026, building on the check-in. It covers the Phase 1 deliver
 
 ## Self-service help
 
-Status: Proposed, not committed (November 16, 2026). No dates: capacity and the help content owner are not known. Requirements and acceptance criteria are in [product.md](product.md#7-self-service-help-and-guidance). These stages sit inside the existing phases and do not change their exit gates.
+Status: First rider guides Implemented locally on December 5, 2026. Checkout recovery and race-day readiness are available in the app. The project owner owns both guides. Requirements and acceptance criteria are in [product.md](product.md#7-self-service-help-and-guidance). These stages sit inside the existing phases and do not change their exit gates.
 
 Why this order: the only evidence is a pilot run by an AI assistant and one interview, so the first stage fixes screens and covers a few known problems before building anything that needs content volume or usage data. Each later stage starts only when the previous stage's evidence supports it.
 

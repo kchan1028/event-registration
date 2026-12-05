@@ -563,6 +563,8 @@ The adult rider reporting-link migration test verifies separate organization sco
 
 The adult reporting-link browser test verifies staff review, link and unlink, consistent summary and finance CSV rider totals, unchanged order and payment totals, and refusal for an unrelated account.
 
+The checkout browser test opens recovery help after a simulated decline and readiness help on the confirmed receipt.
+
 ## 8. Keeping this plan current
 
 Every change reviews whether this plan needs updating, and updates it in the same pull request when the change introduces or modifies:

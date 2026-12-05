@@ -18,6 +18,7 @@ import { dayHue, Field, Icon, IntInput, Pending, ThemeToggle } from './ui';
 import { AccountMenu, SignInPrompt, useSession } from './auth';
 import { retainCheckoutFocus, setRegisterActive } from './checkoutFocus';
 import { useLoad } from './useLoad';
+import { CheckoutRecoveryHelp, RaceDayReadinessHelp } from './RiderHelp';
 import { RiderTransferOfferControl } from './RiderTransferOffer';
 import { WithdrawalRequestControl } from './WithdrawalRequest';
 import { CreditDeferralControl } from './CreditDeferral';
@@ -1489,6 +1490,7 @@ function Waiver({ ev, draft, update, goTo, setEvent, selfRegistrationIdentity }:
         <Field id="reservation-reference" label="Reservation reference" hint="If retries keep failing, share this reference with the event organizer before starting another registration.">
           {(id, describedBy) => <input id={id} aria-describedby={describedBy} className="input reference-input" readOnly value={pending.request.clientRequestId} />}
         </Field>
+        {selfRegistrationIdentity && <CheckoutRecoveryHelp />}
       </>}
       <p className="muted small">
         Version <code className="code">{(pending?.request.waiver.version ?? config.registration.waiverVersion) || 'none'}</code>.{config.event.isDemo ? ' Sample text for the demo: a signature here has no legal effect.' : ''}
@@ -1753,6 +1755,7 @@ function Review({ orderId, eventId, goTo, paymentMode, onKioskOrder }: {
         </div>
       </div>
       )}
+      {!onKioskOrder && <CheckoutRecoveryHelp />}
       <button className="btn btn--ghost" disabled={busy} onClick={() => goTo('races')}>
         <Icon name="arrow-left" /> {cancelled ? 'Change my entries' : 'Change my entries (releases the hold)'}
       </button>
@@ -1846,6 +1849,8 @@ export function OrderPage({ orderId, kiosk = false }: { orderId: string; kiosk?:
             {!kiosk && <a className="btn btn--secondary" href={href({ page: 'register', eventId: order.eventId })}>Back to registration</a>}
           </>
         )}
+
+        {!kiosk && (hasActiveEntry && confirmed ? <RaceDayReadinessHelp /> : !confirmed && <CheckoutRecoveryHelp />)}
 
         <ul className="done__entries">
           {order.entries.map((e) => (
