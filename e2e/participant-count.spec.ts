@@ -19,15 +19,17 @@ test('explains the event participant count to staff with entry management access
   const { config } = await (await page.request.get(eventUrl)).json();
   const placeOrders = async (kind: 'junior' | 'adult') => {
     const isJunior = kind === 'junior';
-    const category = config.categories.find((row: { timingCode: string }) => row.timingCode === (isJunior ? 'RR-J1516' : 'RR-M35-34'));
     const rider = {
       firstName: 'Sam', lastName: 'Fictional', email: 'rider@example.test', team: '',
-      racingAge: isJunior ? 16 : 40, licenseCategory: isJunior ? null : '3',
+      racingAge: isJunior ? 16 : 40, licenseCategory: '3',
       licenseType: 'annual', competitionClass: 'men', collegiateDivision: null,
       guardian: isJunior ? { name: 'Pat Fictional', relationship: 'Parent', email: 'parent@example.test', phone: '' } : null,
       emergencyContact: { name: 'Pat Fictional', phone: '555-555-0199' },
     };
-    for (const attempt of [1, 2]) {
+    const codes = isJunior ? ['RR-J1516', 'RR-D23'] : ['RR-M35-34', 'CR-M35-34'];
+    for (const [index, code] of codes.entries()) {
+      const attempt = index + 1;
+      const category = config.categories.find((row: { timingCode: string }) => row.timingCode === code);
       const created = await page.request.post(`/api/rider/events/${eventId}/orders`, {
         data: {
           clientRequestId: `participant-order-${kind}-${attempt}`,

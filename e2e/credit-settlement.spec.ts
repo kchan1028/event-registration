@@ -26,14 +26,14 @@ async function publishedDemo(page: Page) {
   return { eventId: eventId as string, organizationId: organizationId as string, eventUrl, config };
 }
 
-async function heldOrder(request: APIRequestContext, eventId: string, config: Config, email: string, requestId: string) {
+async function heldOrder(request: APIRequestContext, eventId: string, config: Config, email: string, requestId: string, code = 'RR-M35-34') {
   const headers = { Authorization: `Bearer test:${email}` };
   const response = await request.post(`/api/rider/events/${eventId}/orders`, { headers, data: {
     clientRequestId: requestId,
     selfRegistrationConfirmed: true,
-    categoryIds: [config.categories.find((row) => row.timingCode === 'RR-M35-34')!.id],
+    categoryIds: [config.categories.find((row) => row.timingCode === code)!.id],
     rider: {
-      firstName: 'Fictional', lastName: 'Settler', email, team: '', racingAge: 40, licenseCategory: '3', licenseType: 'annual',
+      firstName: 'Fictional', lastName: 'Settler', email, team: '', racingAge: 40, licenseCategory: code === 'RR-45' || code === 'CR-45' ? '4' : '3', licenseType: 'annual',
       competitionClass: 'men', collegiateDivision: null, guardian: null, emergencyContact: { name: 'Pat Fictional', phone: '555-555-0183' },
     },
     waiver: { version: config.registration.waiverVersion, read: true, agreed: true, signatureName: 'Fictional Settler', signerRole: 'rider' },
@@ -46,7 +46,7 @@ async function heldOrder(request: APIRequestContext, eventId: string, config: Co
 test('redeems confirmed fictional credit and releases it after a final failed payment', { tag: '@smoke' }, async ({ page }) => {
   const { eventId, organizationId, eventUrl, config } = await publishedDemo(page);
   const riderEmail = `settle-rider-${eventId}@example.test`;
-  const source = await heldOrder(page.request, eventId, config, riderEmail, `settle-src-${eventId}`.slice(0, 64));
+  const source = await heldOrder(page.request, eventId, config, riderEmail, `settle-src-${eventId}`.slice(0, 64), 'RR-D23');
   expect(source.totalCents).toBeGreaterThanOrEqual(5000);
   const paid = await page.request.post(`/api/orders/${source.id}/payment`, {
     headers: source.headers, data: { attemptId: `settle-src-paid-${source.id}`, outcome: 'success' },
@@ -95,7 +95,7 @@ test('redeems confirmed fictional credit and releases it after a final failed pa
     `, [creditId, redeemOrder.id]);
     expect(redeemed).toMatchObject({ redeemed_at: expect.any(String), released_at: null });
 
-    const failedOrder = await heldOrder(page.request, eventId, config, riderEmail, `settle-fail-${eventId}`.slice(0, 64));
+    const failedOrder = await heldOrder(page.request, eventId, config, riderEmail, `settle-fail-${eventId}`.slice(0, 64), 'CR-M35-34');
     expect(await reserveDemoCredit(db, eventId, failedOrder.id, secondCreditId, now)).toEqual({
       creditCents: 2000, cashCents: failedOrder.totalCents - 2000,
     });
@@ -126,14 +126,14 @@ test('redeems confirmed fictional credit and releases it after a final failed pa
     expect(await settleDemoCredit(db, eventId, failedOrder.id, 'release', () => now)).toBe(2000);
 
     // Cancelling a held credit order also releases its credit.
-    const cancelledOrder = await heldOrder(page.request, eventId, config, riderEmail, `settle-cancel-${eventId}`.slice(0, 64));
+    const cancelledOrder = await heldOrder(page.request, eventId, config, riderEmail, `settle-cancel-${eventId}`.slice(0, 64), 'CR-M35-34');
     expect(await reserveDemoCredit(db, eventId, cancelledOrder.id, secondCreditId, now)).toMatchObject({ creditCents: 2000 });
     const cancelled = await page.request.post(`/api/orders/${cancelledOrder.id}/cancel`, { headers: cancelledOrder.headers });
     expect(cancelled.status(), await cancelled.text()).toBe(200);
     expect(await cancelled.json()).toMatchObject({ status: 'cancelled' });
     expect(await reservationOf(secondCreditId, cancelledOrder.id)).toMatchObject({ redeemed_at: null, released_at: expect.any(String) });
     await expect(settleDemoCredit(db, eventId, cancelledOrder.id, 'redeem', () => now)).rejects.toMatchObject({ status: 409 });
-    const retry = await heldOrder(page.request, eventId, config, riderEmail, `settle-after-release-${eventId}`.slice(0, 64));
+    const retry = await heldOrder(page.request, eventId, config, riderEmail, `settle-after-release-${eventId}`.slice(0, 64), 'CR-M35-34');
     expect(await reserveDemoCredit(db, eventId, retry.id, secondCreditId, now)).toEqual({
       creditCents: 2000, cashCents: retry.totalCents - 2000,
     });
@@ -145,7 +145,7 @@ test('redeems confirmed fictional credit and releases it after a final failed pa
 test('restores redeemed fictional credit once and leaves an expired credit unavailable', { tag: '@smoke' }, async ({ page }) => {
   const { eventId, organizationId, eventUrl, config } = await publishedDemo(page);
   const riderEmail = `restore-rider-${eventId}@example.test`;
-  const source = await heldOrder(page.request, eventId, config, riderEmail, `restore-src-${eventId}`.slice(0, 64));
+  const source = await heldOrder(page.request, eventId, config, riderEmail, `restore-src-${eventId}`.slice(0, 64), 'RR-D23');
   expect(source.totalCents).toBeGreaterThanOrEqual(5000);
   const paid = await page.request.post(`/api/orders/${source.id}/payment`, {
     headers: source.headers, data: { attemptId: `restore-src-paid-${source.id}`, outcome: 'success' },
@@ -206,14 +206,16 @@ test('restores redeemed fictional credit once and leaves an expired credit unava
       .toEqual({ expires_at: issuedBody.expiresAt });
 
     // The returned 2000 can fund one later hold. The redeemed remainder still counts.
-    const funded = await heldOrder(page.request, eventId, config, riderEmail, `restore-funded-${eventId}`.slice(0, 64));
+    const funded = await heldOrder(page.request, eventId, config, riderEmail, `restore-funded-${eventId}`.slice(0, 64), 'CR-M35-34');
     expect(await reserveDemoCredit(db, eventId, funded.id, creditId, now)).toEqual({
       creditCents: 2000, cashCents: funded.totalCents - 2000,
     });
-    const spent = await heldOrder(page.request, eventId, config, riderEmail, `restore-spent-${eventId}`.slice(0, 64));
+    const spent = await heldOrder(page.request, eventId, config, riderEmail, `restore-spent-${eventId}`.slice(0, 64), 'RR-45');
     await expect(reserveDemoCredit(db, eventId, spent.id, creditId, now)).rejects.toMatchObject({
       status: 422, message: 'There is no eligible credit to reserve.',
     });
+
+    expect((await page.request.post(`/api/orders/${spent.id}/cancel`, { headers: spent.headers })).status()).toBe(200);
 
     const shortExpiry = new Date(Date.now() + 5 * 60_000).toISOString();
     const short = await page.request.post(`${eventUrl}/demo-credits`, {
@@ -222,7 +224,7 @@ test('restores redeemed fictional credit once and leaves an expired credit unava
     });
     expect(short.status(), await short.text()).toBe(201);
     const shortBody = await short.json();
-    const shortOrder = await heldOrder(page.request, eventId, config, riderEmail, `restore-short-${eventId}`.slice(0, 64));
+    const shortOrder = await heldOrder(page.request, eventId, config, riderEmail, `restore-short-${eventId}`.slice(0, 64), 'RR-45');
     expect(await reserveDemoCredit(db, eventId, shortOrder.id, shortBody.id, now)).toMatchObject({ creditCents: 1500 });
     const shortPaid = await page.request.post(`/api/orders/${shortOrder.id}/payment`, {
       headers: shortOrder.headers, data: { attemptId: `restore-short-paid-${shortOrder.id}`, outcome: 'success' },
@@ -245,7 +247,7 @@ test('restores redeemed fictional credit once and leaves an expired credit unava
     expect(returned).toEqual({ restoredCents: 1500, reused: false });
     expect(await db.get('SELECT expires_at FROM rider_credits WHERE id = $1', [shortBody.id]))
       .toEqual({ expires_at: shortBody.expiresAt });
-    const late = await heldOrder(page.request, eventId, config, riderEmail, `restore-late-${eventId}`.slice(0, 64));
+    const late = await heldOrder(page.request, eventId, config, riderEmail, `restore-late-${eventId}`.slice(0, 64), 'CR-45');
     await expect(reserveDemoCredit(db, eventId, late.id, shortBody.id, afterExpiry)).rejects.toMatchObject({
       status: 422, message: 'This credit has expired.',
     });

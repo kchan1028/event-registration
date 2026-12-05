@@ -9,18 +9,17 @@ test('a signed-in rider can open history for a confirmed self-registration and f
   const eventUrl = `/api/events/${eventId}`;
   expect((await publishReviewed(page.request, eventUrl, { acknowledgeWarnings: true })).status()).toBe(200);
   const { config } = await (await page.request.get(eventUrl)).json();
-  const category = config.categories.find((row: { timingCode: string }) => row.timingCode === 'RR-M35-34');
   const email = `history-${eventId}@example.test`;
   const headers = { Authorization: `Bearer test:${email}` };
-  const buy = async (ref: string, selfRegistrationConfirmed: boolean, confirmed = true) => {
+  const buy = async (ref: string, selfRegistrationConfirmed: boolean, confirmed = true, code = 'RR-M35-34') => {
     const created = await page.request.post(`/api/rider/events/${eventId}/orders`, {
       headers,
       data: {
         clientRequestId: `history-${ref}`,
-        categoryIds: [category.id],
+        categoryIds: [config.categories.find((row: { timingCode: string }) => row.timingCode === code).id],
         selfRegistrationConfirmed,
         rider: {
-          firstName: 'Sam', lastName: 'Fictional', email, team: '',
+          firstName: 'Sam', lastName: 'Fictional', email: selfRegistrationConfirmed ? email : 'history-proxy@example.test', team: '',
           racingAge: 40, licenseCategory: '3', licenseType: 'annual', competitionClass: 'men',
           collegiateDivision: null, guardian: null,
           emergencyContact: { name: 'Pat Fictional', phone: '555-555-0199' },
@@ -41,9 +40,9 @@ test('a signed-in rider can open history for a confirmed self-registration and f
     return id as string;
   };
   const first = await buy('first', true);
-  const second = await buy('second', true);
+  const second = await buy('second', true, true, 'RR-D23');
   const proxy = await buy('proxy', false);
-  const held = await buy('held', true, false);
+  const held = await buy('held', true, false, 'CR-M35-34');
   const receiptHref = (id: string) => `#/orders/${id}`;
 
   const riderContext = await browser.newContext({ baseURL, extraHTTPHeaders: {} });

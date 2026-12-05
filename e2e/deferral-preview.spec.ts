@@ -65,8 +65,8 @@ test('a fictional rider previews a later demo destination without moving the ori
   expect(outside.status()).toBe(201);
 
   const paid = await place(page.request, eventId, sourceConfig, rider, riderEmail, 'source', true);
-  const unpaid = await place(page.request, eventId, sourceConfig, rider, riderEmail, 'unpaid', false);
-  const staffPlaced = await place(page.request, eventId, sourceConfig, rider, riderEmail, 'staff-placed', true, false);
+  const unpaid = await place(page.request, eventId, sourceConfig, rider, riderEmail, 'unpaid', false, true, 'RR-D23');
+  const staffPlaced = await place(page.request, eventId, sourceConfig, rider, 'staff-placed@example.test', 'staff-placed', true, false);
   const laterCategory = category(later.config, 'RR-M35-34');
   const outsideId = (await outside.json()).id as string;
   const draftId = (await draft.json()).id as string;
@@ -252,7 +252,7 @@ test('a same-price deferral request is refused until the purchased version allow
   expect((await stillBlocked.json()).error).toBe('The original registration did not allow direct deferrals.');
 
   const enabledLive = await (await page.request.get(`/api/public/events/${eventId}`)).json();
-  const allowed = await place(page.request, eventId, enabledLive.config as EventConfig, rider, riderEmail, 'request-allowed', true);
+  const allowed = await place(page.request, eventId, enabledLive.config as EventConfig, rider, riderEmail, 'request-allowed', true, true, 'RR-D23');
   const submit = (payload: object = requestInput, headers = rider) => requestOf(allowed.entryId, payload, headers);
   expect((await submit(requestInput, other)).status()).toBe(404);
   const wrongPrice = await submit({ ...requestInput, expectedEntryCents: sourceEntryCents + 100 });
@@ -593,7 +593,7 @@ test('staff review keeps the purchased refund terms and blocks a destination tha
   });
   expect(blockedText).not.toContain(destinationTerms);
 
-  const second = await place(page.request, eventId, sourceConfig, rider, riderEmail, 'terms-addendum', true);
+  const second = await place(page.request, eventId, sourceConfig, rider, riderEmail, 'terms-addendum', true, true, 'RR-D23');
   const refused = await requestOfEntry(second.entryId, requestInput);
   expect(refused.status()).toBe(409);
   expect((await refused.json()).error).toBe('This destination requires additional answers or terms. Direct deferral cannot collect them yet.');
@@ -1273,8 +1273,9 @@ async function place(
   ref: string,
   pay: boolean,
   selfRegistration = true,
+  categoryCode = 'RR-M35-34',
 ) {
-  const selected = category(config, 'RR-M35-34');
+  const selected = category(config, categoryCode);
   const created = await api.post(`/api/rider/events/${eventId}/orders`, {
     headers,
     data: {

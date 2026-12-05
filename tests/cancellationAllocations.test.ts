@@ -27,7 +27,7 @@ async function setup() {
   const order = async (codes: string[], pay = true) => {
     const response = await app.inject({ method: 'POST', url: `/api/rider/events/${eventId}/orders`, headers: as(RIDER), payload: {
       clientRequestId: `allocation-order-${++n}`, categoryIds: codes.map((c) => cat(c).id),
-      rider: { firstName: 'Allocation', lastName: 'Fictional', email: RIDER, team: '', racingAge: 40, licenseCategory: '3', licenseType: 'annual', competitionClass: 'men', collegiateDivision: null, guardian: null, emergencyContact: { name: 'Fictional Contact', phone: '555-555-0199' } },
+      rider: { firstName: 'Allocation', lastName: 'Fictional', email: pay ? RIDER : 'held.rider@example.test', team: '', racingAge: 40, licenseCategory: '3', licenseType: 'annual', competitionClass: 'men', collegiateDivision: null, guardian: null, emergencyContact: { name: 'Fictional Contact', phone: '555-555-0199' } },
       waiver: { version: config.registration.waiverVersion, read: true, agreed: true, signatureName: 'Allocation Fictional', signerRole: 'rider' },
     } });
     expect(response.statusCode, response.body).toBe(201);

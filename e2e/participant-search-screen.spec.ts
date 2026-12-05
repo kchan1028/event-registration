@@ -32,7 +32,9 @@ async function publishedDemo(request: APIRequestContext) {
 async function place(request: APIRequestContext, eventId: string, config: EventConfig, ref: string, rider: Rider, paid: boolean, timingCode = 'RR-M35-34') {
   const category = config.categories.find((row) => row.timingCode === timingCode);
   expect(category, timingCode).toBeTruthy();
+  const headers = { Authorization: `Bearer test:${rider.email}` };
   const result = await request.post(`/api/rider/events/${eventId}/orders`, {
+    headers,
     data: {
       clientRequestId: `participant-search-screen-${ref}`,
       categoryIds: [category!.id],
@@ -53,7 +55,7 @@ async function place(request: APIRequestContext, eventId: string, config: EventC
   const order = await result.json() as { id: string; orderNumber: string };
   if (paid) {
     expect((await request.post(`/api/orders/${order.id}/payment`, {
-      data: { attemptId: `participant-search-screen-paid-${ref}`, outcome: 'success' },
+      headers, data: { attemptId: `participant-search-screen-paid-${ref}`, outcome: 'success' },
     })).status()).toBe(200);
   }
   return order;

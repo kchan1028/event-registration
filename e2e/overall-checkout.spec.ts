@@ -215,7 +215,7 @@ async function issuedCredit(page: Page, expiresAt = '2099-01-01T00:00:00Z') {
   expect((await publishReviewed(page.request, eventUrl, { acknowledgeWarnings: true })).status()).toBe(200);
   const seed = await page.request.post(`/api/rider/events/${eventId}/orders`, { data: {
     clientRequestId: `fictional-credit-receiving-${eventId}`.slice(0, 64), selfRegistrationConfirmed: true,
-    categoryIds: [config.categories.find((category) => category.timingCode === 'RR-M35-34')!.id],
+    categoryIds: [config.categories.find((category) => category.timingCode === 'RR-M35-123')!.id],
     rider: {
       firstName: 'Jamie', lastName: 'Fictional', email: 'organizer@example.test', team: '', racingAge: 40,
       licenseCategory: '3', licenseType: 'annual', competitionClass: 'men', collegiateDivision: null,
