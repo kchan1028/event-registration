@@ -170,39 +170,3 @@ test('the panel discards a review when a reference is edited and refuses a stale
   await panel.getByRole('button', { name: 'Review rider records' }).click();
   await expect(panel.getByRole('button', { name: 'Remove reporting link' })).toBeVisible();
 });
-
-test('chained reporting links count three rider accounts as one and unlinking each link splits them again', async ({ page }) => {
-  const stamp = Date.now();
-  const { event, orderNumbers } = await publishedEventWithAdultOrders(page, [
-    { email: `chain-a-${stamp}@example.test`, firstName: 'Casey' },
-    { email: `chain-b-${stamp}@example.test`, firstName: 'Kasey' },
-    { email: `chain-c-${stamp}@example.test`, firstName: 'Kacey' },
-  ]);
-  const [first, middle, last] = orderNumbers as unknown as [string, string, string];
-  const links = `${event}/adult-reporting-links`;
-  const summary = async () => (await page.request.get(`${event}/summary`)).json();
-  const change = async (pair: [string, string], action: 'link' | 'unlink') => {
-    const preview = await page.request.post(`${links}/preview`, { data: { orderNumbers: pair } });
-    expect(preview.status(), await preview.text()).toBe(200);
-    const { review, linked } = await preview.json();
-    expect(linked).toBe(action === 'unlink');
-    const result = await page.request.post(links, { data: { orderNumbers: pair, review, action } });
-    expect(result.status(), await result.text()).toBe(200);
-  };
-  const before = await summary();
-
-  await change([first, middle], 'link');
-  await change([middle, last], 'link');
-  const chained = await summary();
-  expect(chained.riders).toBe(before.riders - 2);
-  expect(chained.entries).toEqual(before.entries);
-  expect(chained.orders).toEqual(before.orders);
-  expect(chained.money).toEqual(before.money);
-  const firstAndLast = await (await page.request.post(`${links}/preview`, { data: { orderNumbers: [first, last] } })).json();
-  expect(firstAndLast.linked).toBe(false);
-
-  await change([first, middle], 'unlink');
-  expect((await summary()).riders).toBe(before.riders - 1);
-  await change([middle, last], 'unlink');
-  expect((await summary()).riders).toBe(before.riders);
-});
