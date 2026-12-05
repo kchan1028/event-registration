@@ -1,0 +1,90 @@
+// @covers src/web/RiderHelp.tsx
+// @covers src/web/Register.tsx
+import { expect, test } from './fixtures';
+import { publishReviewed } from './support/publish';
+import { seedRegistrationCase } from './support/registration-case';
+
+/* Rider help panels: checkout recovery before payment, race-day readiness after, neither on a shared kiosk. */
+
+const RECOVERY = 'Help with an interrupted checkout';
+const RACE_DAY = 'Help getting ready for race day';
+
+test('a rider’s unfinished order offers checkout recovery help, and the paid order offers race-day help instead', { tag: '@smoke' }, async ({ page, browser, baseURL }) => {
+  const { eventId } = await (await page.request.post('/api/demo')).json();
+  const eventUrl = `/api/events/${eventId}`;
+  expect((await publishReviewed(page.request, eventUrl, { acknowledgeWarnings: true })).status()).toBe(200);
+  const { config } = await (await page.request.get(eventUrl)).json();
+  const category = config.categories.find((row: { timingCode: string }) => row.timingCode === 'RR-M35-34');
+  const email = `rider-help-${eventId}@example.test`;
+  const headers = { Authorization: `Bearer test:${email}` };
+  const created = await page.request.post(`/api/rider/events/${eventId}/orders`, {
+    headers,
+    data: {
+      clientRequestId: `rider-help-${eventId}`.slice(0, 64),
+      categoryIds: [category.id],
+      rider: {
+        firstName: 'Sam', lastName: 'Fictional', email, team: '', racingAge: 40, licenseCategory: '3', licenseType: 'annual',
+        competitionClass: 'men', collegiateDivision: null, guardian: null, emergencyContact: { name: 'Pat Fictional', phone: '555-555-0199' },
+      },
+      waiver: { version: config.registration.waiverVersion, read: true, agreed: true, signatureName: 'Sam Fictional', signerRole: 'rider' },
+    },
+  });
+  expect(created.status(), await created.text()).toBe(201);
+  const { id: orderId } = await created.json();
+
+  const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 900 }, extraHTTPHeaders: headers });
+  await context.addInitScript((account) => sessionStorage.setItem('cyclereg.test-session', account), email);
+  const rider = await context.newPage();
+  try {
+    await rider.goto(`/#/orders/${orderId}`);
+    await expect(rider.getByRole('heading', { name: 'Registration not finished' })).toBeVisible();
+    const recovery = rider.locator('details').filter({ has: rider.getByText(RECOVERY, { exact: true }) });
+    await expect(recovery).toHaveCount(1);
+    await expect(rider.getByText(RACE_DAY, { exact: true })).toHaveCount(0);
+    // Collapsed until the rider asks for it.
+    await expect(recovery).not.toHaveAttribute('open', '');
+    await recovery.getByText(RECOVERY, { exact: true }).click();
+    await expect(recovery).toContainText('contact the event organizer before paying again');
+    await expect(recovery.getByRole('link', { name: 'My registrations' })).toHaveAttribute('href', '#/my-registrations');
+
+    expect((await page.request.post(`/api/orders/${orderId}/payment`, { headers, data: { attemptId: `rider-help-paid-${orderId}`, outcome: 'success' } })).status()).toBe(200);
+    await rider.reload();
+    await expect(rider.getByRole('heading', { name: 'You’re entered' })).toBeVisible();
+    await expect(rider.getByText(RECOVERY, { exact: true })).toHaveCount(0);
+    const raceDay = rider.locator('details').filter({ has: rider.getByText(RACE_DAY, { exact: true }) });
+    await raceDay.getByText(RACE_DAY, { exact: true }).click();
+    await expect(raceDay).toContainText('Bring the check-in code shown above');
+  } finally {
+    await context.close();
+  }
+});
+
+test('a shared kiosk shows no rider help on review or on the receipt', async ({ page, browser, baseURL }) => {
+  const eventId = await seedRegistrationCase(page.request, 'criterium');
+  const email = `kiosk.help.${eventId}@example.test`;
+  const kioskContext = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, extraHTTPHeaders: {} });
+  try {
+    const kiosk = await kioskContext.newPage();
+    await kiosk.goto(`/?kiosk=${eventId}`);
+    await kiosk.getByRole('button', { name: 'Sign in to register' }).click();
+    await kiosk.getByLabel('Test email').fill(email);
+    await kiosk.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await kiosk.getByLabel('Use a demo rider (fake data)').selectOption('rider-alex');
+    await kiosk.getByRole('checkbox', { name: /DVC-M45/ }).check();
+    await kiosk.getByRole('button', { name: 'Continue to racer details' }).click();
+    await kiosk.getByRole('button', { name: 'Continue to the waiver' }).click();
+    await kiosk.getByLabel('I have read the whole waiver').check();
+    await kiosk.getByLabel(/Type your full name to sign/).fill('Alex Demo');
+    await kiosk.getByLabel('I agree to this waiver', { exact: true }).check();
+    await kiosk.getByRole('button', { name: 'Sign and review the order' }).click();
+    const pay = kiosk.getByRole('button', { name: /Complete simulated payment/ });
+    await expect(pay).toBeVisible();
+    await expect(kiosk.getByText(RECOVERY, { exact: true })).toHaveCount(0);
+    await pay.click();
+    await expect(kiosk.getByRole('heading', { name: 'You’re entered' })).toBeVisible();
+    await expect(kiosk.getByText(RACE_DAY, { exact: true })).toHaveCount(0);
+    await expect(kiosk.getByText(RECOVERY, { exact: true })).toHaveCount(0);
+  } finally {
+    await kioskContext.close();
+  }
+});
