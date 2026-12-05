@@ -89,7 +89,7 @@ test('a rider creates a transfer link on the receipt and the named rider takes t
 test('an organizer turns rider transfers on in event setup', { tag: '@smoke' }, async ({ page }) => {
   const { eventId } = await (await page.request.post('/api/demo')).json() as { eventId: string };
   await page.goto(`/#/events/${eventId}/setup`);
-  const box = page.getByLabel(/Let riders transfer a paid registration to another person/);
+  const box = page.getByLabel('Allow riders to transfer paid registrations to another person');
   await expect(box).not.toBeChecked();
   await box.check();
   await expect(page.locator('.save')).toContainText('All changes saved', { timeout: 10_000 });
