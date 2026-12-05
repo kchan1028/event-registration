@@ -42,9 +42,9 @@ test('a rider’s unfinished order offers checkout recovery help, and the paid o
     await expect(recovery).toHaveCount(1);
     await expect(rider.getByText(RACE_DAY, { exact: true })).toHaveCount(0);
     // Collapsed until the rider asks for it.
-    await expect(recovery).not.toHaveAttribute('open', '');
+    await expect(recovery).not.toHaveAttribute('open', /.*/);
     await recovery.getByText(RECOVERY, { exact: true }).click();
-    await expect(recovery).toContainText('contact the event organizer before paying again');
+    await expect(recovery.getByText(/contact the event organizer before paying again/)).toBeVisible();
     await expect(recovery.getByRole('link', { name: 'My registrations' })).toHaveAttribute('href', '#/my-registrations');
 
     expect((await page.request.post(`/api/orders/${orderId}/payment`, { headers, data: { attemptId: `rider-help-paid-${orderId}`, outcome: 'success' } })).status()).toBe(200);
@@ -53,7 +53,7 @@ test('a rider’s unfinished order offers checkout recovery help, and the paid o
     await expect(rider.getByText(RECOVERY, { exact: true })).toHaveCount(0);
     const raceDay = rider.locator('details').filter({ has: rider.getByText(RACE_DAY, { exact: true }) });
     await raceDay.getByText(RACE_DAY, { exact: true }).click();
-    await expect(raceDay).toContainText('Bring the check-in code shown above');
+    await expect(raceDay.getByText(/Bring the check-in code shown above/)).toBeVisible();
   } finally {
     await context.close();
   }
@@ -80,6 +80,7 @@ test('a shared kiosk shows no rider help on review or on the receipt', async ({ 
     const pay = kiosk.getByRole('button', { name: /Complete simulated payment/ });
     await expect(pay).toBeVisible();
     await expect(kiosk.getByText(RECOVERY, { exact: true })).toHaveCount(0);
+    await expect(kiosk.getByText(RACE_DAY, { exact: true })).toHaveCount(0);
     await pay.click();
     await expect(kiosk.getByRole('heading', { name: 'You’re entered' })).toBeVisible();
     await expect(kiosk.getByText(RACE_DAY, { exact: true })).toHaveCount(0);
