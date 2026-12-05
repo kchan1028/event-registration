@@ -5,36 +5,11 @@ import { expect, test, type Page } from './fixtures';
 import { publishReviewed } from './support/publish';
 
 test('staff can link and unlink adult riders in event reports while keeping both orders', { tag: '@smoke' }, async ({ page }) => {
-  const created = await page.request.post('/api/demo');
-  expect(created.status()).toBe(201);
-  const { eventId } = await created.json();
-  const event = `/api/events/${eventId}`;
-  expect((await page.request.delete(`${event}/test-entries`)).status()).toBe(200);
-  expect((await publishReviewed(page.request, event, { acknowledgeWarnings: true })).status()).toBe(200);
-  const { config } = await (await page.request.get(event)).json();
-  const category = config.categories.find((row: { timingCode: string }) => row.timingCode === 'RR-M35-34');
-  const orderNumbers: string[] = [];
-  for (const suffix of ['one', 'two']) {
-    const email = `reporting-${suffix}-${eventId}@example.test`;
-    const headers = { Authorization: `Bearer test:${email}` };
-    const order = await page.request.post(`/api/rider/events/${eventId}/orders`, { headers, data: {
-      clientRequestId: `reporting-link-${suffix}`,
-      categoryIds: [category.id],
-      selfRegistrationConfirmed: true,
-      rider: {
-        firstName: suffix === 'one' ? 'Sam' : 'Samuel', lastName: 'Fictional', email, team: '', racingAge: 40,
-        licenseCategory: '3', licenseType: 'annual', competitionClass: 'men', collegiateDivision: null, guardian: null,
-        emergencyContact: { name: 'Fictional Contact', phone: '555-555-0199' },
-      },
-      waiver: { version: config.registration.waiverVersion, read: true, agreed: true, signatureName: suffix === 'one' ? 'Sam Fictional' : 'Samuel Fictional', signerRole: 'rider' },
-    } });
-    expect(order.status(), await order.text()).toBe(201);
-    const { id } = await order.json();
-    const paid = await page.request.post(`/api/orders/${id}/payment`, { headers, data: { attemptId: `pay-${suffix}-${eventId}`, outcome: 'success' } });
-    expect(paid.status(), await paid.text()).toBe(200);
-    orderNumbers.push((await paid.json()).orderNumber);
-  }
-
+  const stamp = Date.now();
+  const { eventId, event, orderNumbers } = await publishedEventWithAdultOrders(page, [
+    { email: `reporting-one-${stamp}@example.test`, firstName: 'Sam' },
+    { email: `reporting-two-${stamp}@example.test`, firstName: 'Samuel' },
+  ]);
   const summary = async () => (await page.request.get(`${event}/summary`)).json();
   const before = await summary();
   const outsider = await page.request.post(`${event}/adult-reporting-links/preview`, {

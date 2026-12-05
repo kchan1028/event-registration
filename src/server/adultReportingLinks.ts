@@ -63,12 +63,11 @@ export function createAdultReportingLinks(db: Db, clock: () => Date) {
 
     async keyOf(eventId: string, fallback: (orderId: string) => string) {
       const rows = await db.all<{ id: string; key: string }>(`
-        WITH RECURSIVE edges AS (
+        WITH RECURSIVE active_links AS (
           SELECT first_account_id AS a, second_account_id AS b FROM adult_rider_reporting_links
           WHERE organization_id = (SELECT organization_id FROM events WHERE id = $1) AND unlinked_at IS NULL
-          UNION ALL
-          SELECT second_account_id, first_account_id FROM adult_rider_reporting_links
-          WHERE organization_id = (SELECT organization_id FROM events WHERE id = $1) AND unlinked_at IS NULL
+        ), edges AS (
+          SELECT a, b FROM active_links UNION ALL SELECT b, a FROM active_links
         ), related(root, member) AS (
           SELECT DISTINCT o.self_registration_account_id, o.self_registration_account_id
           FROM orders o JOIN edges ON edges.a = o.self_registration_account_id
