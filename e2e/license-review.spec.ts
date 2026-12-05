@@ -2,7 +2,8 @@
 // @covers src/server/orders.ts
 // @covers src/web/api.ts
 // @covers src/web/registrations/OrderRow.tsx
-import { expect, test, type APIRequestContext, type Page } from './fixtures';
+import type { APIRequestContext } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 import { expectedRider } from './support/license';
 import { publishReviewed } from './support/publish';
 
