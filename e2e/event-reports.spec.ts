@@ -42,3 +42,19 @@ test('event reports show registration counts and reserve finance reports for led
     }
   }
 });
+
+test('an owner opens Reports from the event rail and sees the summary and pace reports', { tag: '@smoke' }, async ({ page }) => {
+  const created = await page.request.post('/api/demo');
+  expect(created.status()).toBe(201);
+  const { eventId } = await created.json();
+  expect((await publishReviewed(page.request, `/api/events/${eventId}`, { acknowledgeWarnings: true })).status()).toBe(200);
+  await page.goto(`/#/events/${eventId}/registrations`);
+  await page.getByRole('link', { name: 'Reports', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`#/events/${eventId}/reports$`));
+  await expect(page).toHaveTitle('Reports | CycleReg');
+  await expect(page.getByRole('heading', { name: 'Reports', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Reports', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('heading', { name: 'Summary', exact: true })).toBeVisible();
+  await expect(page.getByText(/Loading registration pace/)).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Finance summary', exact: true })).toBeVisible();
+});
