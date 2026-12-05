@@ -89,3 +89,46 @@ test('a shared kiosk shows no rider help on review or on the receipt', async ({ 
     await kioskContext.close();
   }
 });
+
+test('a failed reservation on the waiver offers recovery help to a signed-in rider but not on a shared kiosk', async ({ page, browser, baseURL }) => {
+  const eventId = await seedRegistrationCase(page.request, 'criterium');
+  const failReservation = (target: typeof page) => target.route('**/api/rider/events/*/orders', (route) => route.abort());
+  const fillToWaiver = async (target: typeof page) => {
+    await target.getByLabel('Use a demo rider (fake data)').selectOption('rider-alex');
+    await target.getByRole('checkbox', { name: /DVC-M45/ }).check();
+    await target.getByRole('button', { name: 'Continue to racer details' }).click();
+    await target.getByRole('button', { name: 'Continue to the waiver' }).click();
+    await target.getByLabel('I have read the whole waiver').check();
+    await target.getByLabel(/Type your full name to sign/).fill('Alex Demo');
+    await target.getByLabel('I agree to this waiver', { exact: true }).check();
+    await target.getByRole('button', { name: 'Sign and review the order' }).click();
+    await expect(target.locator('.error-summary')).toContainText('Cannot reach');
+    await expect(target.getByRole('textbox', { name: 'Reservation reference' })).toBeVisible();
+  };
+
+  await page.goto(`/#/register/${eventId}`);
+  await expect(page.getByRole('heading', { name: 'About you' })).toBeVisible();
+  await failReservation(page);
+  await fillToWaiver(page);
+  const recovery = page.locator('details').filter({ has: page.getByText(RECOVERY, { exact: true }) });
+  await expect(recovery).toHaveCount(1);
+  await expect(recovery).not.toHaveAttribute('open', /.*/);
+  await recovery.getByText(RECOVERY, { exact: true }).click();
+  await expect(recovery.getByText(/use it from the same signed-in account/)).toBeVisible();
+  await expect(recovery.getByText(/Share the reservation reference or order number/)).toBeVisible();
+  await expect(page.getByText(RACE_DAY, { exact: true })).toHaveCount(0);
+
+  const kioskContext = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, extraHTTPHeaders: {} });
+  try {
+    const kiosk = await kioskContext.newPage();
+    await kiosk.goto(`/?kiosk=${eventId}`);
+    await kiosk.getByRole('button', { name: 'Sign in to register' }).click();
+    await kiosk.getByLabel('Test email').fill(`kiosk.waiver.${eventId}@example.test`);
+    await kiosk.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await failReservation(kiosk);
+    await fillToWaiver(kiosk);
+    await expect(kiosk.getByText(RECOVERY, { exact: true })).toHaveCount(0);
+  } finally {
+    await kioskContext.close();
+  }
+});
