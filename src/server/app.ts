@@ -1288,8 +1288,12 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
   app.post('/api/order-entries/:id/license-review', async (req) => {
     const { id } = idParam.parse(req.params);
     await access.requireOrderAccess(me(req), { entryId: id }, { permission: 'entries.manage' });
-    const body = z.object({ note: z.string().trim().max(300).optional() }).parse(req.body ?? {});
-    return omitStaffEmergencyContact(await orders.reviewLicense(id, body.note || null));
+    const body = z.object({
+      note: z.string().trim().max(300).optional(),
+      // The rider the organizer's page showed. A correction or transfer since then refuses the review (#678).
+      expectedRider: z.object({ firstName: z.string().max(60), lastName: z.string().max(60), licenseNumber: z.string().max(30), racingAge: z.number().int().nullable() }).optional(),
+    }).parse(req.body ?? {});
+    return omitStaffEmergencyContact(await orders.reviewLicense(id, body.note || null, body.expectedRider));
   });
 
   // Race-day check-in. Volunteers see readiness and bib only.

@@ -535,6 +535,22 @@ describe('rider checkout: holds and simulated payment', () => {
     expect(list).toHaveLength(1);
   });
 
+  it('refuses a license review from a page that showed rider details changed since (#678)', async () => {
+    const { app, order, pay, code } = await setup();
+    const o = (await order([code('RR-M35-34')])).json() as Order;
+    const paid = (await pay(o.id, 'success')).json() as Order & { rider: { firstName: string; lastName: string; licenseNumber?: string; racingAge: number } };
+    const shown = { firstName: paid.rider.firstName, lastName: paid.rider.lastName, licenseNumber: paid.rider.licenseNumber ?? '', racingAge: paid.rider.racingAge };
+    // Another organizer corrects the license number, which clears the review.
+    const fixed = await app.inject({ method: 'POST', url: `/api/orders/${o.id}/rider-corrections`, payload: { changes: { licenseNumber: '999999' }, reason: 'Fictional license typo' } });
+    expect(fixed.statusCode, fixed.body).toBe(200);
+    const reviewUrl = `/api/order-entries/${paid.entries[0].id}/license-review`;
+    const stale = await app.inject({ method: 'POST', url: reviewUrl, payload: { expectedRider: shown } });
+    expect(stale.statusCode).toBe(409);
+    expect(stale.json().error).toContain('changed since you opened');
+    const current = await app.inject({ method: 'POST', url: reviewUrl, payload: { expectedRider: { ...shown, licenseNumber: '999999' } } });
+    expect(current.statusCode, current.body).toBe(200);
+  });
+
   it('requires the typed signature to match the rider and an emergency contact', async () => {
     const { order, code, waiver } = await setup();
     expect((await order([code('RR-M35-34')], { waiver: { ...waiver, signatureName: 'Someone Else' } })).statusCode).toBe(422);

@@ -605,7 +605,8 @@ export const api = {
   requestTransfer: (entryId: string, body: { clientRequestId: string; reason: string; toCategoryId: string; expectedCategoryId: string; expectedNewPriceCents: number }) => request<WithdrawalRequest>('POST', `/api/rider/order-entries/${encodeURIComponent(entryId)}/transfer-requests`, body),
   requestWithdrawal: (entryId: string, body: { clientRequestId: string; reason: string; expectedCategoryId: string; expectedReturnAs: 'cash' | 'credit' | 'rider_choice' | null; expectedAmountCents: number | null }) => request<WithdrawalRequest>('POST', `/api/rider/order-entries/${encodeURIComponent(entryId)}/withdrawal-requests`, body),
   correctRider: (orderId: string, changes: RiderCorrection, reason: string) => request<OrderView>('POST', `/api/orders/${orderId}/rider-corrections`, { changes, reason }),
-  reviewLicense: (entryId: string, note?: string) => request<OrderView>('POST', `/api/order-entries/${entryId}/license-review`, { note }),
+  reviewLicense: (entryId: string, expectedRider: { firstName: string; lastName: string; licenseNumber: string; racingAge: number | null }, note?: string) =>
+    request<OrderView>('POST', `/api/order-entries/${entryId}/license-review`, { note, expectedRider }),
   viewEmergencyContact: (eventId: string, body: { orderId: string } | { entryId: string }) =>
     request<{ name: string; phone: string }>('POST', `/api/events/${eventId}/emergency-contact`, body),
   checkInList: (eventId: string, dayId: string | null, q: string) =>
