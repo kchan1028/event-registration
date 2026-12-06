@@ -1,3 +1,5 @@
+import { href } from './App';
+
 export function CheckoutRecoveryHelp({ onRegistrationsPage = false }: { onRegistrationsPage?: boolean }) {
   return (
     <details className="note small">
@@ -14,15 +16,15 @@ export function CheckoutRecoveryHelp({ onRegistrationsPage = false }: { onRegist
   );
 }
 
-export function RaceDayReadinessHelp() {
+export function RaceDayReadinessHelp({ onHelpPage = false }: { onHelpPage?: boolean }) {
   return (
     <details className="note small">
       <summary>Help getting ready for race day</summary>
-      <p>Check the readiness list for each entry on this page before you race.</p>
+      <p>Check the readiness list for each entry {onHelpPage ? 'on your registration receipt' : 'on this page'} before you race.</p>
       <ul>
         <li>If your license needs review, bring your license to the registration desk and ask staff to review it.</li>
         <li>If a waiver or guardian signature is missing, ask the organizer how to complete it before check-in.</li>
-        <li>Bring the check-in code shown above so staff can find your registration.</li>
+        <li>Bring the check-in code {onHelpPage ? 'from your receipt' : 'shown above'} so staff can find your registration.</li>
       </ul>
       <p>If you are unsure what to bring, use the organizer’s contact details in the event announcement and include your order number.</p>
     </details>
@@ -41,5 +43,19 @@ export function JuniorRegistrationHelp() {
       </ul>
       <p>If you need help, use the organizer’s contact details in the event announcement.</p>
     </details>
+  );
+}
+
+export function RiderHelpPage() {
+  return (
+    <div className="reg">
+      <main className="reg__main reg__main--narrow">
+        <a className="link small" href={href({ page: 'events' })}>All events</a>
+        <h1 className="done__title">Rider help</h1>
+        <CheckoutRecoveryHelp />
+        <RaceDayReadinessHelp onHelpPage />
+        <JuniorRegistrationHelp />
+      </main>
+    </div>
   );
 }

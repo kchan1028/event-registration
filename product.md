@@ -1113,7 +1113,9 @@ At phone widths (640 CSS pixels and below), show each rider’s name, snapshot s
 
 ### Self-service help ownership and scope decision
 
-Resolved December 5, 2026 by the project owner. The first release covers checkout recovery and race-day readiness inside the app. The project owner owns both guides. Review checkout recovery when reservation retry, payment confirmation, or My registrations changes. Review race-day readiness when the receipt, waiver, license review, or check-in instructions change. The first review was December 5, 2026. The owner approved a follow-up guide for junior registration and waiver signing on December 5, 2026. The project owner owns it. Review it when racer details, guardian fields, or waiver signing changes. Other topics and help discovery remain Proposed.
+On December 5, 2026, the project owner approved and reviewed the checkout recovery, race-day readiness, and junior registration guides. Review checkout recovery when reservation retry, payment confirmation, or My registrations changes. Review race-day readiness when the receipt, waiver, license review, or check-in instructions change. Review junior registration when racer details, guardian fields, or waiver signing changes.
+
+Riders can open the three guides from the public event list or My registrations. Other topics and guide feedback remain Proposed.
 
 ## Research baseline
 

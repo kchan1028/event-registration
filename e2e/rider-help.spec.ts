@@ -54,6 +54,7 @@ test('a rider’s unfinished order offers checkout recovery help, and the paid o
     await recovery.getByRole('link', { name: 'My registrations' }).click();
 
     await expect(rider.getByRole('heading', { name: 'My registrations' })).toBeVisible();
+    await expect(rider.getByRole('link', { name: 'Rider help' })).toHaveAttribute('href', '#/help');
     const listGuide = rider.locator('details').filter({ has: rider.getByText(RECOVERY, { exact: true }) });
     await expect(listGuide).not.toHaveAttribute('open', /.*/);
     await listGuide.locator('summary').click();
@@ -226,5 +227,28 @@ test('a shared kiosk shows no junior guide on racer details or the waiver', asyn
     await expect(kiosk.getByText(JUNIOR, { exact: true })).toHaveCount(0);
   } finally {
     await kioskContext.close();
+  }
+});
+
+test('signed-out riders can find all three guides from the event list', async ({ browser, baseURL }) => {
+  const visitor = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, extraHTTPHeaders: {} });
+  try {
+    const page = await visitor.newPage();
+    await page.goto('/#/register');
+    const help = page.getByRole('link', { name: 'Rider help' });
+    await help.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('heading', { name: 'Rider help' })).toBeVisible();
+    for (const title of [RECOVERY, RACE_DAY, JUNIOR]) {
+      const guide = page.locator('details').filter({ hasText: title });
+      await expect(guide).not.toHaveAttribute('open', /.*/);
+      await guide.locator('summary').click();
+      await expect(guide).toHaveAttribute('open', /.*/);
+    }
+    await expect(page.getByText(/Bring the check-in code from your receipt/)).toBeVisible();
+    await page.getByRole('link', { name: 'All events' }).click();
+    await expect(page.getByRole('heading', { name: 'Choose an event' })).toBeVisible();
+  } finally {
+    await visitor.close();
   }
 });
