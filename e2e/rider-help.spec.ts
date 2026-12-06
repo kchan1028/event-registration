@@ -1,5 +1,6 @@
 // @covers src/web/RiderHelp.tsx
 // @covers src/web/Register.tsx
+// @covers src/web/MyRegistrations.tsx
 import { expect, test } from './fixtures';
 import { publishReviewed } from './support/publish';
 import { seedRegistrationCase } from './support/registration-case';
@@ -31,7 +32,7 @@ test('a rider’s unfinished order offers checkout recovery help, and the paid o
     },
   });
   expect(created.status(), await created.text()).toBe(201);
-  const { id: orderId } = await created.json();
+  const { id: orderId, entries: [{ id: entryId }] } = await created.json();
 
   const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 900 }, extraHTTPHeaders: headers });
   await context.addInitScript((account) => sessionStorage.setItem('cyclereg.test-session', account), email);
@@ -44,9 +45,22 @@ test('a rider’s unfinished order offers checkout recovery help, and the paid o
     await expect(rider.getByText(RACE_DAY, { exact: true })).toHaveCount(0);
     // Collapsed until the rider asks for it.
     await expect(recovery).not.toHaveAttribute('open', /.*/);
-    await recovery.getByText(RECOVERY, { exact: true }).click();
+    const recoveryToggle = recovery.locator('summary');
+    await recoveryToggle.focus();
+    await rider.keyboard.press('Enter');
+    await expect(recoveryToggle).toBeFocused();
     await expect(recovery.getByText(/contact the event organizer before paying again/)).toBeVisible();
-    await expect(recovery.getByRole('link', { name: 'My registrations' })).toHaveAttribute('href', '#/my-registrations');
+    await expect(recovery.getByText(/contact details in the event announcement/)).toBeVisible();
+    await recovery.getByRole('link', { name: 'My registrations' }).click();
+
+    await expect(rider.getByRole('heading', { name: 'My registrations' })).toBeVisible();
+    const listGuide = rider.locator('details').filter({ has: rider.getByText(RECOVERY, { exact: true }) });
+    await expect(listGuide).not.toHaveAttribute('open', /.*/);
+    await listGuide.locator('summary').click();
+    await expect(listGuide.getByText(/Open your registration below/)).toBeVisible();
+    await expect(listGuide.getByRole('link', { name: 'My registrations' })).toHaveCount(0);
+    await rider.getByRole('list', { name: 'Your registrations' }).getByRole('link').click();
+    await expect(rider.getByRole('heading', { name: 'Registration not finished' })).toBeVisible();
 
     expect((await page.request.post(`/api/orders/${orderId}/payment`, { headers, data: { attemptId: `rider-help-paid-${orderId}`, outcome: 'success' } })).status()).toBe(200);
     await rider.reload();
@@ -55,6 +69,22 @@ test('a rider’s unfinished order offers checkout recovery help, and the paid o
     const raceDay = rider.locator('details').filter({ has: rider.getByText(RACE_DAY, { exact: true }) });
     await raceDay.getByText(RACE_DAY, { exact: true }).click();
     await expect(raceDay.getByText(/Bring the check-in code shown above/)).toBeVisible();
+    await expect(raceDay.getByText(/contact details in the event announcement/)).toBeVisible();
+    await rider.goto('/#/my-registrations');
+    await expect(rider.getByRole('list', { name: 'Your registrations' })).toBeVisible();
+    await expect(rider.getByText(RECOVERY, { exact: true })).toHaveCount(0);
+
+    const withdrawn = await page.request.post(`/api/order-entries/${entryId}/withdraw`, { data: { reason: 'Fictional withdrawal for help audit' } });
+    expect(withdrawn.status(), await withdrawn.text()).toBe(200);
+    await rider.getByRole('list', { name: 'Your registrations' }).getByRole('link').click();
+    await expect(rider.getByRole('heading', { name: 'Registration history' })).toBeVisible();
+    await expect(rider.getByText(/No active entries remain/)).toBeVisible();
+    await expect(rider.getByText(/Bring your check-in code on race morning/)).toHaveCount(0);
+    await expect(rider.getByText(RACE_DAY, { exact: true })).toHaveCount(0);
+    // A withdrawn order needs no checkout recovery, so My registrations still omits the guide.
+    await rider.goto('/#/my-registrations');
+    await expect(rider.getByRole('list', { name: 'Your registrations' })).toBeVisible();
+    await expect(rider.getByText(RECOVERY, { exact: true })).toHaveCount(0);
   } finally {
     await context.close();
   }
@@ -151,7 +181,7 @@ test('a junior’s guardian gets the collapsed junior guide on racer details and
   await expect(detailsGuide).toHaveAttribute('open', /.*/);
   await expect(detailsGuide.getByText(/The parent or guardian fills in their own contact details and signs the waiver/)).toBeVisible();
   await expect(detailsGuide.getByText(/check the entry on the receipt for/)).toContainText('Guardian signature recorded');
-  await expect(detailsGuide.getByText(/contact the organizer listed for the event/)).toBeVisible();
+  await expect(detailsGuide.getByText(/contact details in the event announcement/)).toBeVisible();
 
   await page.getByRole('button', { name: 'Continue to the waiver' }).click();
   await expect(page.getByText('Signature of parent or guardian')).toBeVisible();

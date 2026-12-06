@@ -217,7 +217,7 @@ Built November 14, 2026, building on the check-in. It covers the Phase 1 deliver
 
 ## Self-service help
 
-Status: First rider guides Implemented locally on December 5, 2026. Checkout recovery and race-day readiness are available in the app. The in-app junior registration and waiver guide is also available. The project owner owns all three guides. Requirements and acceptance criteria are in [product.md](product.md#7-self-service-help-and-guidance). These stages sit inside the existing phases and do not change their exit gates.
+Status: First rider guides Implemented locally on December 5, 2026. Checkout recovery and race-day readiness are available in the app. The in-app junior registration and waiver guide is also available. Checkout recovery appears in My registrations when an order is unfinished or waiting for the organizer. The project owner owns all three guides. Requirements and acceptance criteria are in [product.md](product.md#7-self-service-help-and-guidance). These stages sit inside the existing phases and do not change their exit gates.
 
 Why this order: the only evidence is a pilot run by an AI assistant and one interview, so the first stage fixes screens and covers a few known problems before building anything that needs content volume or usage data. Each later stage starts only when the previous stage's evidence supports it.
 

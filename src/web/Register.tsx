@@ -1823,12 +1823,13 @@ export function OrderPage({ orderId, kiosk = false }: { orderId: string; kiosk?:
               {order.checkInCode && <QrCodeImage value={order.checkInCode} alt={`QR code for check-in code ${order.checkInCode}`} />}
               <p className="muted small">Show this at check-in. It identifies your entry and contains no personal details.</p>
             </div>}
-            {hasActiveEntry && (order.entries.some((e) => e.status === 'confirmed' && e.readiness.some((r) => r.state !== 'done')) ? (
+            {hasActiveEntry ? (order.entries.some((e) => e.status === 'confirmed' && e.readiness.some((r) => r.state !== 'done')) ? (
               <p className="note note--warn">Not cleared to race yet. Paying does not clear you; each entry below shows what is still needed.</p>
             ) : (
               <p className="note">Everything below is done. Bring your check-in code on race morning to collect your bib.</p>
-            ))}
-            {!hasActiveEntry && <p className="note">No active entries remain on this order. Payment history is kept below.</p>}
+            )) : (
+              <p className="note">No active entries remain on this order. Payment history is kept below.</p>
+            )}
           </>
         ) : waiting && polls < 30 ? (
           <>

@@ -540,7 +540,7 @@ Acceptance: a walk-up rider can register, satisfy or be routed for required chec
 
 ### 7. Self-service help and guidance
 
-Status: In-app help is Implemented locally for checkout recovery, race-day readiness, and junior registration. The junior guide is available where guardians enter their details and sign the waiver. Checkout recovery is available during checkout and on unfinished orders. Race-day readiness is available on receipts with an active confirmed entry. Delivery order is in [roadmap.md](roadmap.md#self-service-help).
+Status: In-app help is Implemented locally for checkout recovery, race-day readiness, and junior registration. The junior guide is available where guardians enter their details and sign the waiver. Checkout recovery is available during checkout, on unfinished orders, and in My registrations when an order is held, expired, failed, or waiting for the organizer. Race-day readiness is available on receipts with an active confirmed entry. The local guides direct readers to their event announcement for organizer contact details. A public organizer contact on the event page remains Planned. Delivery order is in [roadmap.md](roadmap.md#self-service-help).
 
 The goal is that a rider, parent, or volunteer can tell what to do next, finish a key task, and recover from a problem without contacting the organizer. Help is a fallback: before writing help for a confusing step, first try a clearer label, a simpler step, or a better message on the screen itself. Add help only when the screen cannot carry the explanation.
 
