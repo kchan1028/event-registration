@@ -53,3 +53,49 @@ test('signed-out feedback adds only to the selected guide totals', async ({ brow
     await Promise.all([visitor.close(), db.end()]);
   }
 });
+
+test('a guide accepts one answer and says when feedback cannot be confirmed', { tag: '@smoke' }, async ({ browser, baseURL }) => {
+  const visitor = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 } });
+  try {
+    const page = await visitor.newPage();
+    let calls = 0;
+    await page.route('**/api/public/rider-help-feedback', async (route) => {
+      calls += 1;
+      await route.fulfill({ status: 500, body: '' });
+    });
+    await page.goto('/#/help');
+    const section = page.locator('details').filter({ hasText: 'Help with an interrupted checkout' });
+    await section.locator('summary').click();
+    await expect(section.getByRole('group', { name: 'Was this helpful?' })).toBeVisible();
+    await section.getByRole('button', { name: 'No' }).click();
+    await expect(section.getByRole('status')).toHaveText('Feedback could not be confirmed.');
+    await expect(section.getByRole('button', { name: 'Yes' })).toBeDisabled();
+    await expect(section.getByRole('button', { name: 'No' })).toBeDisabled();
+    expect(calls).toBe(1);
+
+    const other = page.locator('details').filter({ hasText: 'Help getting ready for race day' });
+    await other.locator('summary').click();
+    await expect(other.getByRole('button', { name: 'Yes' })).toBeEnabled();
+    await expect(other.getByRole('status')).toHaveText('');
+  } finally {
+    await visitor.close();
+  }
+});
+
+test('the feedback endpoint refuses unknown guides and non-boolean answers', async ({ browser, baseURL }) => {
+  const visitor = await browser.newContext({ baseURL });
+  try {
+    const endpoint = '/api/public/rider-help-feedback';
+    for (const data of [
+      { guide: 'refund-policy', helpful: true },
+      { guide: 'checkout-recovery', helpful: 'yes' },
+      { guide: 'checkout-recovery' },
+      { helpful: false },
+    ]) {
+      expect((await visitor.request.post(endpoint, { data })).status(), JSON.stringify(data)).toBe(400);
+    }
+    expect((await visitor.request.post(endpoint, { data: { guide: 'junior-registration', helpful: false } })).status()).toBe(204);
+  } finally {
+    await visitor.close();
+  }
+});
