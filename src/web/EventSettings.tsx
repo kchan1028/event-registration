@@ -38,6 +38,11 @@ export function EventSettings({ draft }: { draft: Draft }) {
           <Field label="Event name">{(id) => <input id={id} className="input" value={config.event.name} onChange={(e) => setEvent({ name: e.target.value })} maxLength={120} />}</Field>
           <Field label="Venue">{(id) => <input id={id} className="input" value={config.event.venue} onChange={(e) => setEvent({ venue: e.target.value })} maxLength={200} />}</Field>
         </div>
+        <Field label="Public support email" hint="Optional. Use an inbox the organizer monitors. Publishing makes this address visible to anyone.">
+          {(id, d) => (
+            <input id={id} aria-describedby={d} type="email" className="input" value={config.event.supportEmail ?? ''} onChange={(e) => setEvent({ supportEmail: e.target.value })} maxLength={254} />
+          )}
+        </Field>
         <Field label="Time zone" hint="All start times and registration windows use this zone.">
           {(id, d) => (
             <select id={id} aria-describedby={d} className="input input--auto" value={config.event.timeZone} onChange={(e) => setEvent({ timeZone: e.target.value })}>
