@@ -1,3 +1,4 @@
+// @covers src/web/CheckIn.tsx
 // Rehearsal: a junior walk-up registered by a guardian. Runbook: docs/runbooks/walkup-registration.md (At the desk 1-5)
 // and docs/runbooks/race-day-check-in.md (Blocked riders and escalation). Fictional data only.
 import { devices } from '@playwright/test';

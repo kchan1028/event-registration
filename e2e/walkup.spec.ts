@@ -1,3 +1,4 @@
+// @covers src/web/CheckIn.tsx
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from './fixtures';
 import { seedRegistrationCase } from './support/registration-case';

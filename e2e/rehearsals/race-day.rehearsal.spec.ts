@@ -1,3 +1,4 @@
+// @covers src/web/CheckIn.tsx
 // Rehearsal: race-day desk. Runbooks: docs/runbooks/race-day-check-in.md, docs/runbooks/walkup-registration.md. Fictional data only.
 import { E2E_ORGANIZER, expect, test } from '../fixtures';
 import type { CheckInList } from '../../src/shared/checkin';

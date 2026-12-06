@@ -1,3 +1,4 @@
+// @covers src/web/CheckIn.tsx
 import type { Route } from '@playwright/test';
 import { expect, test, type Page } from './fixtures';
 import type { CheckInList, CheckInRider } from '../src/shared/checkin';
