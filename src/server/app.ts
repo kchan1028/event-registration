@@ -545,6 +545,21 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
   });
 
   // Rider checkout. Uses the latest published version only.
+  app.post('/api/public/rider-help-feedback', isPublic, async (req, reply) => {
+    const { guide, helpful } = z.object({
+      guide: z.enum(['checkout-recovery', 'race-day-readiness', 'junior-registration']),
+      helpful: z.boolean(),
+    }).strict().parse(req.body);
+    await db.run(`
+      INSERT INTO rider_help_feedback (guide, helpful_count, unhelpful_count)
+      VALUES ($1, $2, $3)
+      ON CONFLICT (guide) DO UPDATE SET
+        helpful_count = rider_help_feedback.helpful_count + EXCLUDED.helpful_count,
+        unhelpful_count = rider_help_feedback.unhelpful_count + EXCLUDED.unhelpful_count
+    `, [guide, helpful ? 1 : 0, helpful ? 0 : 1]);
+    return reply.status(204).send();
+  });
+
   app.get('/api/public/events', isPublic, async () => {
     return (await repo.listPublished()).map(({ id, organizationName, config, cancellation }) => ({
       id,
