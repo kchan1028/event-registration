@@ -1,3 +1,4 @@
+// @covers src/web/CheckIn.tsx
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from './fixtures';
 import type { CheckInList } from '../src/shared/checkin';
@@ -63,6 +64,38 @@ test('typed code and name lookup work after camera permission is denied', async 
   await search.press('Enter');
   await expect(detail).toContainText(blocked.name);
   await expect(detail).toContainText('Not ready');
+  await expect(detail.getByRole('button', { name: /Check in and issue/ })).toHaveCount(0);
+});
+
+test('a repeat lookup after check-in keeps the recorded bib and says to hand it over only if it is still at the desk', { tag: '@smoke' }, async ({ page }) => {
+  const api = page.request;
+  const { eventId } = await (await api.post('/api/demo')).json();
+  await publishReviewed(api, `/api/events/${eventId}`, { acknowledgeWarnings: true });
+  await api.post(`/api/events/${eventId}/check-in-demo-riders`);
+  await api.put(`/api/events/${eventId}/bib-settings`, { data: { scope: 'weekend', ranges: [{ scope: 'weekend', first: 100, last: 299 }] } });
+  const list = await (await api.get(`/api/events/${eventId}/check-in?q=`)).json();
+  const ready = (list.riders as Rider[]).find((r) => r.result.ready)!;
+
+  await page.goto(`/#/events/${eventId}/check-in`);
+  const search = page.getByRole('searchbox', { name: 'Find a rider' });
+  const detail = page.getByRole('region', { name: 'Rider check-in' });
+  const handover = 'Checked in. Give the rider this bib only if it is still at the desk.';
+
+  await search.fill(ready.checkInCode);
+  await search.press('Enter');
+  await expect(detail.getByRole('status')).toContainText('Ready to race');
+  await detail.getByRole('button', { name: 'Check in and issue next bib', exact: true }).click();
+  await expect(detail.locator('.ci-bib__number')).toHaveText('100');
+  await expect(detail.getByRole('status')).toContainText(handover);
+
+  await detail.getByRole('button', { name: 'Next rider', exact: true }).click();
+  await expect(search).toBeFocused();
+  await search.fill(ready.checkInCode);
+  await search.press('Enter');
+  await expect(detail).toContainText(ready.name);
+  await expect(detail.locator('.ci-bib__number')).toHaveText('100');
+  await expect(detail.getByRole('status')).toContainText(handover);
+  await expect(detail.getByRole('status')).not.toContainText('Hand over the bib below.');
   await expect(detail.getByRole('button', { name: /Check in and issue/ })).toHaveCount(0);
 });
 

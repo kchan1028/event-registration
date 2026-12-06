@@ -1,3 +1,4 @@
+// @covers src/web/CheckIn.tsx
 // Rehearsal: race-day desk. Runbooks: docs/runbooks/race-day-check-in.md, docs/runbooks/walkup-registration.md. Fictional data only.
 import { E2E_ORGANIZER, expect, test } from '../fixtures';
 import type { CheckInList } from '../../src/shared/checkin';
@@ -146,6 +147,7 @@ test('@rehearsal race-day desk, roster, exceptions, outage, shift and timer hand
       await detail.getByRole('button', { name: 'Next rider', exact: true }).click();
       await lookup(alex.checkInCode!);
       await expect(detail.locator('.ci-bib__number')).toHaveText('100');
+      await expect(detail.getByRole('status')).toContainText('Checked in. Give the rider this bib only if it is still at the desk.');
       await expect(detail.getByRole('button', { name: /Check in and issue/ })).toHaveCount(0);
       await shot(volunteer.page, 'desk-05-return');
     });

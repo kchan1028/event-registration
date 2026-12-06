@@ -1,3 +1,4 @@
+// @covers src/web/CheckIn.tsx
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from './fixtures';
 import { seedRegistrationCase } from './support/registration-case';
@@ -242,7 +243,7 @@ test('a junior walk-up reaches check-in after guardian consent and simulated pay
     await expect(checkInPanel).toContainText('Ready to race');
     await checkInPanel.getByRole('button', { name: /^Mark as walk-up/ }).click();
     await checkInPanel.getByRole('button', { name: /Check in and issue/ }).click();
-    await expect(checkInPanel).toContainText('Checked in. Hand over the bib below.');
+    await expect(checkInPanel).toContainText('Checked in. Give the rider this bib only if it is still at the desk.');
     await expect(checkInPanel.locator('.ci-bib__number')).toHaveText('100');
   } finally {
     await context.close();
