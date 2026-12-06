@@ -174,6 +174,7 @@ src/shared/validation.ts=e2e/package-category-combinations.spec.ts
 src/shared/validation.ts=e2e/time-trial.spec.ts
 src/web/App.tsx=e2e/event-reports.spec.ts
 src/web/App.tsx=e2e/organizer-mfa.spec.ts
+src/web/App.tsx=e2e/rider-help.spec.ts
 src/web/App.tsx=e2e/rider-transfer-offers.spec.ts
 src/web/Builder.tsx=e2e/event-reports.spec.ts
 src/web/Builder.tsx=e2e/publish-impact-ack.spec.ts
