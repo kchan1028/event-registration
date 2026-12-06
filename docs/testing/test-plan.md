@@ -56,6 +56,10 @@ When a change touches one of these areas, run that row's tests in addition to th
 
 Concurrency and idempotency tests must run requests in parallel or replay events; a single-threaded test does not prove them. Use fictional data only.
 
+### Check-in bib handover
+
+Run `e2e/checkin-recovery.spec.ts` and the race-day rehearsal when the saved check-in message changes. On a repeat lookup, verify that the recorded bib stays visible and the message tells staff to hand it over only if it is still at the desk.
+
 ### Checkout focus, route titles, and theme
 
 In `e2e/checkout.spec.ts`, verify focus reaches the details, waiver and review headings and returns to details on back navigation. Check the rider event tab title, theme persistence after reload and resuming the system color scheme. Verify the sign-in prompt receives focus in `e2e/sign-in.spec.ts`. The local test sign-in tab is titled Sign in for testing, and after that sign-in from the registration screen focus returns to the restored checkout step. `tests/checkout-focus.test.ts` checks that a second read does not clear that resume flag, and that the registration screen calls `retainCheckoutFocus` once, from its mount effect. The production browser build does not repeat the effect, so `e2e/sign-in.spec.ts` still checks where focus lands. The event appears in the tab title in `e2e/checkin.spec.ts`. Run header and accessibility regressions when the shared theme control changes.

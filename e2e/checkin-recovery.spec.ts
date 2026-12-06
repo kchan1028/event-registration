@@ -27,7 +27,7 @@ async function watchForReadyCardReturn(page: Page) {
       const detail = document.querySelector('[aria-label="Rider check-in"]');
       if (!detail) return true;
       const text = detail.textContent ?? '';
-      if (!text.includes('Checked in. Hand over the bib below.')) return true;
+      if (!text.includes('Checked in. Give the rider this bib only if it is still at the desk.')) return true;
       if (!detail.querySelector('.ci-bib__number')) return true;
       return Array.from(detail.querySelectorAll('button')).some((button) => (button.textContent ?? '').includes('Check in and issue'));
     };
@@ -173,7 +173,7 @@ for (const mobile of [false, true]) {
             await detail.getByRole('button', { name: 'Check in and issue next bib', exact: true }).click();
           }
           await expect(detail.locator('.ci-bib__number')).toHaveText('100');
-          await expect(detail.getByRole('status')).toContainText('Checked in. Hand over the bib below.');
+          await expect(detail.getByRole('status')).toContainText('Checked in. Give the rider this bib only if it is still at the desk.');
           await expect(detail.getByRole('button', { name: /Check in and issue/ })).toHaveCount(0);
           const recovered = (await readList(list.dayId)).riders.find((candidate) => candidate.orderId === rider.orderId);
           expect(recovered).toMatchObject({
@@ -259,7 +259,7 @@ for (const mobile of [false, true]) {
           await detail.getByRole('button', { name: 'Check in and issue next bib', exact: true }).click();
           await expect(detail.getByRole('status')).not.toContainText('Lookup confirmed');
         }
-        await expect(detail.getByRole('status')).toContainText('Checked in. Hand over the bib below.');
+        await expect(detail.getByRole('status')).toContainText('Checked in. Give the rider this bib only if it is still at the desk.');
         await expect(detail.locator('.ci-bib__number')).toHaveText('100');
         await expect(detail.getByRole('button', { name: /Check in and issue/ })).toHaveCount(0);
 
@@ -328,7 +328,7 @@ test('a list read started before check-in does not restore the ready card', asyn
   await detail.getByRole('button', { name: 'Check in and issue next bib', exact: true }).click();
   await expect.poll(() => held.length).toBe(2);
   await held[1].route.fulfill({ response: held[1].response });
-  await expect(detail.getByRole('status')).toContainText('Checked in. Hand over the bib below.');
+  await expect(detail.getByRole('status')).toContainText('Checked in. Give the rider this bib only if it is still at the desk.');
   await expect(detail.locator('.ci-bib__number')).toHaveText('100');
   await watchForReadyCardReturn(page);
 
@@ -338,7 +338,7 @@ test('a list read started before check-in does not restore the ready card', asyn
   expect(await (await deliveredList).finished()).toBeNull();
   await flushPaint(page);
   expect(await readyCardReturned(page)).toBe(false);
-  await expect(detail.getByRole('status')).toContainText('Checked in. Hand over the bib below.');
+  await expect(detail.getByRole('status')).toContainText('Checked in. Give the rider this bib only if it is still at the desk.');
   await expect(detail.locator('.ci-bib__number')).toHaveText('100');
   await expect(detail.getByRole('button', { name: /Check in and issue/ })).toHaveCount(0);
 });
@@ -499,7 +499,7 @@ test('an explicit lookup started before check-in does not restore the ready card
   await page.clock.resume();
 
   await detail.getByRole('button', { name: 'Check in and issue next bib', exact: true }).click();
-  await expect(detail.getByRole('status')).toContainText('Checked in. Hand over the bib below.');
+  await expect(detail.getByRole('status')).toContainText('Checked in. Give the rider this bib only if it is still at the desk.');
   await expect(detail.locator('.ci-bib__number')).toHaveText('100');
   // The debounced search and the check-in refresh both have to finish before the older lookup is delivered.
   await expect.poll(() => finishedCodeReads).toBeGreaterThanOrEqual(readsBeforeSave + 2);
@@ -511,7 +511,7 @@ test('an explicit lookup started before check-in does not restore the ready card
   expect(await (await deliveredLookup).finished()).toBeNull();
   await flushPaint(page);
   expect(await readyCardReturned(page)).toBe(false);
-  await expect(detail.getByRole('status')).toContainText('Checked in. Hand over the bib below.');
+  await expect(detail.getByRole('status')).toContainText('Checked in. Give the rider this bib only if it is still at the desk.');
   await expect(detail.locator('.ci-bib__number')).toHaveText('100');
   await expect(detail.getByRole('button', { name: /Check in and issue/ })).toHaveCount(0);
 });
@@ -577,7 +577,7 @@ test('a lookup started during check-in still opens that rider after the save', a
   await expect.poll(() => queued.length).toBeGreaterThanOrEqual(2);
   await page.clock.resume();
   releaseSave?.();
-  await expect(detail.getByRole('status')).toContainText('Checked in. Hand over the bib below.');
+  await expect(detail.getByRole('status')).toContainText('Checked in. Give the rider this bib only if it is still at the desk.');
   await expect(detail.locator('.ci-bib__number')).toHaveText('100');
   await expect.poll(() => queued.length).toBeGreaterThanOrEqual(3);
   const heldBody = await explicit.response.json() as CheckInList;
@@ -740,7 +740,7 @@ test('a failed refresh after check-in keeps the saved card', async ({ page }) =>
   await expect(page.getByRole('alert').filter({ hasText: connectionError })).toHaveCount(1);
   await flushPaint(page);
   await expect(detail.getByRole('heading', { name: rider.name, exact: true })).toBeVisible();
-  await expect(detail.getByRole('status')).toContainText('Checked in. Hand over the bib below.');
+  await expect(detail.getByRole('status')).toContainText('Checked in. Give the rider this bib only if it is still at the desk.');
   await expect(detail.locator('.ci-bib__number')).toHaveText('100');
   await expect(detail.getByRole('button', { name: /Check in and issue/ })).toHaveCount(0);
 });

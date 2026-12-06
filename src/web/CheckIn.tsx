@@ -547,7 +547,7 @@ function RiderDetail({ eventId, dayId, rider, recovery, onRecovery, onChange, on
   const verified = typeof recovery === 'object' && recovery.bib === rider.bib && recovery.checkedInAt === rider.checkedInAt;
   let guidance = 'Do not issue a bib. Send the rider to the registration desk.';
   if (ready) {
-    if (done) guidance = 'Checked in. Hand over the bib below.';
+    if (done) guidance = 'Checked in. Give the rider this bib only if it is still at the desk.';
     else if (hasBib) guidance = 'Check them in and hand over a bib.';
     else guidance = 'No preassigned bib. Refer advance entries to the registration lead for allocation.';
   }

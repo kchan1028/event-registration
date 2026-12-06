@@ -81,7 +81,7 @@ test('@rehearsal a guardian registers a junior walk-up on their own phone before
       await desk.getByRole('button', { name: /^Mark as walk-up/ }).click();
       await expect(desk.getByText('· Walk-up', { exact: true })).toBeVisible();
       await desk.getByRole('button', { name: /Check in and issue/ }).click();
-      await expect(desk).toContainText('Checked in. Hand over the bib below.');
+      await expect(desk).toContainText('Checked in. Give the rider this bib only if it is still at the desk.');
       await expect(desk.locator('.ci-bib__number')).toHaveText('100');
       const list = await (await page.request.get(`${eventUrl}/check-in`, { params: { q: 'Casey Walkup' } })).json() as CheckInList;
       expect(list.riders).toHaveLength(1);
