@@ -975,7 +975,7 @@ Resolution items for paid entries affected by a published change (migration 12).
 
 | Part | Holds |
 |---|---|
-| `event` | Name, time zone, venue, demo flag and notice |
+| `event` | Name, time zone, venue, demo flag and notice, and optional `supportEmail`. The published snapshot supplies the public address. Missing or empty omits the link, and event copies clear the value. |
 | `ruleSet` | Rule source and season |
 | `registration` | Bundles, discounts, fees, and related settings, including `refundRules` (refund and credit steps, how withdrawals are paid back, and what riders get when the organizer cancels; null when none are set) and `refundPolicy` (extra notes), `directDeferralsEnabled` and `riderTransfersEnabled` (riders may hand a paid order to another person; off when absent). Orders keep the rules of the version they were sold under because they point at that version |
 | `days` | 1 to 10 race days |

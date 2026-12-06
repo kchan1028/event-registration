@@ -448,6 +448,12 @@ export function Register({ eventId, onKioskOrder }: { eventId: string; onKioskOr
             {config.days.map((d) => formatDate(d.date)).join(' and ')}
             {config.event.venue ? ` · ${config.event.venue}` : ''} · {ev.organizationName}
           </p>
+          {!kiosk && config.event.supportEmail && (
+            <div className="note small">
+              <a className="link" href={`mailto:${encodeURIComponent(config.event.supportEmail).replace('%40', '@')}`}>Email event support</a>
+              <p>Include the event, race, and order reference if you have one. Keep card numbers and license documents out of your email.</p>
+            </div>
+          )}
           {config.event.isDemo && (
             <p className="demo-banner demo-banner--inline" role="note">
               <strong>Demo data.</strong> {config.event.demoNotice}

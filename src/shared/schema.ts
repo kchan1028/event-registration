@@ -190,6 +190,7 @@ export const eventConfigSchema = z.object({
     name: z.string().min(1).max(120),
     timeZone: z.string().min(1).max(64),
     venue: z.string().max(200),
+    supportEmail: z.string().trim().pipe(z.union([z.literal(''), z.string().email('Enter a public support email address.').max(254)])).optional(),
     isDemo: z.boolean(),
     /** Read-only published demo research; never accepts registrations. */
     researchOnly: z.boolean().optional(),
