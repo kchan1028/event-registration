@@ -8,6 +8,7 @@ import { formatDateTime, RELEASED_BY_STAFF } from './format';
 import { Field, ThemeToggle } from './ui';
 import { useLoad } from './useLoad';
 import { GuardianManagement } from './GuardianManagement';
+import { CheckoutRecoveryHelp } from './RiderHelp';
 
 const STATUS_LABEL: Record<string, string> = {
   held: 'Places held, not paid',
@@ -58,6 +59,7 @@ function RegistrationsForAccount() {
             </p>
           </div>
         )}
+        {orders?.some((order) => order.status !== 'confirmed' && order.status !== 'cancelled') && <CheckoutRecoveryHelp onRegistrationsPage />}
         {orders && orders.length > 0 && (
           <ul className="orders" aria-label="Your registrations">
             {orders.map((o) => (
