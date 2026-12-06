@@ -81,6 +81,10 @@ test('a rider’s unfinished order offers checkout recovery help, and the paid o
     await expect(rider.getByText(/No active entries remain/)).toBeVisible();
     await expect(rider.getByText(/Bring your check-in code on race morning/)).toHaveCount(0);
     await expect(rider.getByText(RACE_DAY, { exact: true })).toHaveCount(0);
+    // A withdrawn order needs no checkout recovery, so My registrations still omits the guide.
+    await rider.goto('/#/my-registrations');
+    await expect(rider.getByRole('list', { name: 'Your registrations' })).toBeVisible();
+    await expect(rider.getByText(RECOVERY, { exact: true })).toHaveCount(0);
   } finally {
     await context.close();
   }
