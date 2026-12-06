@@ -59,3 +59,32 @@ test('only the published event support email is visible to signed-out riders', a
     await visitor.close();
   }
 });
+
+test('a published support email is trimmed and stays off the shared kiosk', { tag: '@smoke' }, async ({ page, browser, baseURL }) => {
+  const { eventId } = await (await page.request.post('/api/demo')).json();
+  const eventUrl = `/api/events/${eventId}`;
+  const { config, revision } = await (await page.request.get(eventUrl)).json();
+  config.event.supportEmail = '  help@example.test  ';
+  const saved = await page.request.put(`${eventUrl}/config`, { data: { config, revision } });
+  expect(saved.status(), await saved.text()).toBe(200);
+  expect((await (await page.request.get(eventUrl)).json()).config.event.supportEmail).toBe('help@example.test');
+  expect((await publishReviewed(page.request, eventUrl, { acknowledgeWarnings: true })).status()).toBe(200);
+
+  const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, extraHTTPHeaders: {} });
+  try {
+    const rider = await context.newPage();
+    await rider.goto(`/#/register/${eventId}`);
+    await expect(rider.getByRole('link', { name: 'Email event support' })).toHaveAttribute('href', 'mailto:help@example.test');
+
+    const kiosk = await context.newPage();
+    await kiosk.goto(`/?kiosk=${eventId}`);
+    await kiosk.getByRole('button', { name: 'Sign in to register' }).click();
+    await kiosk.getByLabel('Test email').fill(`kiosk.support.${eventId}@example.test`);
+    await kiosk.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(kiosk.getByLabel('Use a demo rider (fake data)')).toBeVisible();
+    await expect(kiosk.getByRole('link', { name: 'Email event support' })).toHaveCount(0);
+    await expect(kiosk.getByText(/Include the event, race, and order reference/)).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});
