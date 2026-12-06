@@ -203,6 +203,7 @@ export function RegisterIndex() {
       <RegHeader />
       <main className="reg__main reg__main--narrow">
         <h1 className="done__title">Choose an event</h1>
+        <p><a className="link" href={href({ page: 'help' })}>Rider help</a></p>
         <div className="pending-stack">
           <Pending>No real money moves here: payment is simulated or runs in Stripe test mode. Demo entries are fictional. Research examples are read-only and do not accept registrations.</Pending>
         </div>

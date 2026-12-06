@@ -9,11 +9,13 @@ import { Home } from './Home';
 import { OrderPage, Register, RegisterIndex } from './Register';
 import { RiderTransferRecipient } from './RiderTransferRecipient';
 import { Roster } from './Roster';
+import { RiderHelpPage } from './RiderHelp';
 
 export type Route =
   | { page: 'home' }
   | { page: 'register'; eventId: string }
   | { page: 'events' }
+  | { page: 'help' }
   | { page: 'order'; orderId: string }
   | { page: 'my-registrations' }
   | { page: 'rider-transfer'; token: string }
@@ -26,6 +28,7 @@ export function parseHash(hash: string): Route {
   const parts = hash.replace(/^#\/?/, '').split('?')[0].split('/').filter(Boolean).map(decodeURIComponent);
   if (parts[0] === 'register' && parts[1]) return { page: 'register', eventId: parts[1] };
   if (parts[0] === 'register') return { page: 'events' };
+  if (parts[0] === 'help') return { page: 'help' };
   if (parts[0] === 'orders' && parts[1]) return { page: 'order', orderId: parts[1] };
   if (parts[0] === 'rider-transfers' && parts[1]) return { page: 'rider-transfer', token: parts[1] };
   if (parts[0] === 'my-registrations') return { page: 'my-registrations' };
@@ -42,6 +45,7 @@ export function href(route: Route): string {
   if (route.page === 'home') return '#/';
   if (route.page === 'register') return `#/register/${route.eventId}`;
   if (route.page === 'events') return '#/register';
+  if (route.page === 'help') return '#/help';
   if (route.page === 'order') return `#/orders/${route.orderId}`;
   if (route.page === 'my-registrations') return '#/my-registrations';
   if (route.page === 'rider-transfer') return `#/rider-transfers/${encodeURIComponent(route.token)}`;
@@ -59,6 +63,7 @@ const pageTitles = {
   home: 'Organizer workspace',
   register: 'Race registration',
   events: 'Find a race',
+  help: 'Rider help',
   order: 'Registration confirmation',
   'my-registrations': 'My registrations',
   'rider-transfer': 'Registration transfer',
@@ -102,6 +107,7 @@ export function App() {
   // The open event list and rider event pages are public; Register asks riders to sign in before checkout.
   if (route.page === 'register') return <Register key={route.eventId} eventId={route.eventId} />;
   if (route.page === 'events') return <RegisterIndex />;
+  if (route.page === 'help') return <RiderHelpPage />;
   return (
     <RequireSignIn>
       <SecondFactorNotice />
@@ -110,7 +116,7 @@ export function App() {
   );
 }
 
-function signedInPage(route: Exclude<Route, { page: 'register' } | { page: 'events' }>) {
+function signedInPage(route: Exclude<Route, { page: 'register' } | { page: 'events' } | { page: 'help' }>) {
   if (route.page === 'home') return <Home />;
   if (route.page === 'order') return <OrderPage key={route.orderId} orderId={route.orderId} />;
   if (route.page === 'my-registrations') return <MyRegistrations />;

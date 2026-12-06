@@ -46,6 +46,7 @@ function RegistrationsForAccount() {
       </header>
       <main className="home__main settings">
         <h1 className="page-title">My registrations</h1>
+        <p><a className="link" href={href({ page: 'help' })}>Rider help</a></p>
         {error && (
           <p className="alert alert--error" role="alert">
             {error}
