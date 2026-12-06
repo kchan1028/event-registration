@@ -99,3 +99,28 @@ test('the feedback endpoint refuses unknown guides and non-boolean answers', asy
     await visitor.close();
   }
 });
+
+test('feedback shows sending while in flight and reports a network failure', async ({ browser, baseURL }) => {
+  const visitor = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 } });
+  try {
+    const page = await visitor.newPage();
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    await page.route('**/api/public/rider-help-feedback', async (route) => {
+      await held;
+      await route.abort('failed');
+    });
+    await page.goto('/#/help');
+    const section = page.locator('details').filter({ hasText: 'Help registering a junior rider' });
+    await section.locator('summary').click();
+    await section.getByRole('button', { name: 'Yes' }).click();
+    await expect(section.getByRole('status')).toHaveText('Sending feedback…');
+    await expect(section.getByRole('button', { name: 'Yes' })).toBeDisabled();
+    await expect(section.getByRole('button', { name: 'No' })).toBeDisabled();
+    release();
+    await expect(section.getByRole('status')).toHaveText('Feedback could not be confirmed.');
+    await expect(section.getByRole('button', { name: 'Yes' })).toBeDisabled();
+  } finally {
+    await visitor.close();
+  }
+});
