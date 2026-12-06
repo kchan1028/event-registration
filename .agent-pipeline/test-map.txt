@@ -202,6 +202,7 @@ src/web/FieldBoard.tsx=e2e/time-trial-screens.spec.ts
 src/web/FieldBoard.tsx=e2e/time-trial.spec.ts
 src/web/Home.tsx=e2e/organizer.spec.ts
 src/web/Home.tsx=e2e/template-screens.spec.ts
+src/web/MyRegistrations.tsx=e2e/rider-help.spec.ts
 src/web/OrgTemplates.tsx=e2e/template-screens.spec.ts
 src/web/PresetPicker.tsx=e2e/preset-picker.spec.ts
 src/web/Publish.tsx=e2e/copy-event.spec.ts
