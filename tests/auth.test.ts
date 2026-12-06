@@ -66,7 +66,7 @@ async function twoClubs(databaseUrl?: string) {
 }
 
 describe('sign-in is required', () => {
-  it('refuses every API route without a session, except health and the public event pages', async () => {
+  it('refuses API routes without a session unless they are explicitly public', async () => {
     const { app, eventId } = await twoClubs();
     const source = readFileSync(new URL('../src/server/app.ts', import.meta.url), 'utf8');
     const routes = [...source.matchAll(/app\.(get|post|put|delete)\('(\/api\/[^']+)'(, isPublic)?/g)].map((m) => ({
@@ -75,7 +75,7 @@ describe('sign-in is required', () => {
       isPublic: !!m[3],
     }));
     expect(routes.length).toBeGreaterThan(40);
-    expect(routes.filter((r) => r.isPublic).map((r) => `${r.method} ${r.url}`)).toEqual(['GET /api/health', 'GET /api/public/events', `GET /api/public/events/${eventId}`]);
+    expect(routes.filter((r) => r.isPublic).map((r) => `${r.method} ${r.url}`)).toEqual(['GET /api/health', 'POST /api/public/rider-help-feedback', 'GET /api/public/events', `GET /api/public/events/${eventId}`]);
     for (const r of routes.filter((x) => !x.isPublic)) {
       const payload = r.method === 'GET' ? undefined : {};
       const res = await app.inject({ method: r.method, url: r.url, payload });
