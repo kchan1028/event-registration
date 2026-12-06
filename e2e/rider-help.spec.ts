@@ -1,6 +1,7 @@
 // @covers src/web/RiderHelp.tsx
 // @covers src/web/Register.tsx
 // @covers src/web/MyRegistrations.tsx
+// @covers src/web/App.tsx
 import { expect, test } from './fixtures';
 import { publishReviewed } from './support/publish';
 import { seedRegistrationCase } from './support/registration-case';
@@ -248,6 +249,25 @@ test('signed-out riders can find all three guides from the event list', async ({
     await expect(page.getByText(/Bring the check-in code from your receipt/)).toBeVisible();
     await page.getByRole('link', { name: 'All events' }).click();
     await expect(page.getByRole('heading', { name: 'Choose an event' })).toBeVisible();
+  } finally {
+    await visitor.close();
+  }
+});
+
+test('a signed-out visitor opening the help link directly gets the help page with receipt wording', { tag: '@smoke' }, async ({ browser, baseURL }) => {
+  const visitor = await browser.newContext({ baseURL });
+  try {
+    const page = await visitor.newPage();
+    await page.goto('/#/help');
+    await expect(page.getByRole('heading', { name: 'Rider help' })).toBeVisible();
+    await expect(page).toHaveTitle('Rider help | CycleReg');
+    await expect(page.getByRole('link', { name: 'All events' })).toHaveAttribute('href', '#/register');
+    const raceDay = page.locator('details').filter({ hasText: RACE_DAY });
+    await raceDay.locator('summary').click();
+    await expect(raceDay.getByText('Check the readiness list for each entry on your registration receipt before you race.')).toBeVisible();
+    await expect(raceDay.getByText(/shown above/)).toHaveCount(0);
+    await expect(raceDay.getByText(/on this page/)).toHaveCount(0);
+    await expect(page.locator('details')).toHaveCount(3);
   } finally {
     await visitor.close();
   }
