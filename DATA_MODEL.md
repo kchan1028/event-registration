@@ -95,6 +95,7 @@ This describes the database the local build uses today. It covers tables, relati
 | 80 | `rider_transfers`: a rider's offer to hand a paid order to another person, and on acceptance the replaced rider details |
 | 81 | `rider_transfers` records the publication and terms the recipient accepted, and a `seq` that orders transfers |
 | 82 | `adult_rider_reporting_links` stores organization-scoped links and unlink history for adult reporting identities |
+| 83 | `rider_help_feedback` stores aggregate Yes and No totals per guide |
 | 66 | `omnium_nomination_reviews`: an organizer's accept or decline, with a reason, of an order's omnium nomination; append-only |
 | 65 | `organization_templates`: an organization's saved event setups, frozen snapshots of a published version, versioned by name |
 
@@ -968,6 +969,10 @@ Resolution items for paid entries affected by a published change (migration 12).
 | `rider_notified` | 1 once the organizer confirms the rider was told (required to resolve) |
 | `note` | Required note on what was agreed |
 | `created_at`, `resolved_at` | |
+
+## Rider help feedback
+
+`rider_help_feedback` stores at most one row per guide. The primary key `guide` is one of `checkout-recovery`, `race-day-readiness`, or `junior-registration`. Its nonnegative `helpful_count` and `unhelpful_count` columns are incremented atomically. The local database operator can read the totals with `SELECT guide, helpful_count, unhelpful_count FROM rider_help_feedback ORDER BY guide`. There are no individual vote rows, foreign keys, or timestamps.
 
 ## Event configuration (JSON)
 

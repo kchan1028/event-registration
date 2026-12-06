@@ -1,4 +1,41 @@
+import { useRef, useState } from 'react';
 import { href } from './App';
+
+type Guide = 'checkout-recovery' | 'race-day-readiness' | 'junior-registration';
+
+function HelpFeedback({ guide }: { guide: Guide }) {
+  const submitted = useRef(false);
+  const [status, setStatus] = useState<'ready' | 'sending' | 'saved' | 'unknown'>('ready');
+
+  async function submit(helpful: boolean) {
+    if (submitted.current) return;
+    submitted.current = true;
+    setStatus('sending');
+    try {
+      const response = await fetch('/api/public/rider-help-feedback', {
+        method: 'POST',
+        credentials: 'omit',
+        referrerPolicy: 'no-referrer',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ guide, helpful }),
+      });
+      setStatus(response.ok ? 'saved' : 'unknown');
+    } catch {
+      setStatus('unknown');
+    }
+  }
+
+  return (
+    <div role="group" aria-label="Was this helpful?">
+      <p>Was this helpful?</p>
+      <div className="form-actions">
+        <button className="btn btn--secondary" type="button" disabled={status !== 'ready'} onClick={() => { void submit(true); }}>Yes</button>
+        <button className="btn btn--secondary" type="button" disabled={status !== 'ready'} onClick={() => { void submit(false); }}>No</button>
+      </div>
+      <span role="status">{status === 'sending' ? 'Sending feedback…' : status === 'saved' ? 'Thanks for your feedback.' : status === 'unknown' ? 'Feedback could not be confirmed.' : ''}</span>
+    </div>
+  );
+}
 
 export function CheckoutRecoveryHelp({ onRegistrationsPage = false }: { onRegistrationsPage?: boolean }) {
   return (
@@ -12,6 +49,7 @@ export function CheckoutRecoveryHelp({ onRegistrationsPage = false }: { onRegist
         <li>If a payment appears to have gone through but your entry is still missing, contact the event organizer before paying again.</li>
       </ul>
       <p>If you need help, use the organizer’s contact details in the event announcement. Share the reservation reference or order number if you have it.</p>
+      <HelpFeedback guide="checkout-recovery" />
     </details>
   );
 }
@@ -27,6 +65,7 @@ export function RaceDayReadinessHelp({ onHelpPage = false }: { onHelpPage?: bool
         <li>Bring the check-in code {onHelpPage ? 'from your receipt' : 'shown above'} so staff can find your registration.</li>
       </ul>
       <p>If you are unsure what to bring, use the organizer’s contact details in the event announcement and include your order number.</p>
+      <HelpFeedback guide="race-day-readiness" />
     </details>
   );
 }
@@ -42,6 +81,7 @@ export function JuniorRegistrationHelp() {
         <li>After checkout, check the entry on the receipt for <strong>Guardian signature recorded</strong>.</li>
       </ul>
       <p>If you need help, use the organizer’s contact details in the event announcement.</p>
+      <HelpFeedback guide="junior-registration" />
     </details>
   );
 }

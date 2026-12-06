@@ -62,6 +62,8 @@ Run `e2e/checkin-recovery.spec.ts` and the race-day rehearsal when the saved che
 
 ### Rider help
 
+Run `e2e/rider-help-feedback.spec.ts` when guide feedback changes. Verify that a signed-out rider can answer by keyboard and that only the matching aggregate counter changes. Confirm that submissions with extra fields are refused.
+
 Run `e2e/public-event-support.spec.ts` when event support changes. Verify the organizer can save or clear the address, a draft edit stays private until publication, and a signed-out rider can reach the published contact by keyboard at phone width. Copying an event clears the address.
 
 Run `e2e/rider-help.spec.ts` when a guide or its entry point changes. On a phone-sized page, open checkout recovery by keyboard and follow My registrations back to the unfinished order. Check that an order with no active entries shows its payment history without race-day instructions. The junior guide should appear for guardians during rider details and waiver signing. Shared kiosks omit the guides. Verify the public event list opens the Rider help index without sign-in and My registrations links to the same page.

@@ -1187,6 +1187,12 @@ export const MIGRATIONS: string[] = [
   CREATE UNIQUE INDEX adult_rider_reporting_links_active_pair
     ON adult_rider_reporting_links (organization_id, first_account_id, second_account_id)
     WHERE unlinked_at IS NULL;`,
+  // 83: aggregate answers per help guide, with no individual vote records.
+  `CREATE TABLE rider_help_feedback (
+    guide text PRIMARY KEY CHECK (guide IN ('checkout-recovery', 'race-day-readiness', 'junior-registration')),
+    helpful_count bigint NOT NULL DEFAULT 0 CHECK (helpful_count >= 0),
+    unhelpful_count bigint NOT NULL DEFAULT 0 CHECK (unhelpful_count >= 0)
+  );`,
 ];
 
 /** timestamptz values come back as ISO 8601 UTC strings instead of Date objects. */
