@@ -37,17 +37,18 @@ test('@rehearsal shared kiosk: two checkouts, the idle warning, and sign-out at 
     await kiosk.goto(address);
     const start = kiosk.getByRole('button', { name: 'Sign in to register' });
     const warning = kiosk.getByRole('dialog', { name: 'This kiosk session is about to end' });
-    const race = kiosk.getByRole('checkbox', { name: /DVC-M45/ });
+    const firstRace = kiosk.getByRole('checkbox', { name: /DVC-M45/ });
+    const secondRace = kiosk.getByRole('checkbox', { name: /DVC-W345/ });
     const signIn = async (email: string) => {
       await start.click();
       await kiosk.getByLabel('Test email').fill(email);
       await kiosk.getByRole('button', { name: 'Sign in', exact: true }).click();
     };
-    const toReview = async () => {
+    const toReview = async (signature: string) => {
       await kiosk.getByRole('button', { name: 'Continue to racer details' }).click();
       await kiosk.getByRole('button', { name: 'Continue to the waiver' }).click();
       await kiosk.getByLabel('I have read the whole waiver').check();
-      await kiosk.getByLabel(/Type your full name to sign/).fill('Alex Demo');
+      await kiosk.getByLabel(/Type your full name to sign/).fill(signature);
       await kiosk.getByLabel('I agree to this waiver', { exact: true }).check();
       await kiosk.getByRole('button', { name: 'Sign and review the order' }).click();
     };
@@ -55,8 +56,8 @@ test('@rehearsal shared kiosk: two checkouts, the idle warning, and sign-out at 
     await test.step('Kiosk 2: the first rider uses their own account and completes checkout', async () => {
       await signIn(FIRST);
       await kiosk.getByLabel('Use a demo rider (fake data)').selectOption('rider-alex');
-      await race.check();
-      await toReview();
+      await firstRace.check();
+      await toReview('Alex Demo');
       await kiosk.getByRole('button', { name: /Complete simulated payment/ }).click();
       await expect(kiosk.getByRole('heading', { name: 'You’re entered' })).toBeVisible();
       await shot(kiosk, '02-first-receipt');
@@ -72,9 +73,9 @@ test('@rehearsal shared kiosk: two checkouts, the idle warning, and sign-out at 
 
     await test.step('Kiosk 3: the second rider sees the one-minute warning and chooses Keep working, then Escape', async () => {
       await signIn(SECOND);
-      await expect(race).not.toBeChecked();
-      await kiosk.getByLabel('Use a demo rider (fake data)').selectOption('rider-alex');
-      await race.check();
+      await expect(firstRace).not.toBeChecked();
+      await kiosk.getByLabel('Use a demo rider (fake data)').selectOption('rider-blake');
+      await secondRace.check();
       await kiosk.clock.fastForward(3.5 * minute);
       await expect(warning).toHaveCount(0);
       await kiosk.clock.fastForward(0.5 * minute + 1_000);
@@ -86,11 +87,12 @@ test('@rehearsal shared kiosk: two checkouts, the idle warning, and sign-out at 
       await expect(warning).toBeVisible();
       await kiosk.keyboard.press('Escape');
       await expect(warning).toHaveCount(0);
-      await expect(race).toBeChecked();
+      await expect(secondRace).toBeChecked();
     });
 
     await test.step('Kiosk 3-4: five idle minutes end the session while a saved payment response is still on its way', async () => {
-      await toReview();
+      await toReview('Blake Demo');
+      await expect(kiosk.getByRole('heading', { name: 'Review your order' })).toBeVisible();
       await kiosk.route('**/api/orders/*/payment', async (route) => {
         const response = await route.fetch();
         paymentSaved();
@@ -136,7 +138,8 @@ test('@rehearsal shared kiosk: two checkouts, the idle warning, and sign-out at 
 
     await test.step('Kiosk 3: the next session on the kiosk starts clean', async () => {
       await signIn(`kiosk.third.${eventId}@example.test`);
-      await expect(race).not.toBeChecked();
+      await expect(firstRace).not.toBeChecked();
+      await expect(secondRace).not.toBeChecked();
       await expect(kiosk.getByRole('heading', { name: 'You’re entered' })).toHaveCount(0);
     });
   } finally {
