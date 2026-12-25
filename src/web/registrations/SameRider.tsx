@@ -1,12 +1,13 @@
 import { api, type ApiError, type RiderIdentityOverview } from '../api';
 import { useLoad } from '../useLoad';
+import { SAME_JUNIOR_NAME } from '../../shared/riderIdentity';
 
 /**
  * Rider identity across orders: likely matches are suggested; the organizer confirms each link.
  * Linked orders become one rider at check-in, on start lists, and on the fallback roster.
  */
-export function SameRider({ eventId, onChanged }: { eventId: string; onChanged: () => void }) {
-  const { data, setData, error, setError } = useLoad(() => api.riderIdentity(eventId), [eventId]);
+export function SameRider({ eventId, refreshKey, onChanged }: { eventId: string; refreshKey: unknown; onChanged: () => void }) {
+  const { data, setData, error, setError } = useLoad(() => api.riderIdentity(eventId), [eventId, refreshKey]);
   const act = async (fn: () => Promise<RiderIdentityOverview>) => {
     setError(null);
     try {
@@ -37,6 +38,9 @@ export function SameRider({ eventId, onChanged }: { eventId: string; onChanged: 
                   <li key={o.orderId}>{who(o)}</li>
                 ))}
               </ul>
+              {s.reasons.includes(SAME_JUNIOR_NAME) && (
+                <p className="small">Check with both guardians. If this is one junior, link the orders, then withdraw the extra entry and settle its refund. Linking does not remove an entry.</p>
+              )}
               <p className="order__entry-actions">
                 <button className="btn btn--primary btn--small" onClick={() => act(() => api.linkRiders(eventId, s.a, s.b))}>
                   Link as one rider
