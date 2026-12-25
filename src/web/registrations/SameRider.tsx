@@ -8,12 +8,12 @@ const isUnpaid = (o: OrderLabel) => o.status === 'held' || o.status === 'payment
 /** What to do when the pair is one junior. The advice depends on payment, so the junior keeps a paid place and any race that only one order has. */
 function juniorAdvice(orders: OrderLabel[]): string {
   if (orders.every((o) => o.status === 'confirmed')) {
-    return 'If this is one junior, withdraw the duplicate entry and settle its refund; the pair then leaves this list. If both orders still have races to keep, link them first. Linking does not remove an entry.';
+    return 'If this is one junior, withdraw one entry in each category the orders share and settle the refund. The pair leaves this list when no shared category remains. If both orders still have races to keep, link them first. Linking does not remove an entry.';
   }
   if (orders.every(isUnpaid)) {
-    return 'If this is one junior, ask the guardians to pay only for the order that has every race to keep; the other ends when its hold expires. If each order has races the other lacks, both need to be paid before you withdraw the duplicate entry. Do not link them yet: a linked rider cannot check in while either order is unpaid.';
+    return 'If this is one junior, ask the guardians to pay only for the order that has every race to keep; the other ends when its hold expires. If each order has races the other lacks, both need to be paid before you withdraw any duplicate entry. Do not link them yet: a linked rider cannot check in while either order is unpaid.';
   }
-  return 'If this is one junior, keep the paid entry. If the unpaid order has other races to keep, it needs to be paid before you withdraw the duplicate entry; otherwise let it end when its hold expires. Do not link them yet: a linked rider cannot check in while either order is unpaid.';
+  return 'If this is one junior, keep the paid entry. If the unpaid order has other races to keep, it needs to be paid before you withdraw any duplicate entry; otherwise let it end when its hold expires. Do not link them yet: a linked rider cannot check in while either order is unpaid.';
 }
 
 /**
