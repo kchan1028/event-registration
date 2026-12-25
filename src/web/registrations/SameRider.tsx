@@ -11,7 +11,7 @@ function juniorAdvice(orders: OrderLabel[]): string {
     return 'If this is one junior, withdraw the duplicate entry and settle its refund; the pair then leaves this list. If both orders still have races to keep, link them first. Linking does not remove an entry.';
   }
   if (orders.every(isUnpaid)) {
-    return 'If this is one junior, ask the guardians to pay for only one order, and the other ends when its hold expires. If each order has races the other lacks, both need to be paid before you withdraw the duplicate entry. Do not link them yet: a linked rider cannot check in while either order is unpaid.';
+    return 'If this is one junior, ask the guardians to pay only for the order that has every race to keep; the other ends when its hold expires. If each order has races the other lacks, both need to be paid before you withdraw the duplicate entry. Do not link them yet: a linked rider cannot check in while either order is unpaid.';
   }
   return 'If this is one junior, keep the paid entry. If the unpaid order has other races to keep, it needs to be paid before you withdraw the duplicate entry; otherwise let it end when its hold expires. Do not link them yet: a linked rider cannot check in while either order is unpaid.';
 }
