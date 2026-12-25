@@ -660,7 +660,7 @@ These are measures to collect if live work reopens. A measured baseline is unava
 - Task completion rate for the core usability tasks, and the share completed without facilitator help.
 - Abandonment at the steps identified above (counted by step, never recording form contents or payment details).
 - Support requests by topic, recorded by the event's support owner, compared before and after help for that topic ships.
-- Once feedback exists: the share of guide views marked useful.
+- Guide feedback records the share of submitted answers marked useful. It does not count guide views or identify unique respondents.
 
 Acceptance for the first help increment: each priority task in the table above either has a clearer screen with no help needed, or a guide in the template linked from that screen; every linked guide's labels match the screen; and a rider can find the event's support contact from an unrecoverable error on a phone, by keyboard, without signing in.
 
@@ -1115,7 +1115,7 @@ At phone widths (640 CSS pixels and below), show each rider’s name, snapshot s
 
 On December 5, 2026, the project owner approved and reviewed the checkout recovery, race-day readiness, and junior registration guides. Review checkout recovery when reservation retry, payment confirmation, or My registrations changes. Review race-day readiness when the receipt, waiver, license review, or check-in instructions change. Review junior registration when racer details, guardian fields, or waiver signing changes.
 
-Riders can open the three guides from the public event list or My registrations. Other topics and guide feedback remain Proposed.
+Riders can open the three guides from the public event list or My registrations. Each guide accepts a Yes or No answer to “Was this helpful?” and stores only the two totals for that guide. Other help topics remain Proposed.
 
 ## Research baseline
 

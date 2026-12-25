@@ -18,6 +18,8 @@ The server sends organizer invitation emails through Resend only in test mode wi
 
 The Rider help index is available before sign-in. It contains general guides and does not load rider or order records. My registrations and receipts retain their existing access checks.
 
+The public feedback endpoint accepts only a guide identifier and a Yes or No answer. The browser sends no sign-in credentials or referrer. Storage contains aggregate counters only. The totals have no public read endpoint.
+
 ## Public event support email
 
 The public event response includes the support email only from the published event version. The address is optional and is entered by an organizer with event editing access. Event copies and drafts created from templates clear it. Account and rider email addresses do not supply the public contact.
