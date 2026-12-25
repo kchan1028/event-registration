@@ -124,6 +124,7 @@ test('an organizer reviews juniors with one name in one category that checkout c
     await expect(pairs).toContainText(firstRobin.orderNumber);
     await expect(pairs).toContainText(robin.orderNumber);
   };
+  await expect(casey).not.toContainText('marked as different riders before');
   await casey.getByRole('button', { name: 'Not the same rider' }).click();
   await onlyRobinLeft();
 
@@ -135,6 +136,7 @@ test('an organizer reviews juniors with one name in one category that checkout c
   await page.reload();
   await expect(casey).toContainText('Same license number');
   await expect(casey).toContainText('marked as different riders before');
+  await expect(casey).toContainText('They are listed again because a new match appeared.');
   await casey.getByRole('button', { name: 'Not the same rider' }).click();
   await onlyRobinLeft();
   await page.reload();
@@ -401,4 +403,85 @@ test('a junior pair stays on the page until the orders no longer share a categor
   const after = await orders();
   expect(after.find((order) => order.id === extra.id)?.entries.every((entry) => entry.status === 'withdrawn')).toBe(true);
   expect(after.find((order) => order.id === kept.id)?.entries.every((entry) => entry.status === 'confirmed')).toBe(true);
+});
+
+test('a dismissal recorded before match reasons stays hidden when a new reason appears @smoke', async ({ page }) => {
+  const { eventId } = await (await page.request.post('/api/demo')).json();
+  const eventUrl = `/api/events/${eventId}`;
+  expect((await publishReviewed(page.request, eventUrl, { acknowledgeWarnings: true })).status()).toBe(200);
+  const { config } = await (await page.request.get(eventUrl)).json();
+  const categoryId = (timingCode: string) => config.categories.find((row: { timingCode: string }) => row.timingCode === timingCode).id as string;
+  const email = `legacy.dismiss.${eventId}@example.test`;
+  const enter = async (timingCode: string, licenseNumber: string) => {
+    const created = await page.request.post(`/api/rider/events/${eventId}/orders`, {
+      data: {
+        clientRequestId: `legacy-dismiss-${timingCode}-${eventId}`,
+        categoryIds: [categoryId(timingCode)],
+        rider: {
+          firstName: 'Pat', lastName: 'Fictional', email, team: '', racingAge: 40, licenseCategory: '3', licenseType: 'annual', licenseNumber,
+          competitionClass: 'men', collegiateDivision: null, guardian: null,
+          emergencyContact: { name: 'Fictional Contact', phone: '555-555-0199' },
+        },
+        waiver: { version: config.registration.waiverVersion, read: true, agreed: true, signatureName: 'Pat Fictional', signerRole: 'rider' },
+      },
+    });
+    expect(created.status(), await created.text()).toBe(201);
+    return (await created.json()) as { id: string };
+  };
+  await enter('RR-M35-34', 'DEMO-900');
+  await enter('CR-M35-34', 'DEMO-901');
+
+  type Suggestion = { a: string; b: string; reasons: string[]; dismissedBefore?: true; orders: { orderId: string; name: string }[] };
+  const identity = async () => {
+    const response = await page.request.get(`${eventUrl}/rider-identity`);
+    expect(response.status(), await response.text()).toBe(200);
+    return response.json() as Promise<{ suggestions: Suggestion[] }>;
+  };
+  const loaded = await identity();
+  expect(loaded.suggestions).toHaveLength(1);
+  const pair = loaded.suggestions[0];
+  expect(pair.reasons).toEqual(['Same name and email']);
+  expect(pair.dismissedBefore).toBeUndefined();
+  const orderIds = pair.orders.map((order) => order.orderId) as [string, string];
+  const names = pair.orders.map((order) => order.name) as [string, string];
+
+  await page.goto(`/#/events/${eventId}/registrations`);
+  const review = page.getByRole('region', { name: 'Same rider?' });
+  const item = review.getByRole('listitem').filter({ hasText: 'Same name and email' });
+  await expect(item).toHaveCount(1);
+  await expect(item).not.toContainText('marked as different riders before');
+
+  // A row from before reasons were stored: null keeps the pair hidden even after a later match.
+  const [orderA, orderB] = [...orderIds].sort();
+  await withE2eDb(async (client) => {
+    const inserted = await client.query(
+      `INSERT INTO rider_link_dismissals(event_id, order_a, order_b, dismissed_at, reasons) VALUES ($1, $2, $3, now(), NULL)`,
+      [eventId, orderA, orderB],
+    );
+    expect(inserted.rowCount).toBe(1);
+  });
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Registrations' })).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Registrations' })).toContainText('Pat Fictional');
+  await expect(page.getByRole('region', { name: 'Same rider?' })).toHaveCount(0);
+  expect((await identity()).suggestions).toEqual([]);
+
+  for (const id of orderIds) {
+    const licensed = await page.request.post(`/api/orders/${id}/rider-corrections`, { data: { changes: { licenseNumber: 'FICTIONAL-77' }, reason: 'Fictional correction' } });
+    expect(licensed.status(), await licensed.text()).toBe(200);
+  }
+  await page.reload();
+  await expect(page.getByRole('region', { name: 'Same rider?' })).toHaveCount(0);
+  await expect(page.getByText('They are listed again because a new match appeared.')).toHaveCount(0);
+  expect((await identity()).suggestions).toEqual([]);
+
+  const shown = { names, reasons: ['Same license number', 'Same name and email'] };
+  const dismissed = await page.request.post(`${eventUrl}/rider-identity/dismiss`, { data: { orderIds, shown } });
+  expect(dismissed.status(), await dismissed.text()).toBe(200);
+  expect(await dismissed.json()).toEqual({ suggestions: [], groups: [] });
+  await withE2eDb(async (client) => {
+    const row = await client.query(`SELECT reasons FROM rider_link_dismissals WHERE event_id = $1 AND order_a = $2 AND order_b = $3`, [eventId, orderA, orderB]);
+    expect(row.rows).toEqual([{ reasons: null }]);
+  });
+  expect((await identity()).suggestions).toEqual([]);
 });
