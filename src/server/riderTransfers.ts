@@ -217,7 +217,7 @@ export function createRiderTransfers(db: Db, repo: Repo, clock: () => Date) {
         // their email as the rider's. Orders they only manage for someone else (a junior) carry that person's details.
         // A live checkout hold counts too, or paying for it afterwards would leave two places.
         if (await hasLiveRiderEntry(db, {
-          eventId: row.event_id, orderId: row.order_id, categoryIds, at, accountId: account.id, rider,
+          eventId: row.event_id, orderId: row.order_id, categoryIds, at, accountId: account.id, placedByAccountId: null, rider,
         })) {
           throw new HttpError(409, 'You already have an entry in a category on this registration.');
         }

@@ -27,7 +27,8 @@ export interface MatchSuggestion {
   reasons: string[];
 }
 
-const normLicense = (s: string) => s.trim().toUpperCase().replace(/[\s-]/g, '');
+/** License number as compared between orders: case, spaces, and hyphens do not matter. */
+export const normLicense = (s: string) => s.trim().toUpperCase().replace(/[\s-]/g, '');
 
 /** Stable key for a pair of orders, independent of order. */
 export function pairKey(a: string, b: string): string {

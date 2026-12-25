@@ -28,7 +28,7 @@ async function setup(now?: () => Date, email?: EmailSender) {
   const { config } = (await call(ORGANIZER, 'GET', `/api/events/${eventId}`)).json() as { config: EventConfig };
   let n = 0;
   // A rider holds one entry per category, so a second order for the same junior names another category.
-  const registerJunior = async (who: string, firstName: string, lastName = 'Example', timingCode = 'RR-J1516') => {
+  const placeJunior = (who: string, firstName: string, lastName = 'Example', timingCode = 'RR-J1516', extra: { licenseNumber?: string; guardianEmail?: string } = {}) => {
     const categoryId = config.categories.find((c) => c.timingCode === timingCode)!.id;
     const rider = {
       firstName,
@@ -40,16 +40,78 @@ async function setup(now?: () => Date, email?: EmailSender) {
       licenseType: 'annual',
       competitionClass: 'men',
       collegiateDivision: null,
-      guardian: { name: 'Pat Example', relationship: 'Parent', email: who, phone: '' },
+      licenseNumber: extra.licenseNumber ?? '',
+      guardian: { name: 'Pat Example', relationship: 'Parent', email: extra.guardianEmail ?? who, phone: '' },
       emergencyContact: { name: 'Pat Example', phone: '555-555-0199' },
     };
     const waiver = { version: config.registration.waiverVersion, read: true, agreed: true, signatureName: 'Pat Example', signerRole: 'guardian' };
-    const res = await call(who, 'POST', `/api/rider/events/${eventId}/orders`, { clientRequestId: `junior-${++n}-xxxxxx`, categoryIds: [categoryId], rider, waiver });
+    return call(who, 'POST', `/api/rider/events/${eventId}/orders`, { clientRequestId: `junior-${++n}-xxxxxx`, categoryIds: [categoryId], rider, waiver });
+  };
+  const registerJunior = async (...args: Parameters<typeof placeJunior>) => {
+    const res = await placeJunior(...args);
     expect(res.statusCode, res.body).toBe(201);
     return (res.json() as { id: string }).id;
   };
-  return { call, registerJunior, databaseUrl, eventId, config };
+  return { call, placeJunior, registerJunior, databaseUrl, eventId, config };
 }
+
+describe('one entry per category across two guardians', () => {
+  const DUPLICATE = 'already have an entry';
+
+  it('refuses the same name and license number under another guardian, at checkout and at a late payment', async () => {
+    let now = new Date('2027-01-10T18:00:00Z');
+    const { call, placeJunior, registerJunior } = await setup(() => now);
+    const place = (who: string, firstName: string, licenseNumber: string) => placeJunior(who, firstName, 'Example', 'RR-J1516', { licenseNumber });
+    const first = await registerJunior(PARENT, 'Sam', 'Example', 'RR-J1516', { licenseNumber: 'TEST-100 200' });
+
+    const repeat = await place(OTHER_PARENT, 'SAM', 'test100200');
+    expect(repeat.statusCode, repeat.body).toBe(409);
+    expect(repeat.json().error).toContain(DUPLICATE);
+
+    // The first hold ends and the other guardian takes the place, so paying for the first would add a second entry.
+    now = new Date(now.getTime() + 60 * 60_000);
+    const replacement = await place(OTHER_PARENT, 'Sam', 'TEST-100200');
+    expect(replacement.statusCode, replacement.body).toBe(201);
+    const late = await call(PARENT, 'POST', `/api/orders/${first}/payment`, { attemptId: 'late-junior-payment', outcome: 'success' });
+    expect(late.statusCode, late.body).toBe(409);
+    expect(late.json().error).toContain(DUPLICATE);
+  });
+
+  it.each([
+    ['another name with the same license number', 'Jamie', 'TEST-100200'],
+    ['the same name with another license number', 'Sam', 'TEST-999999'],
+    ['the same name with no license number', 'Sam', ''],
+  ])('allows %s under an unlinked guardian', async (_case, firstName, licenseNumber) => {
+    const { placeJunior, registerJunior } = await setup();
+    await registerJunior(PARENT, 'Sam', 'Example', 'RR-J1516', { licenseNumber: 'TEST-100200' });
+    const other = await placeJunior(OTHER_PARENT, firstName, 'Example', 'RR-J1516', { licenseNumber });
+    expect(other.statusCode, other.body).toBe(201);
+  });
+
+  it('does not match two blank license numbers', async () => {
+    const { placeJunior, registerJunior } = await setup();
+    await registerJunior(PARENT, 'Sam');
+    const other = await placeJunior(OTHER_PARENT, 'Sam');
+    expect(other.statusCode, other.body).toBe(201);
+  });
+
+  it('refuses a linked guardian, or the same guardian with a new contact email, without a license number', async () => {
+    const { call, placeJunior, registerJunior } = await setup();
+    await registerJunior(PARENT, 'Sam');
+    const newEmail = await placeJunior(PARENT, 'Sam', 'Example', 'RR-J1516', { guardianEmail: 'new-address@family-a.test' });
+    expect(newEmail.statusCode, newEmail.body).toBe(409);
+
+    const [sam] = (await call(PARENT, 'GET', '/api/rider/juniors')).json();
+    const [invite] = (await call(PARENT, 'POST', `/api/rider/juniors/${sam.id}/guardian-invitations`, { email: OTHER_PARENT })).json();
+    expect((await call(OTHER_PARENT, 'POST', `/api/rider/guardian-invitations/${invite.id}/accept`, { acknowledge: true })).statusCode).toBe(200);
+    const linked = await placeJunior(OTHER_PARENT, 'Sam');
+    expect(linked.statusCode, linked.body).toBe(409);
+    expect(linked.json().error).toContain(DUPLICATE);
+    // A sibling and another category stay open to the linked guardian.
+    await registerJunior(OTHER_PARENT, 'Jamie');
+    await registerJunior(OTHER_PARENT, 'Sam', 'Example', 'CR-45');
+  });
+});
 
 describe('guardian and junior access', () => {
   it('records one initial guardian grant per profile without sharing access or duplicating it on reuse', async () => {
@@ -510,7 +572,7 @@ describe('explicit guardian acceptance and shared authority', () => {
     expect(paid.waiverEvidence).toEqual(original.waiverEvidence);
     expect(paid.waiver).toEqual(original.waiver);
     expect(paid.quote).toEqual(original.quote);
-    const secondOrder = await registerJunior(OTHER_PARENT, 'Sam');
+    const secondOrder = await registerJunior(OTHER_PARENT, 'Sam', 'Example', 'CR-45');
     for (const [who, id] of [[PARENT, unrelated], [OTHER_PARENT, secondOrder]]) {
       const result = await call(who, 'POST', `/api/orders/${id}/payment`, { attemptId: `participant-group-${id}`, outcome: 'success' });
       expect(result.statusCode, result.body).toBe(200);
@@ -531,7 +593,7 @@ describe('explicit guardian acceptance and shared authority', () => {
     const [sam] = (await call(PARENT, 'GET', '/api/rider/juniors')).json();
     const [invite] = (await call(PARENT, 'POST', `/api/rider/juniors/${sam.id}/guardian-invitations`, { email: OTHER_PARENT })).json();
     expect((await call(OTHER_PARENT, 'POST', `/api/rider/guardian-invitations/${invite.id}/accept`, { acknowledge: true })).statusCode).toBe(200);
-    const second = await registerJunior(OTHER_PARENT, 'Sam');
+    const second = await registerJunior(OTHER_PARENT, 'Sam', 'Example', 'CR-45');
     expect((await call(OTHER_PARENT, 'GET', '/api/rider/juniors')).json()).toEqual([sam]);
     expect((await call(PARENT, 'GET', `/api/orders/${second}`)).statusCode).toBe(200);
     expect((await call(PARENT, 'POST', `/api/rider/juniors/${sam.id}/viewer`, { email: OTHER_PARENT })).statusCode).toBe(422);
