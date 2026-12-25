@@ -1,3 +1,4 @@
+import { mayBeMinor } from '../shared/checkout';
 import { formatOrderNumber } from '../shared/lookup';
 import { pairKey, suggestMatches, type MatchSuggestion } from '../shared/riderIdentity';
 import type { Db } from './db';
@@ -56,7 +57,7 @@ export function createIdentity(db: Db, orders: Orders, clock: () => Date) {
     );
     const suggestions: (MatchSuggestion & { orders: ReturnType<typeof label>[] })[] = suggestMatches(
       live.map((o) => ({ id: o.id, createdAt: o.createdAt, firstName: o.rider.firstName, lastName: o.rider.lastName, email: o.rider.email ?? '', licenseNumber: o.rider.licenseNumber ?? '',
-        juniorCategoryIds: o.rider.guardian ? o.entries.filter((e) => e.status === 'held' || e.status === 'confirmed').map((e) => e.categoryId) : [] })),
+        juniorCategoryIds: mayBeMinor(o.rider.racingAge) ? o.entries.filter((e) => e.status === 'held' || e.status === 'confirmed').map((e) => e.categoryId) : [] })),
       await keyOf(eventId),
       dismissed,
     ).map((s) => ({ ...s, orders: [label(byId.get(s.a)!), label(byId.get(s.b)!)] }));

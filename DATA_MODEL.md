@@ -552,7 +552,7 @@ Migration 14. Coupon codes an organizer creates for one event (product.md: Promo
 | `category_ids` | jsonb array of category IDs inside the event configuration; empty means every category |
 | `valid_from`, `valid_until` | Optional local event times (`YYYY-MM-DDTHH:MM`, read in the event time zone, like category registration windows). Start inclusive, end exclusive |
 | `max_redemptions` | Optional total cap across all riders |
-| `max_per_rider` | Migration 22. Optional limit for one rider. A rider is matched across this coupon's paid orders and live holds by the same rule as same-rider suggestions (same license number, or same name and email), checked under the event lock when an order is placed and again when a payment arrives after the hold ended. Two juniors registered from one family email are different riders |
+| `max_per_rider` | Migration 22. Optional limit for one rider. A rider is matched across this coupon's paid orders and live holds by the same license number, or the same name and email (the same-rider review's junior-name reason does not count), checked under the event lock when an order is placed and again when a payment arrives after the hold ended. Two juniors registered from one family email are different riders |
 | `active` | The organizer can turn a code off and on. Off codes are refused at checkout; orders already placed keep their discount |
 | `created_at`, `updated_at` | |
 

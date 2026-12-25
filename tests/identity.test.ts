@@ -49,8 +49,9 @@ type Card = { orderId: string; name: string; entries: unknown[]; bib: number | n
 const RIDER = { firstName: 'Pat', lastName: 'Demo', email: 'pat.demo@example.test', team: '', racingAge: 40, licenseCategory: '3', licenseType: 'annual', licenseNumber: 'DEMO-900', competitionClass: 'men', collegiateDivision: null, guardian: null, emergencyContact: { name: 'Demo Contact', phone: '555-555-0199' } };
 
 async function setup() {
-  const start = new Date('2027-03-01T18:00:00Z').getTime();
+  let start = new Date('2027-03-01T18:00:00Z').getTime();
   let tick = 0;
+  const advanceMinutes = (minutes: number) => { start += minutes * 60_000; };
   const { app } = await testApp({ now: () => new Date(start + tick++ * 1000), holdMinutes: 10 });
   const { eventId, organizationId } = (await app.inject({ method: 'POST', url: '/api/demo' })).json<{ eventId: string; organizationId: string }>();
   await publishReviewed(app, `/api/events/${eventId}`, { acknowledgeWarnings: true });
@@ -79,7 +80,7 @@ async function setup() {
   const days = ev.config.days.map((d) => d.id);
   const checkInList = async (day: string, q = 'Pat') => (await app.inject({ method: 'GET', url: `/api/events/${eventId}/check-in?${new URLSearchParams({ day, q })}` })).json() as { riders: Card[] };
   const checkIn = (orderId: string, day: string) => app.inject({ method: 'POST', url: `/api/events/${eventId}/check-in/${orderId}`, payload: { dayId: day, bib: null } });
-  return { app, eventId, organizationId, buy, overview, post, checkInList, days, checkIn };
+  return { app, eventId, organizationId, code, waiver, advanceMinutes, buy, overview, post, checkInList, days, checkIn };
 }
 
 describe('participant identity API', () => {
@@ -293,5 +294,58 @@ describe('linked riders and shared limits', () => {
     expect(await remaining()).toBe(1);
     expect((await order(domestic.id, lee)).statusCode).toBe(201);
     expect((await order(domestic.id, sam)).statusCode).toBe(409);
+  });
+});
+
+describe('same junior name review API', () => {
+  const GUARDIAN = { name: 'Demo Parent', relationship: 'Parent', email: 'parent@example.test', phone: '' };
+
+  it('does not suggest adults with one name in one category, even with a guardian recorded', async () => {
+    const { buy, overview } = await setup();
+    const adult = (n: number) => ({ ...RIDER, email: `adult-${n}@example.test`, licenseNumber: `DEMO-90${n}`, guardian: { ...GUARDIAN, email: `parent-${n}@example.test` } as unknown as null });
+    await buy('RR-M35-34', as('account-1@example.test'), adult(1));
+    await buy('RR-M35-34', as('account-2@example.test'), adult(2));
+    expect((await overview()).suggestions).toEqual([]);
+  });
+
+  it('drops the pair only when no shared category remains, while the other order is still unpaid', async () => {
+    const { app, eventId, code, waiver, overview } = await setup();
+    const enter = async (email: string) => {
+      const created = await app.inject({ method: 'POST', url: `/api/rider/events/${eventId}/orders`, headers: as(email), payload: {
+        clientRequestId: `junior-shared-${email}`, categoryIds: [code('RR-45'), code('CR-45')],
+        rider: { ...RIDER, email: '', licenseNumber: '', racingAge: 17, licenseCategory: '5', guardian: { ...GUARDIAN, email } },
+        waiver: { ...waiver, signatureName: GUARDIAN.name, signerRole: 'guardian' },
+      } });
+      expect(created.statusCode, created.body).toBe(201);
+      return created.json<{ id: string; entries: { id: string }[] }>();
+    };
+    const paid = await enter('guardian.one@example.test');
+    await enter('guardian.two@example.test');
+    expect((await app.inject({ method: 'POST', url: `/api/orders/${paid.id}/payment`, headers: as('guardian.one@example.test'), payload: { attemptId: 'junior-shared-pay', outcome: 'success' } })).statusCode).toBe(200);
+    expect(paid.entries).toHaveLength(2);
+    for (const [i, entry] of paid.entries.entries()) {
+      expect((await overview()).suggestions).toHaveLength(1);
+      expect((await app.inject({ method: 'POST', url: `/api/order-entries/${entry.id}/withdraw`, payload: { reason: `Duplicate ${i + 1}` } })).statusCode).toBe(200);
+    }
+    expect((await overview()).suggestions).toEqual([]);
+  });
+
+  it('drops the pair when one unpaid hold expires', async () => {
+    const { app, eventId, code, waiver, advanceMinutes, overview } = await setup();
+    const hold = async (email: string) => {
+      const created = await app.inject({ method: 'POST', url: `/api/rider/events/${eventId}/orders`, headers: as(email), payload: {
+        clientRequestId: `junior-hold-${email}`, categoryIds: [code('RR-45')],
+        rider: { ...RIDER, email: '', licenseNumber: '', racingAge: 17, licenseCategory: '5', guardian: { ...GUARDIAN, email } },
+        waiver: { ...waiver, signatureName: GUARDIAN.name, signerRole: 'guardian' },
+      } });
+      expect(created.statusCode, created.body).toBe(201);
+      return created.json<{ id: string }>().id;
+    };
+    const first = await hold('guardian.one@example.test');
+    advanceMinutes(6);
+    const second = await hold('guardian.two@example.test');
+    expect((await overview()).suggestions).toEqual([expect.objectContaining({ a: first, b: second, reasons: [SAME_JUNIOR_NAME] })]);
+    advanceMinutes(6);
+    expect((await overview()).suggestions).toEqual([]);
   });
 });
