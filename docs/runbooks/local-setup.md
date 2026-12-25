@@ -27,11 +27,65 @@ For the combined Berkeley Omnium demo, follow [Set up the Berkeley demo](../../S
   docker run -d --name cyclereg-postgres -e POSTGRES_USER=cyclereg -e POSTGRES_PASSWORD=cyclereg -e POSTGRES_DB=cyclereg -p 127.0.0.1:5432:5432 postgres:17
   ```
 
-  Expected result: Docker prints a container ID. Check it with `docker exec cyclereg-postgres pg_isready -U cyclereg`, which prints `accepting connections`. After a restart, run `docker start cyclereg-postgres`. A PostgreSQL you installed another way works too; set `DATABASE_URL` (below) to match it.
+  Expected result: Docker prints a container ID. Check it with `docker exec cyclereg-postgres pg_isready -U cyclereg`, which prints `accepting connections`. After a restart, run `docker start cyclereg-postgres`. A PostgreSQL you installed another way works too; set `DATABASE_URL` (below) to match it. If another project already uses port 5432, [use another port](#use-another-database-port).
 - Optional, for the browser test: about 300 MB of disk space for the Playwright Chromium download.
 - Optional: a Clerk development instance for real emailed sign-in (free plan). The project owner creates it; see [Sign-in keys](#sign-in-keys). Local development and the tests work without it.
 
 Nothing connects to USA Cycling or a payment provider. The app creates and migrates its tables on start ([DATA_MODEL.md](../../DATA_MODEL.md#storage-and-migrations)).
+
+### Use another database port
+
+Two containers cannot share port 5432. To run CycleReg beside another project's PostgreSQL, put its container on a free port such as 5433.
+
+First check whether a `cyclereg-postgres` container already exists. When `docker run` fails because the port is taken, Docker can still leave a container with that name, and the next `docker run` then stops with a name conflict:
+
+```bash
+docker ps -a --filter name=cyclereg-postgres
+```
+
+If one is listed, rename it instead of deleting it. Renaming keeps any data it holds. A status of `Created` means it never started, so it holds no CycleReg data. For any other status, if you want its data in the new container, save a copy. The container must be running; if it cannot start because the port is taken, stop the other project's container until the copy is saved:
+
+```bash
+docker start cyclereg-postgres
+until docker exec cyclereg-postgres pg_isready -h 127.0.0.1 -U cyclereg; do sleep 1; done
+mkdir -p data
+BACKUP=data/cyclereg-$(date +%Y%m%d-%H%M%S).dump
+docker exec cyclereg-postgres pg_dump -U cyclereg -Fc cyclereg > "$BACKUP" && echo "Saved $BACKUP"
+```
+
+Continue only if the last line printed is `Saved` and a file name. Note the name for the restore.
+
+Then stop the old container and rename it. A renamed container that is still running keeps port 5432:
+
+```bash
+docker stop cyclereg-postgres
+docker rename cyclereg-postgres cyclereg-postgres-old
+```
+
+You can now start the other project's container again. Create the CycleReg container on the new port:
+
+```bash
+docker run -d --name cyclereg-postgres -e POSTGRES_USER=cyclereg -e POSTGRES_PASSWORD=cyclereg -e POSTGRES_DB=cyclereg -p 127.0.0.1:5433:5432 postgres:17
+```
+
+The app and the tests still look for port 5432, so set all three addresses in each terminal before you run the app, a seed script, or the tests:
+
+```bash
+export DATABASE_URL=postgres://cyclereg:cyclereg@127.0.0.1:5433/cyclereg
+export TEST_DATABASE_URL=postgres://cyclereg:cyclereg@127.0.0.1:5433/cyclereg
+export E2E_DATABASE_URL=postgres://cyclereg:cyclereg@127.0.0.1:5433/cyclereg_e2e
+```
+
+Where another guide's command includes `127.0.0.1:5432`, use your port instead. `docker port cyclereg-postgres` shows the port in use.
+
+A container's port cannot be changed after it is created, and the new container starts with an empty database. If you saved a copy, load it before you start the app. Replace the file name with yours:
+
+```bash
+until docker exec cyclereg-postgres pg_isready -h 127.0.0.1 -U cyclereg; do sleep 1; done
+docker exec -i cyclereg-postgres pg_restore -U cyclereg -d cyclereg --no-owner --single-transaction < data/cyclereg-YYYYMMDD-HHMMSS.dump && echo "Restored"
+```
+
+The restore is all or nothing: if it fails, the database is left as it was and you can run it again.
 
 ## Steps
 
