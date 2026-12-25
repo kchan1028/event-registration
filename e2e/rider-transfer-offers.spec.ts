@@ -1564,3 +1564,164 @@ test('the sender receipt lets the rider check the offer again after the status r
     await context.close();
   }
 });
+
+test('a transfer link needs sign-in and refuses a malformed link', { tag: '@smoke' }, async ({ baseURL, browser, page }) => {
+  const api = page.request;
+  const { eventId, eventUrl } = await publishedDemo(api);
+  const config = await publishChange(api, eventUrl, (draft) => {
+    draft.registration.riderTransfersEnabled = true;
+    openRegistrationWindows(draft);
+  });
+  const road = categoryByTiming(config, 'RR-M35-34');
+  const senderEmail = `transfer-signin-${eventId}@example.test`;
+  const paid = await placeOrder(api, eventId, config, senderEmail, [road.id], true);
+  const offer = (await (await offerTransfer(api, paid.id, { Authorization: `Bearer test:${senderEmail}` })).json()) as OfferView;
+
+  const short = await api.get('/api/rider/transfers/too-short-token');
+  expect(short.status()).toBe(400);
+  expect(short.headers()['cache-control']).toBe('no-store');
+  expect((await short.json()).error).toBe('Some fields are not valid.');
+  const long = await api.get(`/api/rider/transfers/${'x'.repeat(65)}`);
+  expect(long.status()).toBe(400);
+  expect((await long.json()).error).toBe('Some fields are not valid.');
+  const missing = await api.get('/api/rider/transfers/missing-transfer-token-value');
+  expect(missing.status()).toBe(404);
+  expect(missing.headers()['cache-control']).toBe('no-store');
+  expect((await missing.json()).error).toBe('This transfer offer was not found.');
+
+  await page.goto('/#/rider-transfers/too-short-token');
+  await expect(page.getByRole('heading', { name: 'Registration transfer', level: 1 })).toBeVisible();
+  await expect(page.getByRole('alert')).toContainText('Some fields are not valid.');
+  await expect(page.getByRole('button', { name: 'Accept registration transfer' })).toHaveCount(0);
+  await expect(page.getByText(road.name)).toHaveCount(0);
+  await expect(page.getByText(senderEmail)).toHaveCount(0);
+
+  const anonymous = await browser.newContext({ baseURL, extraHTTPHeaders: {} });
+  try {
+    const unsigned = await anonymous.request.get(`/api/rider/transfers/${offer.token}`);
+    expect(unsigned.status()).toBe(401);
+    expect((await unsigned.json()).error).toBe('Sign in to continue.');
+
+    const visitor = await anonymous.newPage();
+    await visitor.goto(`/#/rider-transfers/${offer.token}`);
+    await expect(visitor.getByRole('heading', { name: 'Sign in to CycleReg' })).toBeVisible();
+    await expect(visitor.getByRole('heading', { name: 'Registration transfer', level: 1 })).toHaveCount(0);
+    await expect(visitor.getByRole('button', { name: 'Accept registration transfer' })).toHaveCount(0);
+    await expect(visitor.getByText(road.name)).toHaveCount(0);
+    await expect(visitor.getByText(senderEmail)).toHaveCount(0);
+
+    await visitor.getByRole('button', { name: 'Sign in with email' }).click();
+    await visitor.getByLabel('Test email').fill(RECIPIENT);
+    await visitor.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(visitor.getByRole('heading', { name: 'Registration transfer', level: 1 })).toBeVisible();
+    await expect(visitor.getByRole('listitem')).toHaveText(road.name);
+    await expect(visitor.getByRole('button', { name: 'Accept registration transfer' })).toBeVisible();
+    await expect(visitor.getByText(senderEmail)).toHaveCount(0);
+    await expect(visitor.getByText(paid.checkInCode!)).toHaveCount(0);
+  } finally {
+    await anonymous.close();
+  }
+});
+
+test('an open transfer stops showing an entry the organizer withdrew', async ({ baseURL, browser, page }) => {
+  const api = page.request;
+  const { eventId, eventUrl } = await publishedDemo(api);
+  const config = await publishChange(api, eventUrl, (draft) => {
+    draft.registration.riderTransfersEnabled = true;
+    openRegistrationWindows(draft);
+  });
+  const road = categoryByTiming(config, 'RR-M35-34');
+  const crit = categoryByTiming(config, 'CR-M35-34');
+  const senderEmail = `transfer-current-${eventId}@example.test`;
+  const paid = await placeOrder(api, eventId, config, senderEmail, [road.id, crit.id], true);
+  const offer = (await (await offerTransfer(api, paid.id, { Authorization: `Bearer test:${senderEmail}` })).json()) as OfferView;
+  const recipient = { Authorization: `Bearer test:${RECIPIENT}` };
+  const preview = async () => {
+    const opened = await api.get(`/api/rider/transfers/${offer.token}`, { headers: recipient });
+    expect(opened.status(), await opened.text()).toBe(200);
+    expect(opened.headers()['cache-control']).toBe('no-store');
+    return opened.json() as Promise<TransferLinkView>;
+  };
+  const reviewed = (entries: { id: string; categoryId: string }[]) => [...entries]
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    .map((entry) => ({ id: entry.categoryId, name: config.categories.find((category) => category.id === entry.categoryId)!.name }));
+  const publishedVersion = await eventBodyVersion(api, eventUrl);
+  const fields = { status: 'open', eventId, eventName: config.event.name, expiresAt: offer.expiresAt, waiverVersion: config.registration.waiverVersion, publishedVersion };
+
+  expect(await preview()).toEqual({ ...fields, categories: reviewed(paid.entries) });
+
+  const context = await browser.newContext({ baseURL, extraHTTPHeaders: recipient });
+  try {
+    await context.addInitScript((email) => sessionStorage.setItem('cyclereg.test-session', email), RECIPIENT);
+    const rider = await context.newPage();
+    await rider.goto(`/#/rider-transfers/${offer.token}`);
+    const items = rider.getByRole('listitem');
+    await expect(items).toHaveCount(2);
+    await expect(items.nth(0)).toHaveText(road.name);
+    await expect(items.nth(1)).toHaveText(crit.name);
+    await expect(rider.getByText(senderEmail)).toHaveCount(0);
+    await expect(rider.getByText(paid.checkInCode!)).toHaveCount(0);
+
+    const other = paid.entries.find((entry) => entry.categoryId === crit.id)!;
+    const withdrawn = await api.post(`/api/order-entries/${other.id}/withdraw`, { data: { reason: 'Fictional withdrawal while the offer is open' } });
+    expect(withdrawn.status(), await withdrawn.text()).toBe(200);
+    expect(await preview()).toEqual({ ...fields, categories: reviewed(paid.entries.filter((entry) => entry.id !== other.id)) });
+
+    await rider.reload();
+    await expect(items).toHaveCount(1);
+    await expect(items).toHaveText(road.name);
+    await expect(rider.getByRole('button', { name: 'Accept registration transfer' })).toBeVisible();
+    await expect(rider.getByText(senderEmail)).toHaveCount(0);
+    await expect(rider.getByText(paid.checkInCode!)).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});
+
+test('acceptance is stored only with the publication and terms, and a later cancel is refused', async ({ page }) => {
+  const api = page.request;
+  const { eventId, eventUrl } = await publishedDemo(api);
+  const config = await publishChange(api, eventUrl, (draft) => {
+    draft.registration.riderTransfersEnabled = true;
+    openRegistrationWindows(draft);
+  });
+  const road = categoryByTiming(config, 'RR-M35-34');
+  const senderEmail = `transfer-record-${eventId}@example.test`;
+  const headers = { Authorization: `Bearer test:${senderEmail}` };
+  const order = await placeOrder(api, eventId, config, senderEmail, [road.id], true);
+  const first = (await (await offerTransfer(api, order.id, headers)).json()) as OfferView;
+  expect((await cancelTransfer(api, order.id, first.id, headers)).status()).toBe(200);
+  const second = (await (await offerTransfer(api, order.id, headers)).json()) as OfferView;
+
+  const db = openDb(DATABASE_URL);
+  try {
+    const record = (id: string) => db.get<{ seq: string; accepted_at: string | null; accepted_version: number | null; accepted_terms_json: unknown; previous_json: unknown }>(
+      'SELECT seq::text AS seq, accepted_at, accepted_version, accepted_terms_json, previous_json FROM rider_transfers WHERE id = $1', [id]);
+    const open = await record(second.id);
+    expect(open).toMatchObject({ accepted_at: null, accepted_version: null, accepted_terms_json: null, previous_json: null });
+    expect(BigInt(open!.seq) > BigInt((await record(first.id))!.seq)).toBe(true);
+
+    // previous_json travels with accepted_at because of the earlier pair check. These partial writes omit the publication or the terms.
+    const at = `accepted_at = now(), previous_json = '{}'::jsonb`;
+    const terms = `accepted_terms_json = '{}'::jsonb`;
+    for (const change of ['accepted_version = 1', terms, at, `${at}, accepted_version = 1`, `${at}, ${terms}`]) {
+      await expect(db.run(`UPDATE rider_transfers SET ${change} WHERE id = $1`, [second.id]), change)
+        .rejects.toMatchObject({ code: '23514', constraint: 'rider_transfers_accepted_terms' });
+    }
+    expect(await record(second.id)).toEqual(open);
+
+    expect(await db.run(`UPDATE rider_transfers SET ${at}, ${terms}, accepted_version = 1 WHERE id = $1`, [second.id])).toBe(1);
+    for (const change of ['accepted_version = NULL', 'accepted_terms_json = NULL']) {
+      await expect(db.run(`UPDATE rider_transfers SET ${change} WHERE id = $1`, [second.id]), change)
+        .rejects.toMatchObject({ code: '23514', constraint: 'rider_transfers_accepted_terms' });
+    }
+  } finally {
+    await db.close();
+  }
+
+  // The sender still manages the order, so cancel reaches the accepted offer instead of a missing registration.
+  expect((await transferStatus(api, order.id, headers)).offer).toBeNull();
+  const late = await cancelTransfer(api, order.id, second.id, headers);
+  expect(late.status()).toBe(409);
+  expect((await late.json()).error).toBe('The other rider already accepted this transfer.');
+});
