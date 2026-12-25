@@ -1,6 +1,6 @@
 /**
- * Counts requests per network address in fixed time windows, in this server's memory only. Addresses are never stored
- * or logged, and all counts clear when a window ends or the server restarts. Each server instance counts separately.
+ * Counts requests per network address in fixed time windows, in this server's memory only. Addresses are never
+ * written to the database, and all counts clear on the first request after a window ends or when the server restarts. Each server instance counts separately.
  */
 export function createAddressLimit(max: number, windowMs: number, clock: () => Date) {
   const counts = new Map<string, number>();

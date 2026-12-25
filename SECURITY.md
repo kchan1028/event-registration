@@ -18,7 +18,7 @@ The server sends organizer invitation emails through Resend only in test mode wi
 
 The Rider help index is available before sign-in. It contains general guides and does not load rider or order records. My registrations and receipts retain their existing access checks.
 
-The public feedback endpoint accepts only a guide identifier and a Yes or No answer. The browser sends no sign-in credentials or referrer. Storage contains aggregate counters only. The totals have no public read endpoint. The endpoint has no rate limit, so repeated requests can inflate or skew the totals. Treat them as unverified, and add a rate limit before any live use.
+The public feedback endpoint accepts only a guide identifier and a Yes or No answer. The browser sends no sign-in credentials or referrer. Storage contains aggregate counters only. The totals have no public read endpoint. Each network address can send 30 answers in a 10-minute window; further answers get HTTP 429 and are not counted. Addresses are held in server memory only until the first answer after the window ends. The limit slows repeated answers but does not prove that each one comes from a different person, so treat the totals as unverified. Each server instance counts separately. Before hosting behind a proxy, configure the trusted proxy so the limit sees each visitor's address instead of the proxy's.
 
 ## Public event support email
 
