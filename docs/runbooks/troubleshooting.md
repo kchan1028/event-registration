@@ -61,7 +61,7 @@ Who sees it: anyone running `npm run dev`, `npm test`, or `npm run test:e2e`.
 Symptoms: `ECONNREFUSED 127.0.0.1:5432`, `The API tests need PostgreSQL at 127.0.0.1:5432`, or `password authentication failed for user "cyclereg"`.
 Likely causes:
 1. The database container is not running. Start it with `docker start cyclereg-postgres` (or create it as in [local setup](local-setup.md#what-you-need)).
-2. Something else uses port 5432 with other credentials. Stop it, or point `DATABASE_URL`, `TEST_DATABASE_URL`, and `E2E_DATABASE_URL` at your server. The test user must be allowed to create databases.
+2. Something else uses port 5432 with other credentials. Stop it, or [run CycleReg's database on another port](local-setup.md#use-another-database-port) and point `DATABASE_URL`, `TEST_DATABASE_URL`, and `E2E_DATABASE_URL` at it. The test user must be allowed to create databases.
 Last confirmed: November 15, 2026
 
 ## `database "cyclereg_berkeley" does not exist`

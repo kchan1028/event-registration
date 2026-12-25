@@ -27,11 +27,31 @@ For the combined Berkeley Omnium demo, follow [Set up the Berkeley demo](../../S
   docker run -d --name cyclereg-postgres -e POSTGRES_USER=cyclereg -e POSTGRES_PASSWORD=cyclereg -e POSTGRES_DB=cyclereg -p 127.0.0.1:5432:5432 postgres:17
   ```
 
-  Expected result: Docker prints a container ID. Check it with `docker exec cyclereg-postgres pg_isready -U cyclereg`, which prints `accepting connections`. After a restart, run `docker start cyclereg-postgres`. A PostgreSQL you installed another way works too; set `DATABASE_URL` (below) to match it.
+  Expected result: Docker prints a container ID. Check it with `docker exec cyclereg-postgres pg_isready -U cyclereg`, which prints `accepting connections`. After a restart, run `docker start cyclereg-postgres`. A PostgreSQL you installed another way works too; set `DATABASE_URL` (below) to match it. If another project already uses port 5432, [use another port](#use-another-database-port).
 - Optional, for the browser test: about 300 MB of disk space for the Playwright Chromium download.
 - Optional: a Clerk development instance for real emailed sign-in (free plan). The project owner creates it; see [Sign-in keys](#sign-in-keys). Local development and the tests work without it.
 
 Nothing connects to USA Cycling or a payment provider. The app creates and migrates its tables on start ([DATA_MODEL.md](../../DATA_MODEL.md#storage-and-migrations)).
+
+### Use another database port
+
+Two containers cannot share port 5432. To run CycleReg beside another project's PostgreSQL, put its container on a free port such as 5433:
+
+```bash
+docker run -d --name cyclereg-postgres -e POSTGRES_USER=cyclereg -e POSTGRES_PASSWORD=cyclereg -e POSTGRES_DB=cyclereg -p 127.0.0.1:5433:5432 postgres:17
+```
+
+The app and the tests still look for port 5432, so set all three addresses in each terminal before you run the app, a seed script, or the tests:
+
+```bash
+export DATABASE_URL=postgres://cyclereg:cyclereg@127.0.0.1:5433/cyclereg
+export TEST_DATABASE_URL=postgres://cyclereg:cyclereg@127.0.0.1:5433/cyclereg
+export E2E_DATABASE_URL=postgres://cyclereg:cyclereg@127.0.0.1:5433/cyclereg_e2e
+```
+
+Where another guide's command includes `127.0.0.1:5432`, use your port instead. `docker port cyclereg-postgres` shows the port in use.
+
+A container's port cannot be changed after it is created. If you already have a `cyclereg-postgres` container with data you want to keep, [back up the database](local-backup-restore.md) before you replace the container.
 
 ## Steps
 
