@@ -1,6 +1,6 @@
 // @covers src/server/liveRiderEntry.ts
 // @covers src/server/orders.ts
-import { expect, test, type Page } from './fixtures';
+import { E2E_ORGANIZER, expect, test, type Page } from './fixtures';
 import { publishReviewed } from './support/publish';
 import { seedRegistrationCase } from './support/registration-case';
 
@@ -115,8 +115,12 @@ test('a junior with no email of their own gets one entry per category, and a sib
   expect(await entryCount()).toBe(held);
 
   // The guardian email alone does not identify a rider: a sibling, or the same name under another guardian, can enter.
-  for (const rider of [{ ...junior, firstName: 'Jamie' }, { ...junior, guardian: { ...guardian, email: 'other.guardian@example.test' } }]) {
-    const other = await order(categories, { rider, waiver: signed });
+  const otherGuardian = 'other.guardian@example.test';
+  for (const [rider, account] of [
+    [{ ...junior, firstName: 'Jamie' }, E2E_ORGANIZER],
+    [{ ...junior, guardian: { ...guardian, email: otherGuardian } }, otherGuardian],
+  ] as const) {
+    const other = await order(categories, { rider, waiver: signed }, { Authorization: `Bearer test:${account}` });
     expect(other.status(), await other.text()).toBe(201);
   }
 });

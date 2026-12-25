@@ -606,7 +606,7 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
         }
         const selfRegistrationAccountId = input.selfRegistrationConfirmed ? accountId : null;
         if (await hasLiveRiderEntry(db, {
-          eventId, categoryIds: input.categoryIds, at: nowIso(), accountId: selfRegistrationAccountId, rider,
+          eventId, categoryIds: input.categoryIds, at: nowIso(), accountId: selfRegistrationAccountId, placedByAccountId: accountId, rider,
         })) throw new HttpError(409, DUPLICATE_RIDER_ENTRY);
         // Per-category questions and waiver addenda (product.md 1a).
         const submitted = orderExtrasSchema.parse(input.extras ?? {});
@@ -802,7 +802,7 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
         }
 
         if (next === 'confirmed' && status !== 'confirmed' && await hasLiveRiderEntry(db, {
-          eventId: row.event_id, orderId, categoryIds, at: t, accountId: row.self_registration_account_id, rider: row.rider_json,
+          eventId: row.event_id, orderId, categoryIds, at: t, accountId: row.self_registration_account_id, placedByAccountId: row.account_id, rider: row.rider_json,
         })) {
           if (source.provider === 'simulated') throw new HttpError(409, DUPLICATE_RIDER_ENTRY);
           next = 'needs_attention';
