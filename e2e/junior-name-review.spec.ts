@@ -71,8 +71,7 @@ test('an organizer reviews juniors with one name in one category that checkout c
   const [one, two] = ['guardian.one@example.test', 'guardian.two@example.test'];
   const firstRobin = await enter('Robin', one);
   const robin = await enter('Robin', two);
-  await enter('Casey', one);
-  await enter('CASEY', two);
+  const caseyIds = [(await enter('Casey', one)).id, (await enter('CASEY', two)).id];
   const suggested = async () => ((await (await page.request.get(`/api/events/${eventId}/rider-identity`)).json()).suggestions as { a: string; b: string }[]).flatMap((s) => [s.a, s.b]);
   // One Riley order is paid now and the other later, so the advice has to change with payment.
   const firstRiley = await enter('Riley', one);
@@ -121,6 +120,19 @@ test('an organizer reviews juniors with one name in one category that checkout c
 
   const casey = pairs.filter({ hasText: 'Casey' });
   await casey.getByRole('button', { name: 'Not the same rider' }).click();
+  await expect(pairs).toHaveCount(1);
+
+  // The decision holds until something new matches: here, both orders get one license number.
+  for (const id of caseyIds) {
+    const licensed = await page.request.post(`/api/orders/${id}/rider-corrections`, { data: { changes: { licenseNumber: 'FICTIONAL-77' }, reason: 'Fictional correction' } });
+    expect(licensed.status(), await licensed.text()).toBe(200);
+  }
+  await page.reload();
+  await expect(casey).toContainText('Same license number');
+  await expect(casey).toContainText('marked as different riders before');
+  await casey.getByRole('button', { name: 'Not the same rider' }).click();
+  await expect(pairs).toHaveCount(1);
+  await page.reload();
   await expect(pairs).toHaveCount(1);
 
   await expect(pairs).toContainText(firstRobin.orderNumber);

@@ -587,3 +587,25 @@ it('scopes adult reporting links to an organization and retains inactive links',
     await db.close();
   }
 });
+
+it('keeps earlier different-rider decisions without reasons when upgrading to migration 84', async () => {
+  const url = await testDatabaseUrl({ empty: true });
+  const client = new pg.Client({ connectionString: url });
+  await client.connect();
+  try {
+    await client.query('CREATE TABLE schema_migrations (version integer PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())');
+    for (let version = 1; version <= 83; version++) {
+      await client.query(MIGRATIONS[version - 1]);
+      await client.query('INSERT INTO schema_migrations(version) VALUES ($1)', [version]);
+    }
+    await client.query(`
+      INSERT INTO organizations(id,name,created_at) VALUES ('org_dismissal','Fictional club',now());
+      INSERT INTO events(id,organization_id,draft_json,revision,created_at,updated_at) VALUES ('ev_dismissal','org_dismissal','{}',1,now(),now());
+      INSERT INTO rider_link_dismissals(event_id,order_a,order_b,dismissed_at) VALUES ('ev_dismissal','ord_a','ord_b',now());`);
+  } finally { await client.end(); }
+  const db = openDb(url);
+  try {
+    await db.migrate();
+    expect(await db.get('SELECT order_a, order_b, reasons FROM rider_link_dismissals')).toEqual({ order_a: 'ord_a', order_b: 'ord_b', reasons: null });
+  } finally { await db.close(); }
+});

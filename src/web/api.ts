@@ -73,7 +73,7 @@ export interface IdentityOrderLabel {
 const shownPair = (pair: RiderIdentityOverview['suggestions'][number]) => ({ orderIds: pair.orders.map((o) => o.orderId), shown: { names: pair.orders.map((o) => o.name), reasons: pair.reasons } });
 
 export interface RiderIdentityOverview {
-  suggestions: { a: string; b: string; reasons: string[]; orders: IdentityOrderLabel[] }[];
+  suggestions: { a: string; b: string; reasons: string[]; dismissedBefore?: true; orders: IdentityOrderLabel[] }[];
   groups: { key: string; orders: IdentityOrderLabel[] }[];
 }
 

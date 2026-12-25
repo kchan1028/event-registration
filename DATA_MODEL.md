@@ -96,6 +96,7 @@ This describes the database the local build uses today. It covers tables, relati
 | 81 | `rider_transfers` records the publication and terms the recipient accepted, and a `seq` that orders transfers |
 | 82 | `adult_rider_reporting_links` stores organization-scoped links and unlink history for adult reporting identities |
 | 83 | `rider_help_feedback` stores aggregate Yes and No totals per guide |
+| 84 | `rider_link_dismissals.reasons`: the match reasons an organizer saw when marking a pair as different riders. Earlier rows keep null |
 | 66 | `omnium_nomination_reviews`: an organizer's accept or decline, with a reason, of an order's omnium nomination; append-only |
 | 65 | `organization_templates`: an organization's saved event setups, frozen snapshots of a published version, versioned by name |
 
@@ -874,7 +875,9 @@ When two orders are linked, a bib or check-in held by the later group moves to t
 
 ### rider_link_dismissals
 
-Suggested matches the organizer marked as different riders (migration 10), so they are not suggested again. Primary key (`event_id`, `order_a`, `order_b`), with `order_a` < `order_b`; plus `dismissed_at`.
+Suggested matches the organizer marked as different riders (migration 10), so they are not suggested again unless a new match reason appears. Primary key (`event_id`, `order_a`, `order_b`), with `order_a` < `order_b`; plus `dismissed_at` and `reasons`.
+
+`reasons` (migration 84, `text[]`) holds the match reasons the organizer saw, for example `Same license number`. The pair is suggested again when it matches for a reason not in the list; dismissing it again adds the new reasons. Dismissals from before migration 84 keep null and stay hidden.
 
 ### saved_registration_views
 
