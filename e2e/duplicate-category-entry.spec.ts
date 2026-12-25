@@ -1,11 +1,43 @@
 // @covers src/server/liveRiderEntry.ts
 // @covers src/server/orders.ts
+// @covers src/shared/riderIdentity.ts
+import pg from 'pg';
 import { E2E_ORGANIZER, expect, test, type Page } from './fixtures';
 import { publishReviewed } from './support/publish';
 import { seedRegistrationCase } from './support/registration-case';
 
 const DUPLICATE = /You already have an entry or checkout hold in one of these categories\. Check My registrations or contact the organizer\./;
 const RIDER = { firstName: 'Duplicate', lastName: 'Fictional', email: 'duplicate.rider@example.test', team: '', racingAge: 40, licenseCategory: '3', licenseType: 'annual', competitionClass: 'men', collegiateDivision: null, guardian: null, emergencyContact: { name: 'Fictional Contact', phone: '555-555-0199' } };
+const accountHeaders = (email: string) => ({ Authorization: `Bearer test:${email}` });
+
+/** A junior with no email of their own. License comparison ignores case, spaces, and hyphens. */
+function blankEmailJunior(firstName: string, guardianEmail: string, licenseNumber = '') {
+  return {
+    ...RIDER,
+    firstName,
+    email: '',
+    racingAge: 17,
+    licenseCategory: '5',
+    licenseNumber,
+    guardian: { name: 'Fictional Parent', relationship: 'Parent', email: guardianEmail, phone: '' },
+  };
+}
+
+function e2eDatabaseUrl(): string {
+  const url = new URL(process.env.E2E_DATABASE_URL ?? 'postgres://cyclereg:cyclereg@127.0.0.1:5432/cyclereg_e2e');
+  expect(['localhost', '127.0.0.1', '::1', '[::1]']).toContain(url.hostname);
+  return url.toString();
+}
+
+async function withE2eDb<T>(run: (client: pg.Client) => Promise<T>): Promise<T> {
+  const client = new pg.Client({ connectionString: e2eDatabaseUrl() });
+  await client.connect();
+  try {
+    return await run(client);
+  } finally {
+    await client.end();
+  }
+}
 
 async function demoEvent(page: Page) {
   const { eventId } = await (await page.request.post('/api/demo')).json();
@@ -197,4 +229,106 @@ test('a rider who already entered sees the duplicate message when checking out t
   expect((await refused).status()).toBe(409);
   await expect(page.getByText(DUPLICATE)).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Review your order' })).toHaveCount(0);
+});
+
+test('two guardians with the same junior name and license number get one entry, including a late payment @smoke', async ({ page }) => {
+  const { code, waiver, order, pay, entryCount } = await demoEvent(page);
+  const other = 'other.license.guardian@example.test';
+  const signed = { ...waiver, signatureName: 'Fictional Parent', signerRole: 'guardian' as const };
+  const categories = [code('RR-45')];
+  const junior = (firstName: string, guardianEmail: string, licenseNumber: string) => blankEmailJunior(firstName, guardianEmail, licenseNumber);
+
+  const first = await order(categories, { rider: junior('Sam', E2E_ORGANIZER, 'TEST-100 200'), waiver: signed }, accountHeaders(E2E_ORGANIZER));
+  expect(first.status(), await first.text()).toBe(201);
+  const firstId = (await first.json()).id as string;
+  const held = await entryCount();
+
+  // Case, spaces, and hyphens in the license number still count as the same junior.
+  const repeat = await order(categories, { rider: junior('SAM', other, 'test100200'), waiver: signed }, accountHeaders(other));
+  expect(repeat.status(), await repeat.text()).toBe(409);
+  expect((await repeat.json()).error).toMatch(DUPLICATE);
+  expect(await entryCount()).toBe(held);
+
+  // The first hold has ended, so the other guardian can take the place. Paying the first order would add a second entry.
+  await withE2eDb(async (client) => {
+    const updated = await client.query(`UPDATE orders SET hold_expires_at = now() - interval '1 minute' WHERE id = $1`, [firstId]);
+    expect(updated.rowCount).toBe(1);
+  });
+  expect(await entryCount()).toBe(held - 1);
+  const replacement = await order(categories, { rider: junior('Sam', other, 'TEST-100200'), waiver: signed }, accountHeaders(other));
+  expect(replacement.status(), await replacement.text()).toBe(201);
+  const replacementId = (await replacement.json()).id as string;
+
+  const late = await pay(firstId);
+  expect(late.status(), await late.text()).toBe(409);
+  expect((await late.json()).error).toMatch(DUPLICATE);
+  expect((await (await page.request.get(`/api/orders/${firstId}`)).json()).status).toBe('expired');
+  expect((await (await page.request.get(`/api/orders/${replacementId}`, { headers: accountHeaders(other) })).json()).status).toBe('held');
+  expect(await entryCount()).toBe(held);
+});
+
+test('an unlinked guardian can enter a different name or a different license number', async ({ page }) => {
+  const { code, waiver, order, entryCount } = await demoEvent(page);
+  const other = 'unlinked.license.guardian@example.test';
+  const signed = { ...waiver, signatureName: 'Fictional Parent', signerRole: 'guardian' as const };
+  const categories = [code('RR-45')];
+  const place = (firstName: string, guardianEmail: string, licenseNumber: string, account: string) =>
+    order(categories, { rider: blankEmailJunior(firstName, guardianEmail, licenseNumber), waiver: signed }, accountHeaders(account));
+
+  const first = await place('Sam', E2E_ORGANIZER, 'TEST-100200', E2E_ORGANIZER);
+  expect(first.status(), await first.text()).toBe(201);
+  const held = await entryCount();
+
+  // A license number or a name on its own is not the same junior. A missing license is covered above.
+  const otherName = await place('Jamie', other, 'test-100 200', other);
+  expect(otherName.status(), await otherName.text()).toBe(201);
+  const otherLicense = await place('Sam', other, 'TEST-999999', other);
+  expect(otherLicense.status(), await otherLicense.text()).toBe(201);
+  expect(await entryCount()).toBe(held + 2);
+});
+
+test('a linked guardian, or the same account with a new contact email, is refused the same junior without a license number @smoke', async ({ page }) => {
+  const { code, waiver, order, entryCount } = await demoEvent(page);
+  const other = 'linked.guardian@example.test';
+  const signed = { ...waiver, signatureName: 'Fictional Parent', signerRole: 'guardian' as const };
+  const road = [code('RR-45')];
+  const place = (firstName: string, guardianEmail: string, categories: string[], account: string) =>
+    order(categories, { rider: blankEmailJunior(firstName, guardianEmail), waiver: signed }, accountHeaders(account));
+
+  const first = await place('Lark', E2E_ORGANIZER, road, E2E_ORGANIZER);
+  expect(first.status(), await first.text()).toBe(201);
+  const firstId = (await first.json()).id as string;
+  const held = await entryCount();
+
+  // The placing account already manages this junior, so a new contact email is still the same rider.
+  const newEmail = await place('Lark', 'new-address@family-a.test', road, E2E_ORGANIZER);
+  expect(newEmail.status(), await newEmail.text()).toBe(409);
+  expect((await newEmail.json()).error).toMatch(DUPLICATE);
+  expect(await entryCount()).toBe(held);
+
+  const profileId = await withE2eDb(async (client) => {
+    const { rows } = await client.query<{ junior_profile_id: string | null }>(`SELECT junior_profile_id FROM orders WHERE id = $1`, [firstId]);
+    expect(rows[0]?.junior_profile_id).toEqual(expect.any(String));
+    return rows[0].junior_profile_id as string;
+  });
+  const invitations = await (await page.request.post(`/api/rider/juniors/${profileId}/guardian-invitations`, {
+    headers: accountHeaders(E2E_ORGANIZER),
+    data: { email: other },
+  })).json();
+  expect((await page.request.post(`/api/rider/guardian-invitations/${invitations[0].id}/accept`, {
+    headers: accountHeaders(other),
+    data: { acknowledge: true },
+  })).status()).toBe(200);
+
+  const linked = await place('Lark', other, road, other);
+  expect(linked.status(), await linked.text()).toBe(409);
+  expect((await linked.json()).error).toMatch(DUPLICATE);
+  expect(await entryCount()).toBe(held);
+
+  // A sibling and another category stay open to the linked guardian.
+  const sibling = await place('Jamie', other, road, other);
+  expect(sibling.status(), await sibling.text()).toBe(201);
+  const otherCategory = await place('Lark', other, [code('CR-45')], other);
+  expect(otherCategory.status(), await otherCategory.text()).toBe(201);
+  expect(await entryCount()).toBe(held + 2);
 });
