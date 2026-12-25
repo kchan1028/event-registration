@@ -25,11 +25,17 @@ export async function hasLiveRiderEntry(
             (NOT $7::boolean AND jsonb_typeof(o.rider_json -> 'guardian') IS DISTINCT FROM 'object')
             OR (lower(o.rider_json ->> 'firstName') = $8 AND lower(o.rider_json ->> 'lastName') = $9)
           )
+        ) OR (
+          -- A junior may have no email of their own, so two guardian registrations match on the name plus any shared contact email.
+          $7::boolean AND jsonb_typeof(o.rider_json -> 'guardian') = 'object'
+          AND lower(o.rider_json ->> 'firstName') = $8 AND lower(o.rider_json ->> 'lastName') = $9
+          AND ARRAY[lower(o.rider_json ->> 'email'), lower(o.rider_json -> 'guardian' ->> 'email')] && $10::text[]
         ))
       LIMIT 1`,
     [
       eventId, orderId, categoryIds, at, accountId, (rider.email ?? '').toLowerCase(),
       Boolean(rider.guardian), rider.firstName.toLowerCase(), rider.lastName.toLowerCase(),
+      [rider.email, rider.guardian?.email].filter(Boolean).map((email) => email!.toLowerCase()),
     ],
   ));
 }

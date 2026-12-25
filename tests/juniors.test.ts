@@ -26,16 +26,17 @@ async function setup(now?: () => Date, email?: EmailSender) {
   const { eventId } = (await call(ORGANIZER, 'POST', '/api/demo')).json() as { eventId: string };
   await publishReviewed(app, `/api/events/${eventId}`, { acknowledgeWarnings: true }, as(ORGANIZER));
   const { config } = (await call(ORGANIZER, 'GET', `/api/events/${eventId}`)).json() as { config: EventConfig };
-  const juniorCat = config.categories.find((c) => c.timingCode === 'RR-J1516')!.id;
   let n = 0;
-  const registerJunior = async (who: string, firstName: string, lastName = 'Example') => {
+  // A rider holds one entry per category, so a second order for the same junior names another category.
+  const registerJunior = async (who: string, firstName: string, lastName = 'Example', timingCode = 'RR-J1516') => {
+    const categoryId = config.categories.find((c) => c.timingCode === timingCode)!.id;
     const rider = {
       firstName,
       lastName,
       email: '',
       team: '',
       racingAge: 16,
-      licenseCategory: null,
+      licenseCategory: '5',
       licenseType: 'annual',
       competitionClass: 'men',
       collegiateDivision: null,
@@ -43,7 +44,7 @@ async function setup(now?: () => Date, email?: EmailSender) {
       emergencyContact: { name: 'Pat Example', phone: '555-555-0199' },
     };
     const waiver = { version: config.registration.waiverVersion, read: true, agreed: true, signatureName: 'Pat Example', signerRole: 'guardian' };
-    const res = await call(who, 'POST', `/api/rider/events/${eventId}/orders`, { clientRequestId: `junior-${++n}-xxxxxx`, categoryIds: [juniorCat], rider, waiver });
+    const res = await call(who, 'POST', `/api/rider/events/${eventId}/orders`, { clientRequestId: `junior-${++n}-xxxxxx`, categoryIds: [categoryId], rider, waiver });
     expect(res.statusCode, res.body).toBe(201);
     return (res.json() as { id: string }).id;
   };
@@ -54,7 +55,7 @@ describe('guardian and junior access', () => {
   it('records one initial guardian grant per profile without sharing access or duplicating it on reuse', async () => {
     const { call, registerJunior, databaseUrl } = await setup();
     await registerJunior(PARENT, 'Sam');
-    await registerJunior(PARENT, 'Sam');
+    await registerJunior(PARENT, 'Sam', 'Example', 'CR-45');
     await registerJunior(OTHER_PARENT, 'Sam');
     const parent = (await call(PARENT, 'GET', '/api/me')).json().account;
     const other = (await call(OTHER_PARENT, 'GET', '/api/me')).json().account;
@@ -92,7 +93,7 @@ describe('guardian and junior access', () => {
   it('keeps one profile per junior for the guardian who registers them, and hides it from other households', async () => {
     const { call, registerJunior } = await setup();
     const first = await registerJunior(PARENT, 'Sam');
-    await registerJunior(PARENT, 'sam '); // the same junior, typed differently
+    await registerJunior(PARENT, 'sam ', 'Example', 'CR-45'); // the same junior, typed differently
     await registerJunior(PARENT, 'Alex');
     // Same letters, different first/last split: two juniors.
     await registerJunior(PARENT, 'Sam Example', 'Jones');
@@ -151,7 +152,7 @@ describe('guardian and junior access', () => {
     const [profile] = (await call(PARENT, 'GET', '/api/rider/juniors')).json() as { id: string }[];
     await call(PARENT, 'POST', `/api/rider/juniors/${profile.id}/viewer`, { email: JUNIOR });
     expect((await call(ORGANIZER, 'POST', `/api/orders/${first}/rider-corrections`, { changes: { firstName: 'Sam' }, reason: 'Typo at checkout' })).statusCode).toBe(200);
-    const second = await registerJunior(PARENT, 'Sam');
+    const second = await registerJunior(PARENT, 'Sam', 'Example', 'CR-45');
     const juniors = (await call(PARENT, 'GET', '/api/rider/juniors')).json() as { id: string; firstName: string; viewerEmail: string | null }[];
     expect(juniors).toEqual([{ id: profile.id, firstName: 'Sam', lastName: 'Example', viewerEmail: JUNIOR }]);
     expect(((await call(JUNIOR, 'GET', '/api/rider/registrations')).json() as { id: string }[]).map((o) => o.id).sort()).toEqual([first, second].sort());
@@ -160,7 +161,7 @@ describe('guardian and junior access', () => {
   it('merges two profiles of the same junior when a correction makes their names match', async () => {
     const { call, registerJunior } = await setup();
     const typo1 = await registerJunior(PARENT, 'Sma');
-    const typo2 = await registerJunior(PARENT, 'Sma');
+    const typo2 = await registerJunior(PARENT, 'Sma', 'Example', 'CR-45');
     const right = await registerJunior(PARENT, 'Sam');
     const before = (await call(PARENT, 'GET', '/api/rider/juniors')).json() as { id: string; firstName: string }[];
     const typoProfile = before.find((j) => j.firstName === 'Sma')!;
@@ -180,7 +181,7 @@ describe('guardian and junior access', () => {
     await client.connect();
     await client.query(`UPDATE junior_profiles SET name_key = 'sam example'`);
     await client.end();
-    const second = await registerJunior(PARENT, 'Sam');
+    const second = await registerJunior(PARENT, 'Sam', 'Example', 'CR-45');
     expect(((await call(PARENT, 'GET', '/api/rider/juniors')).json() as { id: string }[]).map((j) => j.id)).toEqual([sam.id]);
     expect(((await call(JUNIOR, 'GET', '/api/rider/registrations')).json() as { id: string }[]).map((o) => o.id).sort()).toEqual([first, second].sort());
   });
@@ -589,7 +590,7 @@ describe('explicit guardian acceptance and shared authority', () => {
   it('links the inviter’s older unlinked orders before allowing acceptance', async () => {
     const { call, registerJunior, databaseUrl } = await setup();
     await registerJunior(PARENT, 'Sam');
-    const older = await registerJunior(PARENT, 'Sam');
+    const older = await registerJunior(PARENT, 'Sam', 'Example', 'CR-45');
     const [sam] = (await call(PARENT, 'GET', '/api/rider/juniors')).json();
     const client = new pg.Client({ connectionString: databaseUrl }); await client.connect();
     try { await client.query(`UPDATE orders SET junior_profile_id=NULL WHERE id=$1`, [older]); } finally { await client.end(); }

@@ -86,6 +86,41 @@ test('siblings and a parent can share an email in one category, with one entry e
   }
 });
 
+test('a junior with no email of their own gets one entry per category, and a sibling can still enter @smoke', async ({ page }) => {
+  const { code, waiver, order, pay, entryCount } = await demoEvent(page);
+  const guardian = { name: 'Fictional Parent', relationship: 'Parent', email: 'guardian.duplicate@example.test', phone: '' };
+  const junior = { ...RIDER, firstName: 'Alex', email: '', racingAge: 17, licenseCategory: '5', guardian };
+  const signed = { ...waiver, signatureName: guardian.name, signerRole: 'guardian' };
+  const categories = [code('RR-45')];
+
+  const first = await order(categories, { rider: junior, waiver: signed });
+  expect(first.status(), await first.text()).toBe(201);
+  const held = await entryCount();
+
+  const repeats = [
+    { ...junior, firstName: 'ALEX', guardian: { ...guardian, email: guardian.email.toUpperCase() } },
+    // The same junior, now with their own email beside the same guardian.
+    { ...junior, email: 'alex.duplicate@example.test' },
+  ];
+  const refuseRepeats = async () => {
+    for (const rider of repeats) {
+      const repeat = await order(categories, { rider, waiver: signed });
+      expect(repeat.status(), await repeat.text()).toBe(409);
+      expect((await repeat.json()).error).toMatch(DUPLICATE);
+    }
+  };
+  await refuseRepeats();
+  expect((await (await pay((await first.json()).id)).json()).status).toBe('confirmed');
+  await refuseRepeats();
+  expect(await entryCount()).toBe(held);
+
+  // The guardian email alone does not identify a rider: a sibling, or the same name under another guardian, can enter.
+  for (const rider of [{ ...junior, firstName: 'Jamie' }, { ...junior, guardian: { ...guardian, email: 'other.guardian@example.test' } }]) {
+    const other = await order(categories, { rider, waiver: signed });
+    expect(other.status(), await other.text()).toBe(201);
+  }
+});
+
 test('a rider who already entered sees the duplicate message when checking out the same race again @smoke', async ({ page }) => {
   const eventId = await seedRegistrationCase(page.request, 'criterium');
   const register = async () => {
