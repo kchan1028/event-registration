@@ -119,8 +119,13 @@ test('an organizer reviews juniors with one name in one category that checkout c
   expect(await entryStatus(firstRiley.id)).toBe('confirmed');
 
   const casey = pairs.filter({ hasText: 'Casey' });
+  const onlyRobinLeft = async () => {
+    await expect(pairs).toHaveCount(1);
+    await expect(pairs).toContainText(firstRobin.orderNumber);
+    await expect(pairs).toContainText(robin.orderNumber);
+  };
   await casey.getByRole('button', { name: 'Not the same rider' }).click();
-  await expect(pairs).toHaveCount(1);
+  await onlyRobinLeft();
 
   // The decision holds until something new matches: here, both orders get one license number.
   for (const id of caseyIds) {
@@ -131,12 +136,9 @@ test('an organizer reviews juniors with one name in one category that checkout c
   await expect(casey).toContainText('Same license number');
   await expect(casey).toContainText('marked as different riders before');
   await casey.getByRole('button', { name: 'Not the same rider' }).click();
-  await expect(pairs).toHaveCount(1);
+  await onlyRobinLeft();
   await page.reload();
-  await expect(pairs).toHaveCount(1);
-
-  await expect(pairs).toContainText(firstRobin.orderNumber);
-  await expect(pairs).toContainText(robin.orderNumber);
+  await onlyRobinLeft();
 
   // Another organizer corrects a name while this page is open: neither choice is saved until the page is reloaded.
   const rename = async (firstName: string) => {
