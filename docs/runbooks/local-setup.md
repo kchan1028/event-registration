@@ -50,13 +50,16 @@ mkdir -p data
 docker exec cyclereg-postgres pg_dump -U cyclereg -Fc cyclereg > data/cyclereg.dump
 ```
 
-If it is stopped and cannot start because the port is taken, stop the other project's container until the copy is saved. Then rename it:
+If it is stopped and cannot start because the port is taken, stop the other project's container until the copy is saved.
+
+Then stop the old container and rename it. A renamed container that is still running keeps port 5432:
 
 ```bash
+docker stop cyclereg-postgres
 docker rename cyclereg-postgres cyclereg-postgres-old
 ```
 
-Then create the container on the new port:
+You can now start the other project's container again. Create the CycleReg container on the new port:
 
 ```bash
 docker run -d --name cyclereg-postgres -e POSTGRES_USER=cyclereg -e POSTGRES_PASSWORD=cyclereg -e POSTGRES_DB=cyclereg -p 127.0.0.1:5433:5432 postgres:17
