@@ -33,7 +33,7 @@ import { validateConfig } from '../shared/validation';
 import { reconciliationCsv } from './reconciliation';
 import { cancellationExportState, cancellationExportFilename } from './cancellationClosure';
 import { openDb } from './db';
-import { createAutomaticBibs, automaticBibError, type AutomaticBibs } from './automaticBibs';
+import { createAutomaticBibs, workerErrorDetails, type AutomaticBibs } from './automaticBibs';
 import { createCheckIn } from './checkin';
 import { createEmergencyContacts, omitStaffEmergencyContact } from './emergencyContacts';
 import { createCaseStudyFixtures } from './caseStudies';
@@ -175,10 +175,10 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
   function pollAutomaticBibs() {
     bibWork = Promise.all([
       automaticBibs.runDue().catch((error: unknown) => {
-        app.log.error({ failures: error instanceof AggregateError ? error.errors : [automaticBibError(error)] }, 'Automatic bib worker failed; inspect job status and database availability.');
+        app.log.error({ failures: error instanceof AggregateError ? error.errors : [workerErrorDetails(error)] }, 'Automatic bib worker failed; inspect job status and database availability.');
       }),
-      waitlist.autoOfferDue().catch(() => {
-        app.log.error('Automatic waitlist offers failed; check database availability and the event setup.');
+      waitlist.autoOfferDue().catch((error: unknown) => {
+        app.log.error({ failures: error instanceof AggregateError ? error.errors : [workerErrorDetails(error)] }, 'Automatic waitlist offers failed; check database availability and the event setup.');
       }),
     ]).then(() => undefined).finally(() => {
       if (!stoppingBibWorker) bibTimer = setTimeout(pollAutomaticBibs, 60_000);

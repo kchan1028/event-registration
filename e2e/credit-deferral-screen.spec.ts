@@ -337,6 +337,51 @@ test('cancel closes the credit deferral panel without sending, and a decline sho
   }
 });
 
+test('a failed status read says so and can be retried, while a refused read stays hidden', { tag: '@smoke' }, async ({ page, browser, baseURL }) => {
+  const { eventId, config } = await publishedDeferral(page);
+  const category = config.categories.find((row) => row.timingCode === 'RR-M35-34')!;
+  const { orderId, order, email, headers } = await payCategories(page, eventId, config, 'defer-failed-read', ['RR-M35-34']);
+  const entry = order.entries[0];
+  const asked = await page.request.post(`/api/rider/order-entries/${entry.id}/demo-credit-deferral-requests`, {
+    headers, data: { expectedEntryCents: entry.amountPaidCents, acknowledgeCreditOnly: true },
+  });
+  expect(asked.status(), await asked.text()).toBe(201);
+
+  const { context, rider } = await openRider(browser, baseURL, email, headers);
+  try {
+    await rider.route(STATUS_URL, (route) => route.fulfill({ status: 503, json: { error: 'Fictional temporary failure.' } }));
+    await rider.goto(`/#/orders/${orderId}`);
+    const problem = rider.getByRole('alert').filter({ hasText: 'Credit deferral status' });
+    await expect(problem).toHaveText(`Credit deferral status for ${category.name} could not load. Fictional temporary failure.`);
+    await rider.unroute(STATUS_URL);
+    await rider.getByRole('button', { name: `Try again to load credit deferral status for ${category.name}` }).click();
+    await expect(rider.getByRole('status').filter({ hasText: `You asked to defer ${category.name} as credit.` })).toBeVisible();
+    await expect(problem).toHaveCount(0);
+
+    // A retry that is refused clears the earlier failure instead of leaving it on the receipt.
+    let refuse = false;
+    await rider.route(STATUS_URL, (route) => route.fulfill(refuse
+      ? { status: 404, json: { error: 'Credit deferral is unavailable.' } }
+      : { status: 503, json: { error: 'Fictional temporary failure.' } }));
+    await rider.reload();
+    await expect(problem).toBeVisible();
+    refuse = true;
+    await rider.getByRole('button', { name: `Try again to load credit deferral status for ${category.name}` }).click();
+    await expect(problem).toHaveCount(0);
+    await expect(rider.getByRole('button', { name: /Try again to load credit deferral status/ })).toHaveCount(0);
+    await rider.unroute(STATUS_URL);
+
+    const refused = rider.waitForResponse((response) => response.url().endsWith('/demo-credit-deferral-requests') && response.status() === 404);
+    await rider.route(STATUS_URL, (route) => route.fulfill({ status: 404, json: { error: 'Credit deferral is unavailable.' } }));
+    await rider.reload();
+    await refused;
+    await expect(rider.getByText(category.name).first()).toBeVisible();
+    await expect(problem).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});
+
 test('a package receipt and a withdrawn entry do not offer a new credit deferral', async ({ page, browser, baseURL }) => {
   const { eventId, config } = await publishedDeferral(page);
   const bundle = config.registration.bundles[0];
@@ -371,7 +416,7 @@ test('a package receipt and a withdrawn entry do not offer a new credit deferral
   }
 });
 
-test('a failed status read before any request hides the credit deferral control', async ({ page, browser, baseURL }) => {
+test('a failed status read before any request does not offer credit deferral', async ({ page, browser, baseURL }) => {
   const { eventId, config } = await publishedDeferral(page);
   const category = config.categories.find((row) => row.timingCode === 'RR-M35-34')!;
   const { email, headers, orderId } = await payCategories(page, eventId, config, 'defer-status-hidden', ['RR-M35-34']);
@@ -384,7 +429,7 @@ test('a failed status read before any request hides the credit deferral control'
     await route.continue();
   });
   try {
-    // Wait for the intercepted status read to come back 503 before checking that the control stays hidden.
+    // Wait for the intercepted status read to come back 503 before checking that no request is offered.
     const failedRead = rider.waitForResponse((res) => res.request().method() === 'GET' && res.url().includes('/demo-credit-deferral-requests') && res.status() === 503);
     await rider.goto(`/#/orders/${orderId}`);
     await failedRead;

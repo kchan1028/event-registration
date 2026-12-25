@@ -9,7 +9,8 @@ import { api, ApiError, type CreditDeferralStatus } from './api';
  */
 export function CreditDeferralControl({ entryId, categoryName, amountPaidCents, canRequest }: { entryId: string; categoryName: string; amountPaidCents: number; canRequest: boolean }) {
   const [status, setStatus] = useState<CreditDeferralStatus | null>(null);
-  const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [open, setOpen] = useState(false);
   const [acknowledged, setAcknowledged] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -18,13 +19,24 @@ export function CreditDeferralControl({ entryId, categoryName, amountPaidCents, 
   useEffect(() => {
     let active = true;
     api.creditDeferralStatus(entryId)
-      .then((s) => { if (active) { setStatus(s); setLoaded(true); } })
-      // A failed or refused read hides the control; the receipt never offers an action it cannot confirm.
-      .catch(() => undefined);
+      .then((s) => { if (active) { setStatus(s); setLoadError(null); } })
+      // A refused read means credit deferral is not offered here, so the control stays hidden. Any other failure says
+      // so: it could be hiding a credit the organizer already approved.
+      .catch((e: ApiError) => { if (active) setLoadError(e.status === 403 || e.status === 404 ? null : e.message); });
     return () => { active = false; };
-  }, [entryId]);
+  }, [entryId, loadAttempt]);
 
-  if (!loaded || !status) return null;
+  if (!status) {
+    if (!loadError) return null;
+    return (
+      <div className="small">
+        <p className="text-error" role="alert">Credit deferral status for {categoryName} could not load. {loadError}</p>
+        <button type="button" className="btn btn--ghost btn--small" aria-label={`Try again to load credit deferral status for ${categoryName}`} onClick={() => setLoadAttempt((n) => n + 1)}>
+          Try again
+        </button>
+      </div>
+    );
+  }
   if (status.status !== 'none') {
     return (
       <p className="note small" role="status">
