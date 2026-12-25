@@ -2,6 +2,20 @@ import { api, type ApiError, type RiderIdentityOverview } from '../api';
 import { useLoad } from '../useLoad';
 import { SAME_JUNIOR_NAME } from '../../shared/riderIdentity';
 
+type OrderLabel = RiderIdentityOverview['groups'][number]['orders'][number];
+const isUnpaid = (o: OrderLabel) => o.status === 'held' || o.status === 'payment_failed';
+
+/** What to do when the pair is one junior. Withdrawing the only paid entry would cost the junior their place, so the advice depends on payment. */
+function juniorAdvice(orders: OrderLabel[]): string {
+  if (orders.every((o) => o.status === 'confirmed')) {
+    return 'If this is one junior, withdraw the extra entry and settle its refund; the pair then leaves this list. If the extra order has other races to keep, link the orders first. Linking does not remove an entry.';
+  }
+  if (orders.every(isUnpaid)) {
+    return 'If this is one junior, ask the guardians to pay for only one order. The unpaid one ends when its hold expires. Do not link them yet: a linked rider cannot check in while either order is unpaid.';
+  }
+  return 'If this is one junior, keep the paid entry and let the unpaid one end when its hold expires. Do not link them yet: a linked rider cannot check in while either order is unpaid.';
+}
+
 /**
  * Rider identity across orders: likely matches are suggested; the organizer confirms each link.
  * Linked orders become one rider at check-in, on start lists, and on the fallback roster.
@@ -18,7 +32,7 @@ export function SameRider({ eventId, refreshKey, onChanged }: { eventId: string;
     }
   };
   if (!data || (data.suggestions.length === 0 && data.groups.length === 0)) return error ? <p className="alert alert--error">{error}</p> : null;
-  const who = (o: RiderIdentityOverview['groups'][number]['orders'][number]) => `${o.name}${o.team ? ` · ${o.team}` : ''} · order ${o.orderNumber}${o.status === 'held' || o.status === 'payment_failed' ? ' · not paid' : ''}`;
+  const who = (o: OrderLabel) => `${o.name}${o.team ? ` · ${o.team}` : ''} · order ${o.orderNumber}${isUnpaid(o) ? ' · not paid' : ''}`;
   return (
     <section className="settings__section" aria-labelledby="same-rider-title">
       <h3 id="same-rider-title">Same rider?</h3>
@@ -39,7 +53,7 @@ export function SameRider({ eventId, refreshKey, onChanged }: { eventId: string;
                 ))}
               </ul>
               {s.reasons.includes(SAME_JUNIOR_NAME) && (
-                <p className="small">Check with both guardians. If this is one junior, withdraw the extra paid entry and settle its refund; the pair then leaves this list. An unpaid entry cannot be withdrawn and ends when its hold expires. Link the orders first only if both are paid and the extra order has other races to keep: linking does not remove an entry, and a linked rider cannot check in while either order is unpaid.</p>
+                <p className="small">Check with both guardians. {juniorAdvice(s.orders)}</p>
               )}
               <p className="order__entry-actions">
                 <button className="btn btn--primary btn--small" onClick={() => act(() => api.linkRiders(eventId, s.a, s.b))}>

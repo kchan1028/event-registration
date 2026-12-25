@@ -31,11 +31,14 @@ test('an organizer reviews juniors with one name in one category that checkout c
   const robin = await enter('Robin', two);
   await enter('Casey', one);
   await enter('CASEY', two);
-  // Riley's extra entry is paid, so the organizer can withdraw it below.
-  await enter('Riley', one);
+  // One Riley order is paid now and the other later, so the advice has to change with payment.
+  const firstRiley = await enter('Riley', one);
   const extra = await enter('Riley', two);
-  const paid = await page.request.post(`/api/orders/${extra.id}/payment`, { headers: { Authorization: `Bearer test:${two}` }, data: { attemptId: `junior-review-pay-${extra.id}`, outcome: 'success' } });
-  expect(paid.status(), await paid.text()).toBe(200);
+  const pay = async (id: string, account: string) => {
+    const paid = await page.request.post(`/api/orders/${id}/payment`, { headers: { Authorization: `Bearer test:${account}` }, data: { attemptId: `junior-review-pay-${id}`, outcome: 'success' } });
+    expect(paid.status(), await paid.text()).toBe(200);
+  };
+  await pay(firstRiley.id, one);
 
   // Not suggested: a different name, or one name in different categories.
   await enter('Jamie', one);
@@ -49,12 +52,20 @@ test('an organizer reviews juniors with one name in one category that checkout c
   await expect(pairs).toHaveCount(3);
   await expect(review).not.toContainText(/Jamie|Morgan/);
 
-  // Withdrawing the extra paid entry clears the pair on the open page, without linking it.
+  // With one order paid, the advice protects the paid entry instead of asking for a withdrawal.
   const riley = pairs.filter({ hasText: 'Riley' });
-  await expect(riley).toContainText('withdraw the extra paid entry and settle its refund');
-  await expect(riley.getByRole('listitem').filter({ hasText: extra.orderNumber })).not.toContainText('not paid');
+  await expect(riley).toContainText('keep the paid entry and let the unpaid one end');
+  await expect(riley).not.toContainText('withdraw');
   await expect(riley.getByRole('listitem').filter({ hasText: 'not paid' })).toHaveCount(1);
-  await page.getByRole('button', { name: /^Withdraw RR-45 / }).click();
+  await expect(riley.getByRole('listitem').filter({ hasText: 'not paid' })).toContainText(extra.orderNumber);
+  await expect(pairs.filter({ hasText: 'Casey' })).toContainText('pay for only one order');
+
+  // With both paid, withdrawing the extra entry clears the pair on the open page, without linking it.
+  await pay(extra.id, two);
+  await page.reload();
+  await expect(riley).toContainText('withdraw the extra entry and settle its refund');
+  await expect(riley).not.toContainText('not paid');
+  await page.getByRole('button', { name: /^Withdraw RR-45 / }).first().click();
   await page.getByLabel('Reason for the withdrawal', { exact: true }).fill('Second entry for one junior');
   await page.getByRole('button', { name: 'Withdraw entry', exact: true }).click();
   await expect(pairs).toHaveCount(2);
