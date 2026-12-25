@@ -55,16 +55,16 @@ test('an organizer reviews juniors with one name in one category that checkout c
 
   // With one order paid, the advice protects the paid entry instead of asking for a withdrawal.
   const riley = pairs.filter({ hasText: 'Riley' });
-  await expect(riley).toContainText('keep the paid entry and let the unpaid one end');
-  await expect(riley).not.toContainText('withdraw');
+  await expect(riley).toContainText('If the unpaid order has other races to keep, it needs to be paid before you withdraw the duplicate entry');
+  await expect(riley).toContainText('keep the paid entry');
   await expect(riley.getByRole('listitem').filter({ hasText: 'not paid' })).toHaveCount(1);
   await expect(riley.getByRole('listitem').filter({ hasText: 'not paid' })).toContainText(extra.orderNumber);
-  await expect(pairs.filter({ hasText: 'Casey' })).toContainText('pay for only one order');
+  await expect(pairs.filter({ hasText: 'Casey' })).toContainText('If each order has races the other lacks, both need to be paid');
 
   // With both paid, withdrawing the extra entry clears the pair on the open page, without linking it.
   await pay(extra.id, two);
   await page.reload();
-  await expect(riley).toContainText('withdraw the extra entry and settle its refund');
+  await expect(riley).toContainText('withdraw the duplicate entry and settle its refund');
   await expect(riley).not.toContainText('not paid');
   expect(await suggested()).toContain(extra.id);
   await page.getByRole('listitem').filter({ hasText: extra.orderNumber }).getByRole('button', { name: /^Withdraw RR-45 / }).click();
