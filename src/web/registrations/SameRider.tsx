@@ -18,7 +18,7 @@ export function SameRider({ eventId, refreshKey, onChanged }: { eventId: string;
     }
   };
   if (!data || (data.suggestions.length === 0 && data.groups.length === 0)) return error ? <p className="alert alert--error">{error}</p> : null;
-  const who = (o: RiderIdentityOverview['groups'][number]['orders'][number]) => `${o.name}${o.team ? ` · ${o.team}` : ''} · order ${o.orderNumber}`;
+  const who = (o: RiderIdentityOverview['groups'][number]['orders'][number]) => `${o.name}${o.team ? ` · ${o.team}` : ''} · order ${o.orderNumber}${o.status === 'held' || o.status === 'payment_failed' ? ' · not paid' : ''}`;
   return (
     <section className="settings__section" aria-labelledby="same-rider-title">
       <h3 id="same-rider-title">Same rider?</h3>
@@ -39,7 +39,7 @@ export function SameRider({ eventId, refreshKey, onChanged }: { eventId: string;
                 ))}
               </ul>
               {s.reasons.includes(SAME_JUNIOR_NAME) && (
-                <p className="small">Check with both guardians. If this is one junior, link the orders, then withdraw the extra entry and settle its refund. Linking does not remove an entry.</p>
+                <p className="small">Check with both guardians. If this is one junior, withdraw the extra paid entry and settle its refund; the pair then leaves this list. An unpaid entry cannot be withdrawn and ends when its hold expires. Link the orders first only if both are paid and the extra order has other races to keep: linking does not remove an entry, and a linked rider cannot check in while either order is unpaid.</p>
               )}
               <p className="order__entry-actions">
                 <button className="btn btn--primary btn--small" onClick={() => act(() => api.linkRiders(eventId, s.a, s.b))}>

@@ -19,7 +19,7 @@ export interface IdentityRider {
 export interface IdentityOrder extends IdentityRider {
   id: string;
   createdAt: string;
-  /** Categories a junior registered by a guardian currently holds a place in. Empty for everyone else. */
+  /** Categories a rider who may be a minor currently holds a place in. Empty for everyone else. */
   juniorCategoryIds?: readonly string[];
 }
 
@@ -67,7 +67,7 @@ export function suggestMatches(orders: readonly IdentityOrder[], keyOf: (orderId
       const b = sorted[j];
       if (keyOf(a.id) === keyOf(b.id) || dismissed.has(pairKey(a.id, b.id))) continue;
       const reasons = sameRiderReasons(a, b);
-      if (sameName(a, b) && a.juniorCategoryIds?.some((id) => b.juniorCategoryIds?.includes(id))) reasons.push(SAME_JUNIOR_NAME);
+      if (a.juniorCategoryIds?.some((id) => b.juniorCategoryIds?.includes(id)) && sameName(a, b)) reasons.push(SAME_JUNIOR_NAME);
       if (reasons.length > 0) out.push({ a: a.id, b: b.id, reasons });
     }
   }

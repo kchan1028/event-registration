@@ -24,23 +24,18 @@ test('an organizer reviews juniors with one name in one category that checkout c
       },
     });
     expect(created.status(), await created.text()).toBe(201);
-    return (await created.json()) as { id: string; orderNumber: string; entries: { id: string }[] };
+    return (await created.json()) as { id: string; orderNumber: string };
   };
   const [one, two] = ['guardian.one@example.test', 'guardian.two@example.test'];
   const firstRobin = await enter('Robin', one);
   const robin = await enter('Robin', two);
   await enter('Casey', one);
   await enter('CASEY', two);
-  // Withdrawing the extra entry settles the pair without linking it.
+  // Riley's extra entry is paid, so the organizer can withdraw it below.
   await enter('Riley', one);
   const extra = await enter('Riley', two);
   const paid = await page.request.post(`/api/orders/${extra.id}/payment`, { headers: { Authorization: `Bearer test:${two}` }, data: { attemptId: `junior-review-pay-${extra.id}`, outcome: 'success' } });
   expect(paid.status(), await paid.text()).toBe(200);
-  const suggested = async () => ((await (await page.request.get(`/api/events/${eventId}/rider-identity`)).json()).suggestions as { a: string; b: string }[]).flatMap((s) => [s.a, s.b]);
-  expect(await suggested()).toContain(extra.id);
-  const withdrawn = await page.request.post(`/api/order-entries/${extra.entries[0].id}/withdraw`, { data: { reason: 'Second entry for one junior' } });
-  expect(withdrawn.status(), await withdrawn.text()).toBe(200);
-  expect(await suggested()).not.toContain(extra.id);
 
   // Not suggested: a different name, or one name in different categories.
   await enter('Jamie', one);
@@ -51,11 +46,21 @@ test('an organizer reviews juniors with one name in one category that checkout c
   await page.goto(`/#/events/${eventId}/registrations`);
   const review = page.getByRole('region', { name: 'Same rider?' });
   const pairs = review.getByRole('listitem').filter({ hasText: 'Same junior name in the same category' });
+  await expect(pairs).toHaveCount(3);
+  await expect(review).not.toContainText(/Jamie|Morgan/);
+
+  // Withdrawing the extra paid entry clears the pair on the open page, without linking it.
+  const riley = pairs.filter({ hasText: 'Riley' });
+  await expect(riley).toContainText('withdraw the extra paid entry and settle its refund');
+  await expect(riley.getByRole('listitem').filter({ hasText: extra.orderNumber })).not.toContainText('not paid');
+  await expect(riley.getByRole('listitem').filter({ hasText: 'not paid' })).toHaveCount(1);
+  await page.getByRole('button', { name: /^Withdraw RR-45 / }).click();
+  await page.getByLabel('Reason for the withdrawal', { exact: true }).fill('Second entry for one junior');
+  await page.getByRole('button', { name: 'Withdraw entry', exact: true }).click();
   await expect(pairs).toHaveCount(2);
-  await expect(review).not.toContainText(/Jamie|Morgan|Riley/);
+  await expect(review).not.toContainText('Riley');
 
   const casey = pairs.filter({ hasText: 'Casey' });
-  await expect(casey).toContainText('If this is one junior, link the orders, then withdraw the extra entry');
   await casey.getByRole('button', { name: 'Not the same rider' }).click();
   await expect(pairs).toHaveCount(1);
 
