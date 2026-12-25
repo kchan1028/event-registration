@@ -43,14 +43,17 @@ First check whether a `cyclereg-postgres` container already exists. When `docker
 docker ps -a --filter name=cyclereg-postgres
 ```
 
-If one is listed, rename it instead of deleting it. Renaming keeps any data it holds. A status of `Created` means it never started, so it holds no CycleReg data. For any other status, if you want its data in the new container, save a copy while it is running:
+If one is listed, rename it instead of deleting it. Renaming keeps any data it holds. A status of `Created` means it never started, so it holds no CycleReg data. For any other status, if you want its data in the new container, save a copy. The container must be running; if it cannot start because the port is taken, stop the other project's container until the copy is saved:
 
 ```bash
+docker start cyclereg-postgres
+until docker exec cyclereg-postgres pg_isready -h 127.0.0.1 -U cyclereg; do sleep 1; done
 mkdir -p data
-docker exec cyclereg-postgres pg_dump -U cyclereg -Fc cyclereg > data/cyclereg.dump
+BACKUP=data/cyclereg-$(date +%Y%m%d-%H%M%S).dump
+docker exec cyclereg-postgres pg_dump -U cyclereg -Fc cyclereg > "$BACKUP" && echo "Saved $BACKUP"
 ```
 
-If it is stopped and cannot start because the port is taken, stop the other project's container until the copy is saved.
+Continue only if the last line printed is `Saved` and a file name. Note the name for the restore.
 
 Then stop the old container and rename it. A renamed container that is still running keeps port 5432:
 
@@ -75,11 +78,14 @@ export E2E_DATABASE_URL=postgres://cyclereg:cyclereg@127.0.0.1:5433/cyclereg_e2e
 
 Where another guide's command includes `127.0.0.1:5432`, use your port instead. `docker port cyclereg-postgres` shows the port in use.
 
-A container's port cannot be changed after it is created, and the new container starts with an empty database. If you saved a copy, load it before you start the app:
+A container's port cannot be changed after it is created, and the new container starts with an empty database. If you saved a copy, load it before you start the app. Replace the file name with yours:
 
 ```bash
-docker exec -i cyclereg-postgres pg_restore -U cyclereg -d cyclereg --no-owner --exit-on-error < data/cyclereg.dump
+until docker exec cyclereg-postgres pg_isready -h 127.0.0.1 -U cyclereg; do sleep 1; done
+docker exec -i cyclereg-postgres pg_restore -U cyclereg -d cyclereg --no-owner --single-transaction < data/cyclereg-YYYYMMDD-HHMMSS.dump && echo "Restored"
 ```
+
+The restore is all or nothing: if it fails, the database is left as it was and you can run it again.
 
 ## Steps
 
