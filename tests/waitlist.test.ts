@@ -294,6 +294,23 @@ describe('organizer-managed waitlist API', () => {
     expect((await statusOf())[c.id]).toBe('offered');
   });
 
+  it('reports which event failed, without the error message or rider details', async () => {
+    const s = await setup();
+    await s.join(joiner(1));
+    await s.setCap(s.used + 1, true, true);
+    const db = await openDb(s.databaseUrl);
+    try {
+      await db.run(`CREATE FUNCTION refuse_offer() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refused for %', NEW.rider_json ->> 'email'; END $$`);
+      await db.run(`CREATE TRIGGER refuse_offer BEFORE UPDATE ON waitlist_entries FOR EACH ROW EXECUTE FUNCTION refuse_offer()`);
+    } finally { await db.close(); }
+    const failure = await s.waitlist.autoOfferDue().then(() => null, (error: unknown) => error);
+    expect(failure).toBeInstanceOf(AggregateError);
+    const { errors } = failure as AggregateError;
+    expect(errors).toEqual([{ eventId: s.eventId, name: 'error', code: 'P0001', frames: expect.any(Array) }]);
+    expect(JSON.stringify(errors)).not.toContain('wait1@example.test');
+    expect((await s.list())[0].status).toBe('waiting');
+  });
+
   it('never skips a rider in line who cannot be offered a place now', async () => {
     const s = await setup();
     const a = (await s.join(joiner(1))).json() as Entry;

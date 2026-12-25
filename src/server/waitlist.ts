@@ -4,6 +4,7 @@ import { checkSelection, localNow, profileOf } from '../shared/checkout';
 import { newId } from '../shared/factory';
 import type { EventConfig } from '../shared/schema';
 import { blocksPublicSale, effectiveWaitlistStatus, OFFER_HOURS, waitlistJoinSchema, type StoredWaitlistStatus, type WaitlistJoin, type WaitlistStatus } from '../shared/waitlist';
+import { workerErrorDetails } from './automaticBibs';
 import type { Db } from './db';
 import { recordWaitlistOfferEmail } from './email';
 import { cancellationClosed, requireCancellationOpen } from './cancellationClosure';
@@ -164,7 +165,7 @@ export function createWaitlist(db: Db, repo: Repo, clock: () => Date, email?: { 
     async autoOfferDue() {
       const events = await db.all<{ event_id: string }>(`SELECT DISTINCT event_id FROM waitlist_entries WHERE status = 'waiting' ORDER BY event_id`);
       let offered = 0;
-      const failures: unknown[] = [];
+      const failures: ({ eventId: string } & ReturnType<typeof workerErrorDetails>)[] = [];
       for (const { event_id: eventId } of events) {
         try {
           // Skip the event lock for events with no automatic category, so the worker does not queue their checkouts.
@@ -192,7 +193,7 @@ export function createWaitlist(db: Db, repo: Repo, clock: () => Date, email?: { 
             return made;
           });
         } catch (error) {
-          failures.push(error);
+          failures.push({ eventId, ...workerErrorDetails(error) });
         }
       }
       if (failures.length) throw new AggregateError(failures, `Automatic waitlist offers failed for ${failures.length} event(s).`);

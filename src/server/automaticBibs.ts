@@ -6,9 +6,9 @@ import type { CheckIn } from './checkin';
 import type { Db } from './db';
 import { eventLock, HttpError, reservedOrderSql, type Repo } from './repo';
 
-/** Keep diagnostic frames and database codes without exception messages or row details. */
-export function automaticBibError(error: unknown) {
-  const value = error instanceof Error ? error : new Error('Unknown automatic bib error');
+/** What a background worker logs about a failure: keep diagnostic frames and database codes without exception messages or row details. */
+export function workerErrorDetails(error: unknown) {
+  const value = error instanceof Error ? error : new Error('Unknown worker error');
   return {
     name: value.name,
     code: typeof (value as { code?: unknown }).code === 'string' ? (value as Error & { code: string }).code : null,
@@ -59,7 +59,7 @@ export function createAutomaticBibs(db: Db, repo: Repo, checkIn: CheckIn, access
         // Domain messages contain configuration/range details, never rider identity or database errors.
         const message = error instanceof HttpError ? error.message : 'Automatic assignment failed. Check server monitoring and retry.';
         await db.run(`UPDATE automatic_bib_jobs SET last_attempt_at = $1, message = $2 WHERE id = $3`, [at, message, id]);
-        return error instanceof HttpError ? null : automaticBibError(error);
+        return error instanceof HttpError ? null : workerErrorDetails(error);
       }
       return null;
     });
@@ -88,13 +88,13 @@ export function createAutomaticBibs(db: Db, repo: Repo, checkIn: CheckIn, access
     },
     async runDue() {
       const pending = await db.all<{ id: string; event_id: string }>(`SELECT id, event_id FROM automatic_bib_jobs WHERE completed_at IS NULL AND cancelled_at IS NULL ORDER BY created_at, id`);
-      const failures: ReturnType<typeof automaticBibError>[] = [];
+      const failures: ReturnType<typeof workerErrorDetails>[] = [];
       for (const job of pending) {
         try {
           const failure = await runJob(job.id, job.event_id);
           if (failure) failures.push(failure);
         } catch (error) {
-          failures.push(automaticBibError(error));
+          failures.push(workerErrorDetails(error));
         }
       }
       if (failures.length) throw new AggregateError(failures, 'Automatic bib assignment failed; inspect job status.');
