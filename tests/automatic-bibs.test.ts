@@ -179,7 +179,7 @@ describe('post-close automatic bib allocation', () => {
     const before = await list();
     const root = before.riders.find((r) => r.name.startsWith('Frankie'))!;
     const alex = before.riders.find((r) => r.name.startsWith('Alex'))!;
-    expect((await app.inject({ method: 'POST', url: `/api/events/${eventId}/rider-identity/link`, payload: { orderIds: [root.orderId, alex.orderId] } })).statusCode).toBe(200);
+    expect((await app.inject({ method: 'POST', url: `/api/events/${eventId}/rider-identity/link`, payload: { orderIds: [root.orderId, alex.orderId], shown: { names: [root.name, alex.name], reasons: [] } } })).statusCode).toBe(200);
     await enable();
     advance('2027-03-01T18:11:00Z');
     await run();

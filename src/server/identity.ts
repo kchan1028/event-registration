@@ -1,6 +1,6 @@
 import { mayBeMinor } from '../shared/checkout';
 import { formatOrderNumber } from '../shared/lookup';
-import { pairKey, suggestMatches, type MatchSuggestion } from '../shared/riderIdentity';
+import { matchReasons, pairKey, suggestMatches, type IdentityOrder, type MatchSuggestion, type ShownPair } from '../shared/riderIdentity';
 import type { Db } from './db';
 import { isLiveOrder, type Orders, type OrderView } from './orders';
 import { eventLock, HttpError } from './repo';
@@ -45,8 +45,26 @@ export function createIdentity(db: Db, orders: Orders, clock: () => Date) {
     return (await orders.listOrders(eventId)).filter(isLiveOrder);
   }
 
+  const riderName = (o: OrderView) => `${o.rider.firstName} ${o.rider.lastName}`;
+
+  function comparable(o: OrderView): IdentityOrder {
+    return { id: o.id, createdAt: o.createdAt, firstName: o.rider.firstName, lastName: o.rider.lastName, email: o.rider.email ?? '', licenseNumber: o.rider.licenseNumber ?? '',
+      juniorCategoryIds: isLiveOrder(o) && mayBeMinor(o.rider.racingAge) ? o.entries.filter((e) => e.status === 'held' || e.status === 'confirmed').map((e) => e.categoryId) : [] };
+  }
+
+  /** Call under the event lock: the organizer decided about the names and match reasons the page showed, not whatever the orders hold now (#716). */
+  async function requireShownPair(eventId: string, a: string, b: string, shown: ShownPair): Promise<void> {
+    const oa = await orders.getOrder(a);
+    const ob = await orders.getOrder(b);
+    if (oa.eventId !== eventId || ob.eventId !== eventId) throw new HttpError(404, 'Both orders must belong to this event.');
+    const reasons = matchReasons(comparable(oa), comparable(ob));
+    if (riderName(oa) !== shown.names[0] || riderName(ob) !== shown.names[1] || JSON.stringify(reasons) !== JSON.stringify(shown.reasons)) {
+      throw new HttpError(409, 'These registrations changed since you opened this page. Reload and compare them again.');
+    }
+  }
+
   function label(o: OrderView) {
-    return { orderId: o.id, name: `${o.rider.firstName} ${o.rider.lastName}`, orderNumber: o.orderNumber, team: o.rider.team, status: o.status };
+    return { orderId: o.id, name: riderName(o), orderNumber: o.orderNumber, team: o.rider.team, status: o.status };
   }
 
   async function overview(eventId: string) {
@@ -56,8 +74,7 @@ export function createIdentity(db: Db, orders: Orders, clock: () => Date) {
       (await db.all<{ order_a: string; order_b: string }>(`SELECT order_a, order_b FROM rider_link_dismissals WHERE event_id = $1`, [eventId])).map((r) => pairKey(r.order_a, r.order_b)),
     );
     const suggestions: (MatchSuggestion & { orders: ReturnType<typeof label>[] })[] = suggestMatches(
-      live.map((o) => ({ id: o.id, createdAt: o.createdAt, firstName: o.rider.firstName, lastName: o.rider.lastName, email: o.rider.email ?? '', licenseNumber: o.rider.licenseNumber ?? '',
-        juniorCategoryIds: mayBeMinor(o.rider.racingAge) ? o.entries.filter((e) => e.status === 'held' || e.status === 'confirmed').map((e) => e.categoryId) : [] })),
+      live.map(comparable),
       await keyOf(eventId),
       dismissed,
     ).map((s) => ({ ...s, orders: [label(byId.get(s.a)!), label(byId.get(s.b)!)] }));
@@ -218,12 +235,10 @@ export function createIdentity(db: Db, orders: Orders, clock: () => Date) {
     overview,
 
     /** Link two orders as one rider. Refused if both already hold a bib or a check-in. */
-    async link(eventId: string, a: string, b: string) {
+    async link(eventId: string, a: string, b: string, shown: ShownPair) {
       return db.transaction(async () => {
         await db.lock(eventLock(eventId));
-        const oa = await orders.getOrder(a);
-        const ob = await orders.getOrder(b);
-        if (oa.eventId !== eventId || ob.eventId !== eventId) throw new HttpError(404, 'Both orders must belong to this event.');
+        await requireShownPair(eventId, a, b, shown);
         const k = await keyOf(eventId);
         const ka = k(a);
         const kb = k(b);
@@ -264,10 +279,14 @@ export function createIdentity(db: Db, orders: Orders, clock: () => Date) {
     },
 
     /** The organizer says a suggested pair are different riders; don't suggest it again. */
-    async dismiss(eventId: string, a: string, b: string) {
-      const [x, y] = a < b ? [a, b] : [b, a];
-      await db.run(`INSERT INTO rider_link_dismissals (event_id, order_a, order_b, dismissed_at) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`, [eventId, x, y, nowIso()]);
-      return overview(eventId);
+    async dismiss(eventId: string, a: string, b: string, shown: ShownPair) {
+      return db.transaction(async () => {
+        await db.lock(eventLock(eventId));
+        await requireShownPair(eventId, a, b, shown);
+        const [x, y] = a < b ? [a, b] : [b, a];
+        await db.run(`INSERT INTO rider_link_dismissals (event_id, order_a, order_b, dismissed_at) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`, [eventId, x, y, nowIso()]);
+        return overview(eventId);
+      });
     },
   };
 }

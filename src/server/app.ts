@@ -1458,16 +1458,20 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
   app.get('/api/events/:id/rider-identity', async (req) => {
     return identity.overview((await onEvent(req, 'entries.manage')).id);
   });
-  const pairBody = z.object({ orderIds: z.tuple([z.string().min(1).max(64), z.string().min(1).max(64)]) });
+  const pairBody = z.object({
+    orderIds: z.tuple([z.string().min(1).max(64), z.string().min(1).max(64)]),
+    // The names and match reasons the organizer's page showed. Required, so a page loaded before this rule is told to reload (#716).
+    shown: z.object({ names: z.tuple([z.string().max(121), z.string().max(121)]), reasons: z.array(z.string().max(100)).max(5) }, { error: 'Reload this page and compare the registrations again.' }),
+  });
   app.post('/api/events/:id/rider-identity/link', async (req) => {
     const { id } = await onEvent(req, 'entries.manage');
-    const { orderIds } = pairBody.parse(req.body);
-    return identity.link(id, orderIds[0], orderIds[1]);
+    const { orderIds, shown } = pairBody.parse(req.body);
+    return identity.link(id, orderIds[0], orderIds[1], shown);
   });
   app.post('/api/events/:id/rider-identity/dismiss', async (req) => {
     const { id } = await onEvent(req, 'entries.manage');
-    const { orderIds } = pairBody.parse(req.body);
-    return identity.dismiss(id, orderIds[0], orderIds[1]);
+    const { orderIds, shown } = pairBody.parse(req.body);
+    return identity.dismiss(id, orderIds[0], orderIds[1], shown);
   });
   app.post('/api/events/:id/rider-identity/unlink', async (req) => {
     const { id } = await onEvent(req, 'entries.manage');

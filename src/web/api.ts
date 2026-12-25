@@ -69,6 +69,9 @@ export interface IdentityOrderLabel {
   status: OrderStatus;
 }
 
+/** The pair and what the page showed about it, so the server can refuse a decision made on old details. */
+const shownPair = (pair: RiderIdentityOverview['suggestions'][number]) => ({ orderIds: pair.orders.map((o) => o.orderId), shown: { names: pair.orders.map((o) => o.name), reasons: pair.reasons } });
+
 export interface RiderIdentityOverview {
   suggestions: { a: string; b: string; reasons: string[]; orders: IdentityOrderLabel[] }[];
   groups: { key: string; orders: IdentityOrderLabel[] }[];
@@ -508,8 +511,8 @@ export const api = {
   }>('POST', `/api/events/${eventId}/participant-search`, query),
   participantGroups: (eventId: string) => request<{ orderIds: string[] }[]>('GET', `/api/events/${eventId}/participant-groups`),
   riderIdentity: (eventId: string) => request<RiderIdentityOverview>('GET', `/api/events/${eventId}/rider-identity`),
-  linkRiders: (eventId: string, a: string, b: string) => request<RiderIdentityOverview>('POST', `/api/events/${eventId}/rider-identity/link`, { orderIds: [a, b] }),
-  dismissRiderMatch: (eventId: string, a: string, b: string) => request<RiderIdentityOverview>('POST', `/api/events/${eventId}/rider-identity/dismiss`, { orderIds: [a, b] }),
+  linkRiders: (eventId: string, pair: RiderIdentityOverview['suggestions'][number]) => request<RiderIdentityOverview>('POST', `/api/events/${eventId}/rider-identity/link`, shownPair(pair)),
+  dismissRiderMatch: (eventId: string, pair: RiderIdentityOverview['suggestions'][number]) => request<RiderIdentityOverview>('POST', `/api/events/${eventId}/rider-identity/dismiss`, shownPair(pair)),
   unlinkRider: (eventId: string, orderId: string) => request<RiderIdentityOverview>('POST', `/api/events/${eventId}/rider-identity/unlink`, { orderId }),
   savedViews: (eventId: string) => request<SavedView[]>('GET', `/api/events/${eventId}/saved-views`),
   saveView: (eventId: string, name: string, filter: RegistrationFilter, scope: SavedView['scope'] = 'event') => request<{ savedId: string; views: SavedView[] }>('POST', `/api/events/${eventId}/saved-views`, { name, filter, scope }),

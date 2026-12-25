@@ -56,10 +56,10 @@ export function SameRider({ eventId, refreshKey, onChanged }: { eventId: string;
                 <p className="small">Check with both guardians. {juniorAdvice(s.orders)}</p>
               )}
               <p className="order__entry-actions">
-                <button className="btn btn--primary btn--small" onClick={() => act(() => api.linkRiders(eventId, s.a, s.b))}>
+                <button className="btn btn--primary btn--small" onClick={() => act(() => api.linkRiders(eventId, s))}>
                   Link as one rider
                 </button>
-                <button className="btn btn--ghost btn--small" onClick={() => act(() => api.dismissRiderMatch(eventId, s.a, s.b))}>
+                <button className="btn btn--ghost btn--small" onClick={() => act(() => api.dismissRiderMatch(eventId, s))}>
                   Not the same rider
                 </button>
               </p>
