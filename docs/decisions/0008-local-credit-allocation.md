@@ -4,7 +4,7 @@ Proposed on December 1, 2026. The project owner and treasurer are the deciders.
 
 See [Reusable credits and deferrals](../../product.md#reusable-credits-and-deferrals), [Phase 5](../../roadmap.md#phase-5--prove-a-two-day-weekend-and-handoff)
 
-CycleReg needs a way to test credit issuance, reservation and redemption with fictional data. The proposal uses a credit ledger in the existing database, with each balance restricted to its issuing organization. The project owner approved the eligible-charge and expiry rules on December 1, 2026. The ledger design stays Proposed.
+CycleReg needs a way to test credit issuance, reservation and redemption with fictional data. The proposal uses a credit ledger in the existing database, with each balance restricted to its issuing organization. The project owner approved the eligible-charge and expiry rules on December 1, 2026. The local build implements the ledger with fictional data. The design stays Proposed until the project owner and treasurer accept it.
 
 ## Options considered
 
