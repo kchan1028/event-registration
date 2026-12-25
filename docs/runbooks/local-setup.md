@@ -35,7 +35,28 @@ Nothing connects to USA Cycling or a payment provider. The app creates and migra
 
 ### Use another database port
 
-Two containers cannot share port 5432. To run CycleReg beside another project's PostgreSQL, put its container on a free port such as 5433:
+Two containers cannot share port 5432. To run CycleReg beside another project's PostgreSQL, put its container on a free port such as 5433.
+
+First check whether a `cyclereg-postgres` container already exists. When `docker run` fails because the port is taken, Docker can still leave a container with that name, and the next `docker run` then stops with a name conflict:
+
+```bash
+docker ps -a --filter name=cyclereg-postgres
+```
+
+If one is listed, rename it instead of deleting it. Renaming keeps any data it holds. A status of `Created` means it never started, so it holds no CycleReg data. For any other status, if you want its data in the new container, save a copy while it is running:
+
+```bash
+mkdir -p data
+docker exec cyclereg-postgres pg_dump -U cyclereg -Fc cyclereg > data/cyclereg.dump
+```
+
+If it is stopped and cannot start because the port is taken, stop the other project's container until the copy is saved. Then rename it:
+
+```bash
+docker rename cyclereg-postgres cyclereg-postgres-old
+```
+
+Then create the container on the new port:
 
 ```bash
 docker run -d --name cyclereg-postgres -e POSTGRES_USER=cyclereg -e POSTGRES_PASSWORD=cyclereg -e POSTGRES_DB=cyclereg -p 127.0.0.1:5433:5432 postgres:17
@@ -51,7 +72,11 @@ export E2E_DATABASE_URL=postgres://cyclereg:cyclereg@127.0.0.1:5433/cyclereg_e2e
 
 Where another guide's command includes `127.0.0.1:5432`, use your port instead. `docker port cyclereg-postgres` shows the port in use.
 
-A container's port cannot be changed after it is created. If you already have a `cyclereg-postgres` container with data you want to keep, [back up the database](local-backup-restore.md) before you replace the container.
+A container's port cannot be changed after it is created, and the new container starts with an empty database. If you saved a copy, load it before you start the app:
+
+```bash
+docker exec -i cyclereg-postgres pg_restore -U cyclereg -d cyclereg --no-owner --exit-on-error < data/cyclereg.dump
+```
 
 ## Steps
 
