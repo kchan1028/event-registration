@@ -22,7 +22,7 @@ export function CreditDeferralControl({ entryId, categoryName, amountPaidCents, 
       .then((s) => { if (active) { setStatus(s); setLoadError(null); } })
       // A refused read means credit deferral is not offered here, so the control stays hidden. Any other failure says
       // so: it could be hiding a credit the organizer already approved.
-      .catch((e: ApiError) => { if (active && e.status !== 403 && e.status !== 404) setLoadError(e.message); });
+      .catch((e: ApiError) => { if (active) setLoadError(e.status === 403 || e.status === 404 ? null : e.message); });
     return () => { active = false; };
   }, [entryId, loadAttempt]);
 

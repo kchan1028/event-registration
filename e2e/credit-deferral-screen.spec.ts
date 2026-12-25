@@ -358,6 +358,19 @@ test('a failed status read says so and can be retried, while a refused read stay
     await expect(rider.getByRole('status').filter({ hasText: `You asked to defer ${category.name} as credit.` })).toBeVisible();
     await expect(problem).toHaveCount(0);
 
+    // A retry that is refused clears the earlier failure instead of leaving it on the receipt.
+    let refuse = false;
+    await rider.route(STATUS_URL, (route) => route.fulfill(refuse
+      ? { status: 404, json: { error: 'Credit deferral is unavailable.' } }
+      : { status: 503, json: { error: 'Fictional temporary failure.' } }));
+    await rider.reload();
+    await expect(problem).toBeVisible();
+    refuse = true;
+    await rider.getByRole('button', { name: `Try again to load credit deferral status for ${category.name}` }).click();
+    await expect(problem).toHaveCount(0);
+    await expect(rider.getByRole('button', { name: /Try again to load credit deferral status/ })).toHaveCount(0);
+    await rider.unroute(STATUS_URL);
+
     const refused = rider.waitForResponse((response) => response.url().endsWith('/demo-credit-deferral-requests') && response.status() === 404);
     await rider.route(STATUS_URL, (route) => route.fulfill({ status: 404, json: { error: 'Credit deferral is unavailable.' } }));
     await rider.reload();
