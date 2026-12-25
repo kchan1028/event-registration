@@ -1,5 +1,7 @@
 // @covers src/shared/riderIdentity.ts
 // @covers src/server/identity.ts
+// @covers src/server/app.ts
+// @covers src/web/api.ts
 // @covers src/web/registrations/SameRider.tsx
 import pg from 'pg';
 import { expect, test, type Page } from './fixtures';
@@ -149,6 +151,92 @@ test('an organizer reviews juniors with one name in one category that checkout c
   await page.reload();
   await expect(review.getByRole('heading', { name: 'Linked riders' })).toBeVisible();
   await expect(pairs).toHaveCount(0);
+});
+
+const RELOAD_PAIR = 'Reload this page and compare the registrations again.';
+const STALE_PAIR = 'These registrations changed since you opened this page. Reload and compare them again.';
+
+test('a link or dismissal is refused when the match reason changed, or when the request omits what the page showed @smoke', async ({ page }) => {
+  const { eventId } = await (await page.request.post('/api/demo')).json();
+  const eventUrl = `/api/events/${eventId}`;
+  expect((await publishReviewed(page.request, eventUrl, { acknowledgeWarnings: true })).status()).toBe(200);
+  const { config } = await (await page.request.get(eventUrl)).json();
+  const categoryId = (timingCode: string) => config.categories.find((row: { timingCode: string }) => row.timingCode === timingCode).id as string;
+  const email = `pat.stale.${eventId}@example.test`;
+  const enter = async (timingCode: string) => {
+    const created = await page.request.post(`/api/rider/events/${eventId}/orders`, {
+      data: {
+        clientRequestId: `stale-reason-${timingCode}-${eventId}`,
+        categoryIds: [categoryId(timingCode)],
+        rider: {
+          firstName: 'Pat', lastName: 'Fictional', email, team: '', racingAge: 40, licenseCategory: '3', licenseType: 'annual', licenseNumber: 'DEMO-900',
+          competitionClass: 'men', collegiateDivision: null, guardian: null,
+          emergencyContact: { name: 'Fictional Contact', phone: '555-555-0199' },
+        },
+        waiver: { version: config.registration.waiverVersion, read: true, agreed: true, signatureName: 'Pat Fictional', signerRole: 'rider' },
+      },
+    });
+    expect(created.status(), await created.text()).toBe(201);
+    return (await created.json()) as { id: string };
+  };
+  await enter('RR-M35-34');
+  await enter('CR-M35-34');
+
+  type Suggestion = { a: string; b: string; reasons: string[]; orders: { orderId: string; name: string }[] };
+  const identity = async () => {
+    const response = await page.request.get(`${eventUrl}/rider-identity`);
+    expect(response.status(), await response.text()).toBe(200);
+    return response.json() as Promise<{ suggestions: Suggestion[]; groups: { key: string }[] }>;
+  };
+  const loaded = await identity();
+  expect(loaded.groups).toEqual([]);
+  expect(loaded.suggestions).toHaveLength(1);
+  const pair = loaded.suggestions[0];
+  const shown = { names: pair.orders.map((order) => order.name) as [string, string], reasons: pair.reasons };
+  expect(shown).toEqual({ names: ['Pat Fictional', 'Pat Fictional'], reasons: ['Same license number', 'Same name and email'] });
+  const orderIds = pair.orders.map((order) => order.orderId) as [string, string];
+
+  for (const path of ['link', 'dismiss']) {
+    const missing = await page.request.post(`${eventUrl}/rider-identity/${path}`, { data: { orderIds } });
+    expect(missing.status(), await missing.text()).toBe(400);
+    expect((await missing.json()).details).toContainEqual({ path: 'shown', message: RELOAD_PAIR });
+  }
+  expect(await identity()).toEqual(loaded);
+
+  await page.goto(`/#/events/${eventId}/registrations`);
+  const review = page.getByRole('region', { name: 'Same rider?' });
+  const item = review.getByRole('listitem').filter({ hasText: 'Same license number' });
+  await expect(item).toHaveCount(1);
+  const corrected = await page.request.post(`/api/orders/${orderIds[1]}/rider-corrections`, {
+    data: { changes: { licenseNumber: 'DEMO-901' }, reason: 'Fictional correction' },
+  });
+  expect(corrected.status(), await corrected.text()).toBe(200);
+
+  for (const name of ['Link as one rider', 'Not the same rider']) {
+    const refused = page.waitForResponse((response) => response.request().method() === 'POST' && response.url().includes('/rider-identity/'));
+    await item.getByRole('button', { name }).click();
+    const response = await refused;
+    expect(response.status()).toBe(409);
+    expect(await response.json()).toMatchObject({ error: STALE_PAIR });
+    expect(response.request().postDataJSON()).toEqual({ orderIds, shown });
+    await expect(review.getByRole('alert')).toHaveText(STALE_PAIR);
+  }
+  const unchanged = await identity();
+  expect(unchanged.groups).toEqual([]);
+  expect(unchanged.suggestions).toEqual([{ ...pair, reasons: ['Same name and email'] }]);
+
+  await page.reload();
+  const updated = review.getByRole('listitem').filter({ hasText: 'Same name and email' });
+  await expect(updated).toHaveCount(1);
+  await expect(updated).not.toContainText('Same license number');
+  const saved = page.waitForResponse((response) => response.request().method() === 'POST' && response.url().includes('/rider-identity/link'));
+  await updated.getByRole('button', { name: 'Link as one rider' }).click();
+  const linked = await saved;
+  expect(linked.status()).toBe(200);
+  expect(linked.request().postDataJSON()).toEqual({ orderIds, shown: { names: shown.names, reasons: ['Same name and email'] } });
+  await expect(review.getByRole('heading', { name: 'Linked riders' })).toBeVisible();
+  await expect(updated).toHaveCount(0);
+  expect((await identity()).groups).toHaveLength(1);
 });
 
 test('adults with one name are not suggested for junior review even with a guardian recorded @smoke', async ({ page }) => {
