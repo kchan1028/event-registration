@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { as, DEFAULT_TEST_ORGANIZER } from './support/auth';
+import { as, DEFAULT_TEST_ORGANIZER, fakeAuth } from './support/auth';
 import { testApp, testDatabaseUrl } from './support/db';
 import { openDb } from '../src/server/db';
 import type { EventConfig } from '../src/shared/schema';
@@ -12,7 +12,7 @@ const RIDER = { firstName: 'Test', lastName: 'Rider', email: 'test.rider@example
 const RECIPIENT = 'next.rider@example.test';
 type Status = { offer: { id: string; recipientEmail: string; token: string; expiresAt: string } | null; canOffer: boolean; reasons: string[] };
 
-async function setup(opts: { enabled?: boolean; refundRules?: EventConfig['registration']['refundRules'] } = {}) {
+async function setup(opts: { enabled?: boolean; timingCodes?: string[]; refundRules?: EventConfig['registration']['refundRules'] } = {}) {
   let now = new Date('2027-03-01T18:00:00Z');
   const databaseUrl = await testDatabaseUrl();
   const { app } = await testApp({ databaseUrl, now: () => now, holdMinutes: 10 });
@@ -31,8 +31,9 @@ async function setup(opts: { enabled?: boolean; refundRules?: EventConfig['regis
   });
   const ev = (await app.inject({ method: 'GET', url })).json() as { config: EventConfig };
   const cat = ev.config.categories.find((c) => c.timingCode === 'RR-M35-34')!;
+  const categoryIds = (opts.timingCodes ?? [cat.timingCode]).map((code) => ev.config.categories.find((c) => c.timingCode === code)!.id);
   const waiver = { version: ev.config.registration.waiverVersion, read: true, agreed: true, signatureName: 'Test Rider', signerRole: 'rider' };
-  const placed = await app.inject({ method: 'POST', url: `/api/rider/events/${eventId}/orders`, payload: { clientRequestId: 'transfer-req-0001', categoryIds: [cat.id], rider: RIDER, waiver } });
+  const placed = await app.inject({ method: 'POST', url: `/api/rider/events/${eventId}/orders`, payload: { clientRequestId: 'transfer-req-0001', categoryIds, rider: RIDER, waiver } });
   expect(placed.statusCode).toBe(201);
   const orderId = (placed.json() as { id: string }).id;
   const pay = () => app.inject({ method: 'POST', url: `/api/orders/${orderId}/payment`, payload: { attemptId: `transfer-pay-${orderId}`, outcome: 'success' } });
@@ -127,6 +128,86 @@ describe('rider transfer offers', () => {
     const closed = await s.offer();
     expect(closed.statusCode).toBe(409);
     expect(closed.json().error).toContain('Registration has closed');
+  });
+
+  it('needs sign-in and a well-formed link, and shows the recipient only the reviewed fields', async () => {
+    const s = await setup();
+    expect((await s.pay()).statusCode).toBe(200);
+    const offer = (await s.offer()).json() as NonNullable<Status['offer']>;
+    const lookup = (token: string) => s.app.inject({ method: 'GET', url: `/api/rider/transfers/${token}`, headers: as(RECIPIENT.toUpperCase()) });
+
+    // The shared test app signs unmarked requests in, so the signed-out check uses an app without that default.
+    const { app: signedOutApp } = await testApp({ databaseUrl: s.databaseUrl, auth: fakeAuth() });
+    const signedOut = await signedOutApp.inject({ method: 'GET', url: `/api/rider/transfers/${offer.token}` });
+    expect(signedOut.statusCode).toBe(401);
+    expect(signedOut.json().error).toBe('Sign in to continue.');
+
+    expect((await lookup('too-short-token')).statusCode).toBe(400);
+    expect((await lookup('x'.repeat(65))).statusCode).toBe(400);
+    expect((await lookup('missing-transfer-token-value')).statusCode).toBe(404);
+
+    const open = await lookup(offer.token);
+    expect(open.statusCode, open.body).toBe(200);
+    expect(open.headers['cache-control']).toBe('no-store');
+    const event = (await s.app.inject({ method: 'GET', url: `/api/events/${s.eventId}` })).json() as { config: EventConfig; publishedVersion: number };
+    // An exact match, so a new field cannot reach the recipient without a decision here.
+    expect(open.json()).toEqual({
+      status: 'open', eventId: s.eventId, eventName: event.config.event.name, expiresAt: offer.expiresAt,
+      categories: [{ id: s.cat.id, name: s.cat.name }],
+      waiverVersion: event.config.registration.waiverVersion, publishedVersion: event.publishedVersion,
+    });
+  });
+
+  it('stops showing an entry the organizer withdrew while the offer is open', async () => {
+    const s = await setup({ timingCodes: ['RR-M35-34', 'CR-M35-34'] });
+    expect((await s.pay()).statusCode).toBe(200);
+    const offer = (await s.offer()).json() as NonNullable<Status['offer']>;
+    const shown = async () => {
+      const view = (await s.app.inject({ method: 'GET', url: `/api/rider/transfers/${offer.token}`, headers: as(RECIPIENT) })).json() as { status: string; categories: { id: string }[] };
+      return { status: view.status, categories: view.categories.map((c) => c.id).sort() };
+    };
+    const order = (await s.app.inject({ method: 'GET', url: `/api/orders/${s.orderId}` })).json() as { entries: { id: string; categoryId: string }[] };
+    expect(await shown()).toEqual({ status: 'open', categories: order.entries.map((e) => e.categoryId).sort() });
+
+    const other = order.entries.find((e) => e.categoryId !== s.cat.id)!;
+    const withdrawn = await s.app.inject({ method: 'POST', url: `/api/order-entries/${other.id}/withdraw`, payload: { reason: 'Fictional withdrawal' } });
+    expect(withdrawn.statusCode, withdrawn.body).toBe(200);
+    expect(await shown()).toEqual({ status: 'open', categories: [s.cat.id] });
+  });
+
+  it('stores acceptance only with the publication and terms, and numbers offers in order', async () => {
+    const s = await setup();
+    expect((await s.pay()).statusCode).toBe(200);
+    const first = (await s.offer()).json() as NonNullable<Status['offer']>;
+    expect((await s.cancel(first.id)).statusCode).toBe(200);
+    const second = (await s.offer()).json() as NonNullable<Status['offer']>;
+    const db = openDb(s.databaseUrl);
+    try {
+      const record = (id: string) => db.get<{ seq: string }>('SELECT seq::text AS seq, accepted_at, accepted_version, accepted_terms_json, previous_json FROM rider_transfers WHERE id = $1', [id]);
+      const open = await record(second.id);
+      expect(open).toMatchObject({ accepted_at: null, accepted_version: null, accepted_terms_json: null, previous_json: null });
+      expect(BigInt(open!.seq) > BigInt((await record(first.id))!.seq)).toBe(true);
+
+      const at = `accepted_at = now(), previous_json = '{}'::jsonb`;
+      const terms = `accepted_terms_json = '{}'::jsonb`;
+      const refuse = async (changes: string[]) => {
+        for (const change of changes) {
+          await expect(db.run(`UPDATE rider_transfers SET ${change} WHERE id = $1`, [second.id]), change)
+            .rejects.toMatchObject({ code: '23514', constraint: 'rider_transfers_accepted_terms' });
+        }
+      };
+      await refuse(['accepted_version = 1', terms, at, `${at}, accepted_version = 1`, `${at}, ${terms}`]);
+      expect(await record(second.id)).toEqual(open);
+
+      expect(await db.run(`UPDATE rider_transfers SET ${at}, ${terms}, accepted_version = 1 WHERE id = $1`, [second.id])).toBe(1);
+      await refuse(['accepted_version = NULL', 'accepted_terms_json = NULL']);
+    } finally { await db.close(); }
+
+    // Once accepted, the sender has no open offer to see and can no longer cancel it.
+    expect((await s.status()).offer).toBeNull();
+    const late = await s.cancel(second.id);
+    expect(late.statusCode).toBe(409);
+    expect(late.json().error).toBe('The other rider already accepted this transfer.');
   });
 
   it('hands the paid order to the named rider with their own details and a new waiver', async () => {

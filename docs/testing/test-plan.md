@@ -567,7 +567,7 @@ Only Pass is evidence that a requirement works. Planned integrations stay Not Ru
 
 The organizer settings browser test verifies that the transfer policy starts off and that switching it on or off persists after reload.
 
-Rider transfer browser tests use fictional sender and recipient sessions to verify that the private link opens the reviewed entries, acceptance moves the registration to the recipient receipt, and the closed link cannot be used again.
+Rider transfer browser tests use fictional sender and recipient sessions to verify that the private link opens the reviewed entries, acceptance moves the registration to the recipient receipt, and the closed link cannot be used again. `tests/rider-transfers.test.ts` verifies that the link needs sign-in, that a malformed link is refused, that the recipient sees only the reviewed fields and current entries, and that the database refuses an acceptance record without its publication and terms.
 
 The sender receipt browser test drops the response after the server cancels an offer. The receipt checks the saved status and stops showing the private link.
 
