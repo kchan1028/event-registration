@@ -30,6 +30,7 @@ import { eventSummary, financeSummaryCsv } from '../shared/reports';
 import { riderCorrectionSchema, staffReleaseReasonSchema } from '../shared/lookup';
 import { changeImpact, waiverChanged, type ImpactEntry } from '../shared/impact';
 import { validateConfig } from '../shared/validation';
+import { createAddressLimit } from './addressLimit';
 import { reconciliationCsv } from './reconciliation';
 import { cancellationExportState, cancellationExportFilename } from './cancellationClosure';
 import { openDb } from './db';
@@ -544,12 +545,18 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
     return { removed, event: await eventPayload(id, true) };
   });
 
-  // Rider checkout. Uses the latest published version only.
+  // Rider guide feedback: anonymous Yes/No totals. The limit leaves room for riders sharing one event network.
+  const feedbackLimit = createAddressLimit(30, 10 * 60_000, clock);
   app.post('/api/public/rider-help-feedback', isPublic, async (req, reply) => {
     const { guide, helpful } = z.object({
       guide: z.enum(['checkout-recovery', 'race-day-readiness', 'junior-registration']),
       helpful: z.boolean(),
     }).strict().parse(req.body);
+    const retryAfter = feedbackLimit(req.ip);
+    if (retryAfter) {
+      reply.header('Retry-After', retryAfter);
+      throw new HttpError(429, 'Too many answers from this network. Try again later.');
+    }
     await db.run(`
       INSERT INTO rider_help_feedback (guide, helpful_count, unhelpful_count)
       VALUES ($1, $2, $3)
@@ -560,6 +567,7 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
     return reply.status(204).send();
   });
 
+  // Rider checkout. Uses the latest published version only.
   app.get('/api/public/events', isPublic, async () => {
     return (await repo.listPublished()).map(({ id, organizationName, config, cancellation }) => ({
       id,

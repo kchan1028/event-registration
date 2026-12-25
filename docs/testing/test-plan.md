@@ -62,7 +62,7 @@ Run `e2e/checkin-recovery.spec.ts` and the race-day rehearsal when the saved che
 
 ### Rider help
 
-Run `e2e/rider-help-feedback.spec.ts` when guide feedback changes. Verify that a signed-out rider can answer by keyboard and that only the matching aggregate counter changes. Confirm that submissions with extra fields are refused.
+Run `e2e/rider-help-feedback.spec.ts` when guide feedback changes. Verify that a signed-out rider can answer by keyboard and that only the matching aggregate counter changes. Confirm that submissions with extra fields are refused. Run `tests/rider-help-feedback.test.ts` for the limit: the 31st answer from one address is refused and not counted, another address can still answer, and the allowance returns when the window ends.
 
 Run `e2e/public-event-support.spec.ts` when event support changes. Verify the organizer can save or clear the address, a draft edit stays private until publication, and a signed-out rider can reach the published contact by keyboard at phone width. Copying an event clears the address.
 
