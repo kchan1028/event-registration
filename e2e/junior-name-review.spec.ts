@@ -123,6 +123,25 @@ test('an organizer reviews juniors with one name in one category that checkout c
 
   await expect(pairs).toContainText(firstRobin.orderNumber);
   await expect(pairs).toContainText(robin.orderNumber);
+
+  // Another organizer corrects a name while this page is open: neither choice is saved until the page is reloaded.
+  const rename = async (firstName: string) => {
+    const corrected = await page.request.post(`/api/orders/${robin.id}/rider-corrections`, { data: { changes: { firstName }, reason: 'Fictional correction' } });
+    expect(corrected.status(), await corrected.text()).toBe(200);
+  };
+  await rename('Rowan');
+  for (const name of ['Link as one rider', 'Not the same rider']) {
+    const refused = page.waitForResponse((response) => response.request().method() === 'POST' && response.url().includes('/rider-identity/'));
+    await pairs.getByRole('button', { name }).click();
+    expect((await refused).status()).toBe(409);
+    await expect(review.getByRole('alert')).toHaveText('These registrations changed since you opened this page. Reload and compare them again.');
+  }
+  await page.reload();
+  await expect(page.getByText('Rowan Fictional').first()).toBeVisible();
+  await expect(pairs).toHaveCount(0);
+  await rename('Robin');
+  await page.reload();
+  await expect(pairs).toHaveCount(1);
   await pairs.getByRole('button', { name: 'Link as one rider' }).click();
   await expect(pairs).toHaveCount(0);
   await expect(review.getByRole('heading', { name: 'Linked riders' })).toBeVisible();

@@ -48,6 +48,10 @@ type Card = { orderId: string; name: string; entries: unknown[]; bib: number | n
 
 const RIDER = { firstName: 'Pat', lastName: 'Demo', email: 'pat.demo@example.test', team: '', racingAge: 40, licenseCategory: '3', licenseType: 'annual', licenseNumber: 'DEMO-900', competitionClass: 'men', collegiateDivision: null, guardian: null, emergencyContact: { name: 'Demo Contact', phone: '555-555-0199' } };
 
+const BOTH_REASONS = ['Same license number', 'Same name and email'];
+/** A link or dismissal with what the page showed: by default two "Pat Demo" orders with one license number and email. */
+const shownPair = (a: string, b: string, reasons = BOTH_REASONS, names = ['Pat Demo', 'Pat Demo']) => ({ orderIds: [a, b], shown: { names, reasons } });
+
 async function setup() {
   let start = new Date('2027-03-01T18:00:00Z').getTime();
   let tick = 0;
@@ -102,8 +106,8 @@ describe('participant identity API', () => {
     expect(await groups()).toEqual(expected);
     expect((await checkInList(days[0])).riders).toHaveLength(4);
 
-    expect((await post('link', { orderIds: [first, proxy] })).statusCode).toBe(200);
-    expect((await post('link', { orderIds: [first, otherAccount] })).statusCode).toBe(200);
+    expect((await post('link', shownPair(first, proxy, ['Same license number']))).statusCode).toBe(200);
+    expect((await post('link', shownPair(first, otherAccount, ['Same license number']))).statusCode).toBe(200);
     expect(await groups()).toEqual(expected);
     expect((await checkInList(days[0])).riders).toHaveLength(2);
   });
@@ -119,7 +123,7 @@ describe('participant identity API', () => {
     expect((await app.inject({
       method: 'POST',
       url: `/api/events/${eventId}/rider-identity/link`,
-      payload: { orderIds: [first, second] },
+      payload: shownPair(first, second),
     })).statusCode).toBe(200);
     const url = `/api/events/${eventId}/participant-groups`;
     const response = await app.inject({ url });
@@ -205,7 +209,7 @@ describe('rider identity API', () => {
     // Before linking: a search finds two riders.
     expect((await s.checkInList(s.days[0])).riders).toHaveLength(2);
 
-    expect((await s.post('link', { orderIds: [sun, sat] })).statusCode).toBe(200);
+    expect((await s.post('link', shownPair(sun, sat))).statusCode).toBe(200);
     const after = await s.overview();
     expect(after.suggestions).toEqual([]);
     expect(after.groups).toHaveLength(1);
@@ -235,19 +239,54 @@ describe('rider identity API', () => {
     const b = await s.buy('CR-M35-34');
     expect((await s.checkIn(a, s.days[0])).statusCode).toBe(200);
     expect((await s.checkIn(b, s.days[1])).statusCode).toBe(200);
-    const refused = await s.post('link', { orderIds: [a, b] });
+    const refused = await s.post('link', shownPair(a, b));
     expect(refused.statusCode).toBe(409);
     expect((refused.json() as { error: string }).error).toContain('Undo one check-in');
 
-    expect((await s.post('dismiss', { orderIds: [a, b] })).statusCode).toBe(200);
+    expect((await s.post('dismiss', shownPair(a, b))).statusCode).toBe(200);
     expect((await s.overview()).suggestions).toEqual([]);
+  });
+
+  it('refuses a link or dismissal when the riders changed after the page loaded', async () => {
+    const { app, buy, overview, post } = await setup();
+    const a = await buy('RR-M35-34');
+    const b = await buy('CR-M35-34');
+    const correct = async (id: string, changes: Record<string, string>) => {
+      const res = await app.inject({ method: 'POST', url: `/api/orders/${id}/rider-corrections`, payload: { changes, reason: 'Fictional correction' } });
+      expect(res.statusCode, res.body).toBe(200);
+    };
+    const refuse = async (payload: Record<string, unknown>) => {
+      for (const path of ['link', 'dismiss']) {
+        const res = await post(path, payload);
+        expect(res.statusCode, res.body).toBe(409);
+        expect(res.json<{ error: string }>().error).toBe('These registrations changed since you opened this page. Reload and compare them again.');
+      }
+    };
+
+    // A page loaded before this rule sends no details, so it is told to reload.
+    const old = await post('link', { orderIds: [a, b] });
+    expect(old.statusCode).toBe(400);
+    expect(old.body).toContain('Reload this page and compare the registrations again.');
+
+    // A new name is a different rider to compare, even while the license number still matches.
+    await correct(b, { firstName: 'Quinn' });
+    await refuse(shownPair(a, b));
+    // The names match the page again, but a reason it showed no longer holds.
+    await correct(b, { firstName: 'Pat', licenseNumber: 'DEMO-901' });
+    await refuse(shownPair(a, b));
+
+    const now = await overview();
+    expect(now.groups).toEqual([]);
+    expect(now.suggestions).toEqual([expect.objectContaining({ a, b, reasons: ['Same name and email'] })]);
+    expect((await post('link', shownPair(b, a, ['Same name and email']))).statusCode).toBe(200);
+    expect((await overview()).groups).toHaveLength(1);
   });
 
   it('unlinks a rider back into separate orders', async () => {
     const s = await setup();
     const a = await s.buy('RR-M35-34');
     const b = await s.buy('CR-M35-34');
-    await s.post('link', { orderIds: [a, b] });
+    await s.post('link', shownPair(a, b));
     expect((await s.post('unlink', { orderId: b })).statusCode).toBe(200);
     const o = await s.overview();
     expect(o.groups).toEqual([]);
@@ -290,7 +329,7 @@ describe('linked riders and shared limits', () => {
 
     // Linked, the two orders are one rider, so one place is free again. Only one more rider fits.
     const ids = [a, b].map((r) => (r.json() as { id: string }).id);
-    expect((await app.inject({ method: 'POST', url: `/api/events/${eventId}/rider-identity/link`, payload: { orderIds: ids } })).statusCode).toBe(200);
+    expect((await app.inject({ method: 'POST', url: `/api/events/${eventId}/rider-identity/link`, payload: shownPair(ids[0], ids[1]) })).statusCode).toBe(200);
     expect(await remaining()).toBe(1);
     expect((await order(domestic.id, lee)).statusCode).toBe(201);
     expect((await order(domestic.id, sam)).statusCode).toBe(409);

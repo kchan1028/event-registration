@@ -162,7 +162,7 @@ describe('emergency contact lookup', () => {
     };
     const earlier = await buy('Ada', 'Contact-A', 'RR-M35-34');
     const live = await buy('Bea', 'Contact-B', 'CR-M35-34');
-    expect((await app.inject({ method: 'POST', url: `/api/events/${eventId}/rider-identity/link`, headers: owner, payload: { orderIds: [earlier, live] } })).statusCode).toBe(200);
+    expect((await app.inject({ method: 'POST', url: `/api/events/${eventId}/rider-identity/link`, headers: owner, payload: { orderIds: [earlier, live], shown: { names: ['Ada Linked', 'Bea Linked'], reasons: ['Same license number'] } } })).statusCode).toBe(200);
     const client = new pg.Client({ connectionString: databaseUrl });
     await client.connect();
     try {

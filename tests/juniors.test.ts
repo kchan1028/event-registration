@@ -1,5 +1,6 @@
 import pg from 'pg';
 import { describe, expect, it, vi } from 'vitest';
+import { SAME_JUNIOR_NAME } from '../src/shared/riderIdentity';
 import type { GuardianInvitation } from '../src/shared/juniors';
 import type { EventConfig } from '../src/shared/schema';
 import { as, fakeAuth } from './support/auth';
@@ -525,7 +526,10 @@ describe('participant grouping across junior profile boundaries', () => {
     const beforeLink = await call(ORGANIZER, 'GET', checkInUrl);
     expect(beforeLink.statusCode, beforeLink.body).toBe(200);
     expect(beforeLink.json().riders).toHaveLength(2);
-    const linked = await call(ORGANIZER, 'POST', `${eventUrl}/rider-identity/link`, { orderIds: [first, second] });
+    const linked = await call(ORGANIZER, 'POST', `${eventUrl}/rider-identity/link`, {
+      orderIds: [first, second],
+      shown: { names: ['Sam Example', 'Sam Example'], reasons: caseName === 'adult order' ? [] : [SAME_JUNIOR_NAME] },
+    });
     expect(linked.statusCode, linked.body).toBe(200);
 
     const checkIn = await call(ORGANIZER, 'GET', checkInUrl);

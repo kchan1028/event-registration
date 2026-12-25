@@ -789,7 +789,7 @@ test('a discount code, a same-rider link, or a cancelled race blocks a transfer 
   const secondEmail = `transfer-link-b-${eventId}@example.test`;
   const first = await placeOrder(api, eventId, config, firstEmail, [crit.id], true);
   const second = await placeOrder(api, eventId, config, secondEmail, [crit.id], true);
-  const linked = await api.post(`${eventUrl}/rider-identity/link`, { data: { orderIds: [first.id, second.id] } });
+  const linked = await api.post(`${eventUrl}/rider-identity/link`, { data: { orderIds: [first.id, second.id], shown: { names: ['Fictional Rider', 'Fictional Rider'], reasons: [] } } });
   expect(linked.status(), await linked.text()).toBe(200);
   for (const [order, email] of [[first, firstEmail], [second, secondEmail]] as const) {
     const status = await transferStatus(api, order.id, { Authorization: `Bearer test:${email}` });

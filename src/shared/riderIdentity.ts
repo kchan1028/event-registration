@@ -54,6 +54,19 @@ export function sameRiderReasons(a: IdentityRider, b: IdentityRider): string[] {
   return reasons;
 }
 
+/** Every reason to suggest a pair: `sameRiderReasons`, and juniors with one name in one category (see `SAME_JUNIOR_NAME`). */
+export function matchReasons(a: IdentityOrder, b: IdentityOrder): string[] {
+  const reasons = sameRiderReasons(a, b);
+  if (a.juniorCategoryIds?.some((id) => b.juniorCategoryIds?.includes(id)) && sameName(a, b)) reasons.push(SAME_JUNIOR_NAME);
+  return reasons;
+}
+
+/** What the organizer's page showed for a pair, in the order the order IDs are sent. A link or dismissal is refused when it no longer holds. */
+export interface ShownPair {
+  names: [string, string];
+  reasons: string[];
+}
+
 /**
  * Likely same-rider pairs (see `sameRiderReasons`), and juniors with one name in one category (see `SAME_JUNIOR_NAME`).
  * Pairs already in one rider (same key) or dismissed by the organizer are skipped.
@@ -66,8 +79,7 @@ export function suggestMatches(orders: readonly IdentityOrder[], keyOf: (orderId
       const a = sorted[i];
       const b = sorted[j];
       if (keyOf(a.id) === keyOf(b.id) || dismissed.has(pairKey(a.id, b.id))) continue;
-      const reasons = sameRiderReasons(a, b);
-      if (a.juniorCategoryIds?.some((id) => b.juniorCategoryIds?.includes(id)) && sameName(a, b)) reasons.push(SAME_JUNIOR_NAME);
+      const reasons = matchReasons(a, b);
       if (reasons.length > 0) out.push({ a: a.id, b: b.id, reasons });
     }
   }
