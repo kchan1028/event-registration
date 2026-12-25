@@ -19,6 +19,8 @@ export interface IdentityRider {
 export interface IdentityOrder extends IdentityRider {
   id: string;
   createdAt: string;
+  /** Categories a junior registered by a guardian currently holds a place in. Empty for everyone else. */
+  juniorCategoryIds?: readonly string[];
 }
 
 export interface MatchSuggestion {
@@ -30,23 +32,30 @@ export interface MatchSuggestion {
 /** License number as compared between orders: case, spaces, and hyphens do not matter. */
 export const normLicense = (s: string) => s.trim().toUpperCase().replace(/[\s-]/g, '');
 
+/**
+ * Checkout cannot tell one junior entered by two guardians from two juniors with one name when they share no email,
+ * license number, or linked profile. It accepts the entry, and this reason sends the pair to the organizer.
+ */
+export const SAME_JUNIOR_NAME = 'Same junior name in the same category';
+
 /** Stable key for a pair of orders, independent of order. */
 export function pairKey(a: string, b: string): string {
   return a < b ? `${a}|${b}` : `${b}|${a}`;
 }
+
+const sameName = (a: IdentityRider, b: IdentityRider) => normalizeText(a.firstName) === normalizeText(b.firstName) && normalizeText(a.lastName) === normalizeText(b.lastName);
 
 /** Why two sets of rider details look like the same rider: same license number, or same full name and email. Empty when they do not. */
 export function sameRiderReasons(a: IdentityRider, b: IdentityRider): string[] {
   const reasons: string[] = [];
   const la = normLicense(a.licenseNumber);
   if (la && la === normLicense(b.licenseNumber)) reasons.push('Same license number');
-  const sameName = normalizeText(a.firstName) === normalizeText(b.firstName) && normalizeText(a.lastName) === normalizeText(b.lastName);
-  if (sameName && normalizeText(a.email) && normalizeText(a.email) === normalizeText(b.email)) reasons.push('Same name and email');
+  if (sameName(a, b) && normalizeText(a.email) && normalizeText(a.email) === normalizeText(b.email)) reasons.push('Same name and email');
   return reasons;
 }
 
 /**
- * Likely same-rider pairs (see `sameRiderReasons`).
+ * Likely same-rider pairs (see `sameRiderReasons`), and juniors with one name in one category (see `SAME_JUNIOR_NAME`).
  * Pairs already in one rider (same key) or dismissed by the organizer are skipped.
  */
 export function suggestMatches(orders: readonly IdentityOrder[], keyOf: (orderId: string) => string, dismissed: ReadonlySet<string>): MatchSuggestion[] {
@@ -58,6 +67,7 @@ export function suggestMatches(orders: readonly IdentityOrder[], keyOf: (orderId
       const b = sorted[j];
       if (keyOf(a.id) === keyOf(b.id) || dismissed.has(pairKey(a.id, b.id))) continue;
       const reasons = sameRiderReasons(a, b);
+      if (sameName(a, b) && a.juniorCategoryIds?.some((id) => b.juniorCategoryIds?.includes(id))) reasons.push(SAME_JUNIOR_NAME);
       if (reasons.length > 0) out.push({ a: a.id, b: b.id, reasons });
     }
   }

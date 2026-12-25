@@ -231,7 +231,7 @@ export function Registrations({ draft }: { draft: Draft }) {
       {canManage && <ChangesToResolve eventId={eventId} refreshKey={orders} />}
 
       {published && canManage && <AdultReportingLinks key={`adult-reporting-links:${eventId}`} eventId={eventId} onChanged={reload} />}
-      {canManage && <SameRider eventId={eventId} onChanged={reload} />}
+      {canManage && <SameRider eventId={eventId} refreshKey={orders} onChanged={reload} />}
 
       {canManage && <Waitlists key={`${eventId}:${email?.toLowerCase() ?? ''}`} draft={draft} onChanged={reload} />}
 

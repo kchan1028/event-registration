@@ -55,7 +55,8 @@ export function createIdentity(db: Db, orders: Orders, clock: () => Date) {
       (await db.all<{ order_a: string; order_b: string }>(`SELECT order_a, order_b FROM rider_link_dismissals WHERE event_id = $1`, [eventId])).map((r) => pairKey(r.order_a, r.order_b)),
     );
     const suggestions: (MatchSuggestion & { orders: ReturnType<typeof label>[] })[] = suggestMatches(
-      live.map((o) => ({ id: o.id, createdAt: o.createdAt, firstName: o.rider.firstName, lastName: o.rider.lastName, email: o.rider.email ?? '', licenseNumber: o.rider.licenseNumber ?? '' })),
+      live.map((o) => ({ id: o.id, createdAt: o.createdAt, firstName: o.rider.firstName, lastName: o.rider.lastName, email: o.rider.email ?? '', licenseNumber: o.rider.licenseNumber ?? '',
+        juniorCategoryIds: o.rider.guardian ? o.entries.filter((e) => e.status === 'held' || e.status === 'confirmed').map((e) => e.categoryId) : [] })),
       await keyOf(eventId),
       dismissed,
     ).map((s) => ({ ...s, orders: [label(byId.get(s.a)!), label(byId.get(s.b)!)] }));

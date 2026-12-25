@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { as } from './support/auth';
 import { testApp } from './support/db';
-import { pairKey, suggestMatches, type IdentityOrder } from '../src/shared/riderIdentity';
+import { pairKey, SAME_JUNIOR_NAME, sameRiderReasons, suggestMatches, type IdentityOrder } from '../src/shared/riderIdentity';
 import type { EventConfig } from '../src/shared/schema';
 import { publishReviewed } from './support/publish';
 import { expectedRider } from './support/license';
@@ -24,6 +24,17 @@ describe('same-rider suggestions', () => {
   it('matches names with and without accents', () => {
     const s = suggestMatches([o('o1', { firstName: 'José' }), o('o2', { firstName: 'Jose' })], (id) => id, new Set());
     expect(s).toEqual([{ a: 'o1', b: 'o2', reasons: ['Same name and email'] }]);
+  });
+
+  it('suggests juniors with one name in one category, and leaves the coupon rule unchanged', () => {
+    const junior = (id: string, over: Partial<IdentityOrder> = {}) => o(id, { email: '', juniorCategoryIds: ['cat-a'], ...over });
+    const pairs = (orders: IdentityOrder[], dismissed = new Set<string>()) => suggestMatches(orders, (id) => id, dismissed);
+    const both = [junior('o1'), junior('o2', { firstName: 'PAT', juniorCategoryIds: ['cat-b', 'cat-a'] })];
+    expect(pairs(both)).toEqual([{ a: 'o1', b: 'o2', reasons: [SAME_JUNIOR_NAME] }]);
+    expect(pairs(both, new Set([pairKey('o1', 'o2')]))).toEqual([]);
+    expect(sameRiderReasons(both[0], both[1])).toEqual([]);
+    // Another name, another category, or an adult with the same name is not suggested.
+    for (const other of [{ firstName: 'Sam' }, { juniorCategoryIds: ['cat-b'] }, { juniorCategoryIds: [] }]) expect(pairs([junior('o1'), junior('o2', other)])).toEqual([]);
   });
 
   it('skips pairs already linked or dismissed', () => {
