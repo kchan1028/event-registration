@@ -2,7 +2,11 @@
 // @covers src/server/app.ts
 // @covers src/server/db.ts
 // @covers src/server/addressLimit.ts
+import http from 'node:http';
 import pg from 'pg';
+import { buildApp } from '../src/server/app';
+import { localEmail } from '../src/server/email';
+import { fakeAuth } from '../tests/support/auth';
 import { expect, test } from './fixtures';
 
 test('signed-out feedback adds only to the selected guide totals', async ({ browser, baseURL }) => {
@@ -126,8 +130,7 @@ test('feedback shows sending while in flight and reports a network failure', asy
   }
 });
 
-// tests/rider-help-feedback.test.ts covers the limit itself. The refusal is simulated here because the allowance
-// is shared by every test on this server.
+// The on-screen refusal is simulated. A real 31st answer would use up the allowance shared by this server.
 test('an answer over the address limit is shown as not confirmed', async ({ browser, baseURL }) => {
   const visitor = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 } });
   try {
@@ -146,5 +149,108 @@ test('an answer over the address limit is shown as not confirmed', async ({ brow
     await expect(section.getByRole('button', { name: 'No' })).toBeDisabled();
   } finally {
     await visitor.close();
+  }
+});
+
+type FeedbackReply = { status: number; retryAfter: string | null; error: string | null };
+type FeedbackTarget = { host: string; port: number; family: 4 | 6; localAddress: string };
+
+/** True when this machine can open a connection from that loopback address. */
+function loopbackAddressUsable(target: Omit<FeedbackTarget, 'port'>): Promise<boolean> {
+  return new Promise((resolve) => {
+    const req = http.request({ ...target, port: 1, method: 'GET', timeout: 500 });
+    req.on('error', (err: NodeJS.ErrnoException) => resolve(err.code === 'ECONNREFUSED'));
+    req.on('timeout', () => { req.destroy(); resolve(false); });
+    req.end();
+  });
+}
+
+/** Two loopback addresses on one loopback-only server. Linux has 127.0.0.2; macOS uses the lo0 link-local address. */
+async function loopbackPair(): Promise<{ listenHost: string; limited: Omit<FeedbackTarget, 'port'>; other: Omit<FeedbackTarget, 'port'> }> {
+  const ipv4 = { host: '127.0.0.1', family: 4 as const, localAddress: '127.0.0.2' };
+  if (await loopbackAddressUsable(ipv4)) {
+    return { listenHost: '127.0.0.1', limited: { host: '127.0.0.1', family: 4, localAddress: '127.0.0.1' }, other: ipv4 };
+  }
+  for (const localAddress of ['fe80::1%lo0', 'fe80::1%lo']) {
+    const other = { host: '::1', family: 6 as const, localAddress };
+    if (await loopbackAddressUsable(other)) {
+      return { listenHost: '::1', limited: { host: '::1', family: 6, localAddress: '::1' }, other };
+    }
+  }
+  throw new Error('No second loopback address is available for the feedback limit.');
+}
+
+function postFeedback(target: FeedbackTarget, body: object): Promise<FeedbackReply> {
+  const payload = JSON.stringify(body);
+  return new Promise((resolve, reject) => {
+    const req = http.request({
+      host: target.host,
+      port: target.port,
+      family: target.family,
+      localAddress: target.localAddress,
+      path: '/api/public/rider-help-feedback',
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(payload) },
+    }, (res) => {
+      const chunks: Buffer[] = [];
+      res.on('data', (chunk: Buffer) => chunks.push(chunk));
+      res.on('end', () => {
+        const text = Buffer.concat(chunks).toString();
+        const parsed = text ? JSON.parse(text) as { error?: string } : null;
+        const retryAfter = res.headers['retry-after'];
+        resolve({
+          status: res.statusCode ?? 0,
+          retryAfter: Array.isArray(retryAfter) ? retryAfter[0] ?? null : retryAfter ?? null,
+          error: parsed?.error ?? null,
+        });
+      });
+    });
+    req.on('error', reject);
+    req.end(payload);
+  });
+}
+
+// The allowance returning after 10 minutes is covered with a test clock in tests/rider-help-feedback.test.ts.
+// A private loopback server keeps this from spending the allowance shared by the rest of the suite.
+test('the 31st answer from one network address is refused and not counted', { tag: '@smoke' }, async () => {
+  const database = new URL(process.env.E2E_DATABASE_URL ?? 'postgres://cyclereg:cyclereg@127.0.0.1:5432/cyclereg_e2e');
+  expect(['localhost', '127.0.0.1', '::1', '[::1]']).toContain(database.hostname);
+  expect(database.pathname).toMatch(/_e2e$/);
+  const { app } = buildApp({ databaseUrl: database.toString(), auth: fakeAuth(), email: localEmail() });
+  const db = new pg.Client({ connectionString: database.toString() });
+  await db.connect();
+  const guide = 'checkout-recovery';
+  const helpfulCount = async () => Number((await db.query('SELECT helpful_count FROM rider_help_feedback WHERE guide = $1', [guide])).rows[0]?.helpful_count ?? 0);
+  try {
+    const pair = await loopbackPair();
+    await app.listen({ host: pair.listenHost, port: 0 });
+    const bound = app.server.address();
+    if (!bound || typeof bound === 'string') throw new Error('Feedback limit server did not bind a port');
+    const limited = { ...pair.limited, port: bound.port };
+    const otherAddress = { ...pair.other, port: bound.port };
+    const before = await helpfulCount();
+    const ignored = await postFeedback(limited, { guide, helpful: true, orderId: 'fictional-order' });
+    expect(ignored.status).toBe(400);
+    expect(await helpfulCount()).toBe(before);
+
+    for (let sent = 1; sent <= 30; sent++) {
+      const saved = await postFeedback(limited, { guide, helpful: true });
+      expect(saved.status, `answer ${sent}`).toBe(204);
+      expect(saved.retryAfter).toBeNull();
+    }
+    expect(await helpfulCount()).toBe(before + 30);
+
+    const refused = await postFeedback(limited, { guide, helpful: true });
+    expect(refused.status).toBe(429);
+    expect(refused.error).toBe('Too many answers from this network. Try again later.');
+    expect(refused.retryAfter).toMatch(/^[1-9]\d*$/);
+    expect(Number(refused.retryAfter)).toBeLessThanOrEqual(600);
+    expect(await helpfulCount()).toBe(before + 30);
+
+    const other = await postFeedback(otherAddress, { guide, helpful: true });
+    expect(other.status).toBe(204);
+    expect(await helpfulCount()).toBe(before + 31);
+  } finally {
+    await Promise.all([app.close(), db.end()]);
   }
 });
