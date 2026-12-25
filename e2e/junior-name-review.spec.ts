@@ -31,6 +31,7 @@ test('an organizer reviews juniors with one name in one category that checkout c
   const robin = await enter('Robin', two);
   await enter('Casey', one);
   await enter('CASEY', two);
+  const suggested = async () => ((await (await page.request.get(`/api/events/${eventId}/rider-identity`)).json()).suggestions as { a: string; b: string }[]).flatMap((s) => [s.a, s.b]);
   // One Riley order is paid now and the other later, so the advice has to change with payment.
   const firstRiley = await enter('Riley', one);
   const extra = await enter('Riley', two);
@@ -65,11 +66,16 @@ test('an organizer reviews juniors with one name in one category that checkout c
   await page.reload();
   await expect(riley).toContainText('withdraw the extra entry and settle its refund');
   await expect(riley).not.toContainText('not paid');
-  await page.getByRole('button', { name: /^Withdraw RR-45 / }).first().click();
+  expect(await suggested()).toContain(extra.id);
+  await page.getByRole('listitem').filter({ hasText: extra.orderNumber }).getByRole('button', { name: /^Withdraw RR-45 / }).click();
   await page.getByLabel('Reason for the withdrawal', { exact: true }).fill('Second entry for one junior');
   await page.getByRole('button', { name: 'Withdraw entry', exact: true }).click();
   await expect(pairs).toHaveCount(2);
   await expect(review).not.toContainText('Riley');
+  expect(await suggested()).not.toContain(extra.id);
+  const entryStatus = async (id: string) => ((await (await page.request.get(`/api/events/${eventId}/orders`)).json()) as { id: string; entries: { status: string }[] }[]).find((order) => order.id === id)?.entries[0].status;
+  expect(await entryStatus(extra.id)).toBe('withdrawn');
+  expect(await entryStatus(firstRiley.id)).toBe('confirmed');
 
   const casey = pairs.filter({ hasText: 'Casey' });
   await casey.getByRole('button', { name: 'Not the same rider' }).click();
