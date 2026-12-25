@@ -86,6 +86,88 @@ test('siblings and a parent can share an email in one category, with one entry e
   }
 });
 
+test('a junior with no email of their own gets one entry per category, and a sibling can still enter @smoke', async ({ page }) => {
+  const { code, waiver, order, pay, entryCount } = await demoEvent(page);
+  const guardian = { name: 'Fictional Parent', relationship: 'Parent', email: 'guardian.duplicate@example.test', phone: '' };
+  const junior = { ...RIDER, firstName: 'Alex', email: '', racingAge: 17, licenseCategory: '5', guardian };
+  const signed = { ...waiver, signatureName: guardian.name, signerRole: 'guardian' };
+  const categories = [code('RR-45')];
+
+  const first = await order(categories, { rider: junior, waiver: signed });
+  expect(first.status(), await first.text()).toBe(201);
+  const held = await entryCount();
+
+  const repeats = [
+    { ...junior, firstName: 'ALEX', guardian: { ...guardian, email: guardian.email.toUpperCase() } },
+    // The same junior, now with their own email beside the same guardian.
+    { ...junior, email: 'alex.duplicate@example.test' },
+  ];
+  const refuseRepeats = async () => {
+    for (const rider of repeats) {
+      const repeat = await order(categories, { rider, waiver: signed });
+      expect(repeat.status(), await repeat.text()).toBe(409);
+      expect((await repeat.json()).error).toMatch(DUPLICATE);
+    }
+  };
+  await refuseRepeats();
+  expect((await (await pay((await first.json()).id)).json()).status).toBe('confirmed');
+  await refuseRepeats();
+  expect(await entryCount()).toBe(held);
+
+  // The guardian email alone does not identify a rider: a sibling, or the same name under another guardian, can enter.
+  for (const rider of [{ ...junior, firstName: 'Jamie' }, { ...junior, guardian: { ...guardian, email: 'other.guardian@example.test' } }]) {
+    const other = await order(categories, { rider, waiver: signed });
+    expect(other.status(), await other.text()).toBe(201);
+  }
+});
+
+test('two guardian registrations match when a contact email is shared across rider and guardian, and another category stays open', async ({ page }) => {
+  const { code, waiver, order, entryCount } = await demoEvent(page);
+  const signed = { ...waiver, signatureName: 'Fictional Parent', signerRole: 'guardian' as const };
+  const junior = (firstName: string, email: string, guardianEmail: string, lastName = 'Fictional') => ({
+    ...RIDER,
+    firstName,
+    lastName,
+    email,
+    racingAge: 17,
+    licenseCategory: '5',
+    guardian: { name: 'Fictional Parent', relationship: 'Parent', email: guardianEmail, phone: '' },
+  });
+  const road = [code('RR-45')];
+
+  // The later registration's own email is the earlier guardian address. Guardian addresses differ.
+  const blankFirst = await order(road, { rider: junior('Quinn', '', 'guardian.quinn@example.test'), waiver: signed });
+  expect(blankFirst.status(), await blankFirst.text()).toBe(201);
+  const held = await entryCount();
+  const ownEmailIsGuardian = await order(road, {
+    rider: junior('QUINN', 'Guardian.Quinn@example.test', 'other.guardian.quinn@example.test'),
+    waiver: signed,
+  });
+  expect(ownEmailIsGuardian.status(), await ownEmailIsGuardian.text()).toBe(409);
+  expect((await ownEmailIsGuardian.json()).error).toMatch(DUPLICATE);
+  expect(await entryCount()).toBe(held);
+
+  // The later guardian email is the earlier registration's own email. The later rider email is blank.
+  const withOwnEmail = await order(road, { rider: junior('Riley', 'riley.own@example.test', 'guardian.riley@example.test'), waiver: signed });
+  expect(withOwnEmail.status(), await withOwnEmail.text()).toBe(201);
+  const afterRiley = await entryCount();
+  const guardianUsesOwnEmail = await order(road, {
+    rider: junior('Riley', '', 'RILEY.OWN@example.test', 'FICTIONAL'),
+    waiver: signed,
+  });
+  expect(guardianUsesOwnEmail.status(), await guardianUsesOwnEmail.text()).toBe(409);
+  expect((await guardianUsesOwnEmail.json()).error).toMatch(DUPLICATE);
+  expect(await entryCount()).toBe(afterRiley);
+
+  // One entry per category: the same junior can enter a different category, then a repeat of it is refused.
+  const otherCategory = await order([code('CR-45')], { rider: junior('Riley', 'riley.own@example.test', 'guardian.riley@example.test'), waiver: signed });
+  expect(otherCategory.status(), await otherCategory.text()).toBe(201);
+  const repeatOther = await order([code('CR-45')], { rider: junior('riley', '', 'guardian.riley@example.test'), waiver: signed });
+  expect(repeatOther.status(), await repeatOther.text()).toBe(409);
+  expect((await repeatOther.json()).error).toMatch(DUPLICATE);
+  expect(await entryCount()).toBe(afterRiley + 1);
+});
+
 test('a rider who already entered sees the duplicate message when checking out the same race again @smoke', async ({ page }) => {
   const eventId = await seedRegistrationCase(page.request, 'criterium');
   const register = async () => {
