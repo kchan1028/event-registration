@@ -6,7 +6,7 @@ import { KioskRegistration } from './KioskRegistration';
 import { Builder } from './Builder';
 import { CheckIn } from './CheckIn';
 import { Home } from './Home';
-import { historyPosition, leavesUnsavedWork, saveBeforeLeaving } from './leaveGuard';
+import { leavesUnsavedWork, saveBeforeLeaving } from './leaveGuard';
 import { OrderPage, Register, RegisterIndex } from './Register';
 import { RiderTransferRecipient } from './RiderTransferRecipient';
 import { Roster } from './Roster';
@@ -87,12 +87,11 @@ const organizerTitles = {
 export function App() {
   const [route, setRoute] = useState<Route>(() => parseHash(window.location.hash));
   useEffect(() => {
-    let { position } = historyPosition(null);
-    // The history entry of the page on screen, which stays put while a page change waits for an answer.
-    let shown = { position, hash: window.location.hash, replaced: false };
+    // The address of the page on screen, which stays put while a page change waits for an answer.
+    let shown = window.location.hash;
     let asking = false;
     const show = () => {
-      shown = { position, hash: window.location.hash, replaced: false };
+      shown = window.location.hash;
       setRoute(parseHash(window.location.hash));
     };
     /** Whether going to `hash` would drop edits the open event editor has not saved. */
@@ -100,18 +99,9 @@ export function App() {
       const next = parseHash(hash);
       return leavesUnsavedWork(next.page === 'event' ? next.eventId : undefined);
     };
-    /** Going back and then to a typed address while a save is pending drops the editor's history entry: it takes that place again. */
-    let restoring = false;
-    const restore = () => {
-      restoring = false;
-      window.history.replaceState(window.history.state, '', shown.hash);
-      show();
-    };
-    /** Returns the address bar to the editor's own history entry, so Back and Forward still work as before. */
+    /** Puts the editor's address back after Back or a typed address was refused. It becomes the newest history entry. */
     const stay = () => {
-      if (shown.replaced && position <= shown.position) return restore();
-      restoring = shown.replaced;
-      if (position !== shown.position) window.history.go(shown.position - position);
+      if (window.location.hash !== shown) window.location.hash = shown;
     };
     // A link is checked before it is followed: following it would drop the pages ahead of this one in the history.
     // Until then its address waits here. The last place asked for wins, whether by link, Back or typed address.
@@ -148,11 +138,6 @@ export function App() {
       if (!asking) void settle();
     };
     const onHash = () => {
-      const entry = historyPosition(position);
-      position = entry.position;
-      if (entry.added && position <= shown.position) shown.replaced = true;
-      if (restoring && position === shown.position) return restore();
-      restoring = false;
       const already = agreed === window.location.hash;
       agreed = null;
       link = null;

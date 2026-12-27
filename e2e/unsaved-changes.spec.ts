@@ -61,31 +61,18 @@ test('a valid edit is saved on the way out without a question', async ({ page })
   expect(await venue()).toBe('Saved on leaving');
 });
 
-test('staying keeps Back and Forward working as they did', async ({ page }) => {
+test('staying after Back reopens the editor with its edits, and Back asks again', async ({ page }) => {
   const { url } = await openSetup(page);
-  const pools = url.replace('/setup', '/pools');
-  await page.evaluate((hash) => { window.location.hash = hash; }, pools);
-  await expect(page.getByRole('heading', { name: 'Shared capacity pools' })).toBeVisible();
-  await page.goBack();
   await page.getByLabel('Public support email').fill('race@');
   await expect(page.locator('.save')).toContainText('Not saved');
   let asked = 0;
   page.on('dialog', async (dialog) => { asked += 1; await dialog.dismiss(); });
-
-  // Staying after Back leaves the forward page in place.
-  await page.evaluate(() => window.history.back());
-  await expect.poll(() => asked).toBe(1);
-  await expect.poll(() => new URL(page.url()).hash).toBe(url);
-  await page.goForward();
-  await expect(page.getByRole('heading', { name: 'Shared capacity pools' })).toBeVisible();
-
-  // Staying after a link does not leave the refused page behind Back.
-  await page.getByRole('link', { name: 'CycleReg, back to organizations' }).click();
-  await expect.poll(() => asked).toBe(2);
-  await expect.poll(() => new URL(page.url()).hash).toBe(pools);
-  await page.goBack();
-  await expect(page.getByLabel('Public support email')).toHaveValue('race@');
-  expect(asked).toBe(2);
+  for (const times of [1, 2]) {
+    await page.evaluate(() => window.history.back());
+    await expect.poll(() => asked).toBe(times);
+    await expect.poll(() => new URL(page.url()).hash).toBe(url);
+    await expect(page.getByLabel('Public support email')).toHaveValue('race@');
+  }
 });
 
 test('a save that has not answered is not called lost', async ({ page }) => {
@@ -138,9 +125,6 @@ test('staying works after Back and then another link during a slow save', async 
   expect(await page.evaluate(() => (window as unknown as { sameLoad?: boolean }).sameLoad)).toBe(true);
   release();
   await expect(page.locator('.save')).toHaveText('All changes saved');
-  // The refused page is not left behind Back.
-  await page.goBack();
-  await expect(page.getByRole('heading', { name: 'Your organizations' })).toBeVisible();
 });
 
 test('an edit made while the leaving save is pending is saved too', async ({ page }) => {
