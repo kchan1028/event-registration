@@ -36,7 +36,7 @@ export function Roster({ eventId }: { eventId: string }) {
   const stamp = formatDateTime(printedAt);
 
   return (
-    <div className="roster">
+    <main className="roster">
       <header className="roster__bar no-print">
         <a className="btn btn--ghost btn--small" href={href({ page: 'checkin', eventId })}>
           <Icon name="arrow-left" /> Check-in
@@ -190,7 +190,7 @@ export function Roster({ eventId }: { eventId: string }) {
           </section>
         );
       })}
-    </div>
+    </main>
   );
 }
 

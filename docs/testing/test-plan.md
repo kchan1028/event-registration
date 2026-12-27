@@ -122,6 +122,10 @@ The format picker case in `e2e/organizer.spec.ts` verifies that the three-day st
 
 Run `e2e/unsaved-changes.spec.ts` when draft saving or page navigation changes. With an edit the server refuses, leaving the event must ask first, and staying must keep every edit. Staying after Back reopens the editor as the newest page in the browser history, so the declined page stays one Back away. Pages of the same event must not ask, and a valid edit must save on the way out without a question.
 
+### Dead-end pages
+
+Run `e2e/dead-ends.spec.ts` when page addresses, the order page's errors or the check-in and roster page frames change. A mistyped address must say the page was not found, an order that cannot be shown must link to My registrations, and every page must have a main landmark.
+
 ### Refused event saves
 
 Run `e2e/refused-save.spec.ts` and `tests/save-problem.test.ts` when draft saving or its validation changes. An invalid support email must name the field and the reason at phone and desktop width.

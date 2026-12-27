@@ -8,13 +8,14 @@ import { Builder } from './Builder';
 import { CheckIn } from './CheckIn';
 import { Home } from './Home';
 import { leavesUnsavedWork, openDraft, saveBeforeLeaving } from './leaveGuard';
-import { OrderPage, Register, RegisterIndex } from './Register';
+import { OrderPage, PageNotFound, Register, RegisterIndex } from './Register';
 import { RiderTransferRecipient } from './RiderTransferRecipient';
 import { Roster } from './Roster';
 import { RiderHelpPage } from './RiderHelp';
 
 export type Route =
   | { page: 'home' }
+  | { page: 'unknown' }
   | { page: 'register'; eventId: string }
   | { page: 'events' }
   | { page: 'help' }
@@ -27,14 +28,20 @@ export type Route =
   | { page: 'event'; eventId: string; view: 'setup' | 'pools' | 'publish' | 'preview' | 'registrations' | 'reports' | 'import' | 'startlists' };
 
 export function parseHash(hash: string): Route {
-  const parts = hash.replace(/^#\/?/, '').split('?')[0].split('/').filter(Boolean).map(decodeURIComponent);
+  let parts: string[];
+  try {
+    parts = hash.replace(/^#\/?/, '').split('?')[0].split('/').filter(Boolean).map(decodeURIComponent);
+  } catch {
+    return { page: 'unknown' }; // A cut-off or mistyped "%" code in the address.
+  }
   if (parts[0] === 'register' && parts[1]) return { page: 'register', eventId: parts[1] };
   if (parts[0] === 'register') return { page: 'events' };
   if (parts[0] === 'help') return { page: 'help' };
   if (parts[0] === 'orders' && parts[1]) return { page: 'order', orderId: parts[1] };
   if (parts[0] === 'rider-transfers' && parts[1]) return { page: 'rider-transfer', token: parts[1] };
   if (parts[0] === 'my-registrations') return { page: 'my-registrations' };
-  if (parts[0] !== 'events' || !parts[1]) return { page: 'home' };
+  if (parts.length === 0 || (parts[0] === 'events' && !parts[1])) return { page: 'home' };
+  if (parts[0] !== 'events') return { page: 'unknown' };
   const eventId = parts[1];
   const view = parts[2];
   if (view === 'check-in') return { page: 'checkin', eventId };
@@ -44,7 +51,7 @@ export function parseHash(hash: string): Route {
 }
 
 export function href(route: Route): string {
-  if (route.page === 'home') return '#/';
+  if (route.page === 'home' || route.page === 'unknown') return '#/';
   if (route.page === 'register') return `#/register/${route.eventId}`;
   if (route.page === 'events') return '#/register';
   if (route.page === 'help') return '#/help';
@@ -63,6 +70,7 @@ export function navigate(route: Route): void {
 
 const pageTitles = {
   home: 'Organizer workspace',
+  unknown: 'Page not found',
   register: 'Race registration',
   events: 'Find a race',
   help: 'Rider help',
@@ -171,6 +179,7 @@ export function App() {
   if (route.page === 'register') return <Register key={route.eventId} eventId={route.eventId} />;
   if (route.page === 'events') return <RegisterIndex />;
   if (route.page === 'help') return <RiderHelpPage />;
+  if (route.page === 'unknown') return <PageNotFound />;
   return (
     <RequireSignIn>
       <SecondFactorNotice />
@@ -179,7 +188,7 @@ export function App() {
   );
 }
 
-function signedInPage(route: Exclude<Route, { page: 'register' } | { page: 'events' } | { page: 'help' }>) {
+function signedInPage(route: Exclude<Route, { page: 'unknown' } | { page: 'register' } | { page: 'events' } | { page: 'help' }>) {
   if (route.page === 'home') return <Home />;
   if (route.page === 'order') return <OrderPage key={route.orderId} orderId={route.orderId} />;
   if (route.page === 'my-registrations') return <MyRegistrations />;
