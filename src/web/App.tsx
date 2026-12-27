@@ -6,7 +6,7 @@ import { KioskRegistration } from './KioskRegistration';
 import { Builder } from './Builder';
 import { CheckIn } from './CheckIn';
 import { Home } from './Home';
-import { leavesUnsavedWork, saveBeforeLeaving } from './leaveGuard';
+import { historyPosition, leavesUnsavedWork, saveBeforeLeaving } from './leaveGuard';
 import { OrderPage, Register, RegisterIndex } from './Register';
 import { RiderTransferRecipient } from './RiderTransferRecipient';
 import { Roster } from './Roster';
@@ -87,11 +87,12 @@ const organizerTitles = {
 export function App() {
   const [route, setRoute] = useState<Route>(() => parseHash(window.location.hash));
   useEffect(() => {
-    let shown = window.location.hash;
+    let position = historyPosition(null);
+    let shownPosition = position;
     let asking = false;
     const show = () => {
-      shown = window.location.hash;
-      setRoute(parseHash(shown));
+      shownPosition = position;
+      setRoute(parseHash(window.location.hash));
     };
     /** Whether the page now in the address bar would drop edits the open event editor has not saved. */
     const leaving = () => {
@@ -99,14 +100,18 @@ export function App() {
       return leavesUnsavedWork(next.page === 'event' ? next.eventId : undefined);
     };
     const onHash = async () => {
+      position = historyPosition(position);
       if (asking) return;
       if (!leaving()) return show();
       asking = true;
-      const saved = await saveBeforeLeaving();
+      const outcome = await saveBeforeLeaving();
       asking = false;
-      if (saved || !leaving() || window.confirm('Your latest changes to this event are not saved. Leave this page and lose them?')) return show();
-      // Stay: put the editor's address back without loading it again.
-      window.history.pushState(null, '', shown || '#/');
+      const question = outcome === 'pending'
+        ? 'Your latest changes to this event are still being saved, and may not finish. Leave this page anyway?'
+        : 'Your latest changes to this event are not saved. Leave this page and lose them?';
+      if (outcome === 'saved' || !leaving() || window.confirm(question)) return show();
+      // Stay: step back to the editor's own history entry, so Back and Forward still work as before.
+      window.history.go(shownPosition - position);
     };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);

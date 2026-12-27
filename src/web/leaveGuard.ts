@@ -20,9 +20,22 @@ export function leavesUnsavedWork(eventId: string | undefined): boolean {
   return !!work && work.eventId !== eventId && work.hasUnsaved();
 }
 
-/** Saves the open edits. True when nothing is left unsaved. */
-export async function saveBeforeLeaving(): Promise<boolean> {
-  if (!work) return true;
-  const slow = new Promise<boolean>((resolve) => window.setTimeout(() => resolve(false), SAVE_WAIT_MS));
-  return (await Promise.race([work.save(), slow])) || !work?.hasUnsaved();
+/** Saves the open edits, and says where that stands. 'pending' means the save has not answered yet and may still finish. */
+export async function saveBeforeLeaving(): Promise<'saved' | 'failed' | 'pending'> {
+  if (!work) return 'saved';
+  const saving = work.save().then((ok) => (ok ? 'saved' as const : 'failed' as const));
+  const slow = new Promise<'pending'>((resolve) => window.setTimeout(() => resolve('pending'), SAVE_WAIT_MS));
+  return Promise.race([saving, slow]);
+}
+
+const POSITION = 'cycleregPosition';
+
+/** The position of the current history entry, counted from the first page this tab showed. New entries have none until marked. */
+export function historyPosition(previous: number | null): number {
+  const state = window.history.state as Record<string, unknown> | null;
+  const known = state?.[POSITION];
+  if (typeof known === 'number') return known;
+  const position = previous === null ? 0 : previous + 1;
+  window.history.replaceState({ ...state, [POSITION]: position }, '');
+  return position;
 }

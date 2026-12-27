@@ -60,3 +60,45 @@ test('a valid edit is saved on the way out without a question', async ({ page })
   await expect(page.getByRole('heading', { name: 'Your organizations' })).toBeVisible();
   expect(await venue()).toBe('Saved on leaving');
 });
+
+test('staying keeps Back and Forward working as they did', async ({ page }) => {
+  const { url } = await openSetup(page);
+  const pools = url.replace('/setup', '/pools');
+  await page.evaluate((hash) => { window.location.hash = hash; }, pools);
+  await expect(page.getByRole('heading', { name: 'Shared capacity pools' })).toBeVisible();
+  await page.goBack();
+  await page.getByLabel('Public support email').fill('race@');
+  await expect(page.locator('.save')).toContainText('Not saved');
+  let asked = 0;
+  page.on('dialog', async (dialog) => { asked += 1; await dialog.dismiss(); });
+
+  // Staying after Back leaves the forward page in place.
+  await page.evaluate(() => window.history.back());
+  await expect.poll(() => asked).toBe(1);
+  await expect.poll(() => new URL(page.url()).hash).toBe(url);
+  await page.goForward();
+  await expect(page.getByRole('heading', { name: 'Shared capacity pools' })).toBeVisible();
+
+  // Staying after a link does not leave the refused page behind Back.
+  await page.getByRole('link', { name: 'CycleReg, back to organizations' }).click();
+  await expect.poll(() => asked).toBe(2);
+  await expect.poll(() => new URL(page.url()).hash).toBe(pools);
+  await page.goBack();
+  await expect(page.getByLabel('Public support email')).toHaveValue('race@');
+  expect(asked).toBe(2);
+});
+
+test('a save that has not answered is not called lost', async ({ page }) => {
+  await openSetup(page);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route('**/api/events/*/config', async (route) => { await held; await route.continue(); });
+  const messages: string[] = [];
+  page.on('dialog', async (dialog) => { messages.push(dialog.message()); await dialog.dismiss(); });
+  await page.getByLabel('Venue').fill('Slow Park');
+  await page.getByRole('link', { name: 'CycleReg, back to organizations' }).click();
+  await expect.poll(() => messages, { timeout: 10_000 }).toEqual(['Your latest changes to this event are still being saved, and may not finish. Leave this page anyway?']);
+  release();
+  await expect(page.locator('.save')).toHaveText('All changes saved');
+  await expect(page.getByLabel('Venue')).toHaveValue('Slow Park');
+});
