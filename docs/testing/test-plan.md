@@ -122,6 +122,10 @@ The format picker case in `e2e/organizer.spec.ts` verifies that the three-day st
 
 Run `e2e/unsaved-changes.spec.ts` when draft saving or page navigation changes. With an edit the server refuses, leaving the event must ask first, and staying must keep every edit. Staying after Back reopens the editor as the newest page in the browser history, so the declined page stays one Back away. Pages of the same event must not ask, and a valid edit must save on the way out without a question.
 
+### Phone layout of check-in and the event sections
+
+Run `e2e/phone-layout.spec.ts` when the check-in header, its counts or the event section menu changes. At 320 and 390 px the rider search must be on the first screen and the open section must be visible in the menu.
+
 ### Refused event saves
 
 Run `e2e/refused-save.spec.ts` and `tests/save-problem.test.ts` when draft saving or its validation changes. An invalid support email must name the field and the reason at phone and desktop width.
