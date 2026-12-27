@@ -130,6 +130,10 @@ Run `e2e/dead-ends.spec.ts` when page addresses, the order page's errors or the 
 
 Run `e2e/phone-layout.spec.ts` when the check-in header, its counts or the event section menu changes. At 320 and 390 px the rider search must be on the first screen and the open section must be visible in the menu.
 
+### Desktop layout of the event editor and Reports
+
+Run `e2e/desktop-layout.spec.ts` when the event editor's top bar or the Reports counts change. The bar must stay on one row from 1280 px, also with unpublished changes, and the counts must use the full width of the page.
+
 ### Refused event saves
 
 Run `e2e/refused-save.spec.ts` and `tests/save-problem.test.ts` when draft saving or its validation changes. An invalid support email must name the field and the reason at phone and desktop width.
