@@ -2,6 +2,8 @@
 // @covers src/web/CategoryEditor.tsx
 // @covers src/web/Register.tsx
 // @covers src/web/Coupons.tsx
+// @covers src/web/Preview.tsx
+// @covers src/web/EventSettings.tsx
 import { expect, test, type Page } from './fixtures';
 import { seedRegistrationCase } from './support/registration-case';
 
@@ -216,4 +218,98 @@ test('Escape in a field that stays open does not save a part of the number', asy
   await expect(season).toHaveAccessibleDescription(new RegExp(`Still ${before} until you change it`));
   await page.waitForTimeout(1000);
   expect(saves).toBe(0);
+});
+
+test('the rider preview uses the racing age as it is typed and does not keep a shorter age', { tag: '@smoke' }, async ({ page }) => {
+  const { editor, saved } = await openEditor(page);
+  await editor.getByLabel('Min racing age').fill('35');
+  await editor.getByLabel('Max racing age').fill('44');
+  await editor.getByLabel('Max racing age').blur();
+  await expect.poll(async () => {
+    const path = (await saved())?.eligibility.paths[0];
+    return [path?.minAge, path?.maxAge];
+  }).toEqual([35, 44]);
+
+  await page.getByRole('link', { name: 'Rider preview' }).click();
+  const age = page.getByLabel('Racing age', { exact: true });
+  await age.pressSequentially('40');
+  await expect(age).toBeFocused();
+  await expect(page.locator('.status--eligible')).toHaveText('You qualify');
+
+  // 99 is a valid age on the way to 999. The checker must not keep that shorter age.
+  await age.fill('');
+  await age.pressSequentially('999');
+  await expect(age).toBeFocused();
+  await expect(age).toHaveValue('999');
+  await expect(page.locator('.pv-row .status')).toHaveCount(0);
+  await expect(page.locator('.pv-row')).not.toContainText('racing age 99');
+  await age.blur();
+  await expect(age).toHaveValue('999');
+  await expect(age).toHaveAccessibleDescription('Enter a whole number from 0 to 120, digits only.');
+  await expect(page.locator('.pv-row .status')).toHaveCount(0);
+});
+
+test('a coupon saves the percent or amount that was typed, not an empty or partial one', async ({ page }) => {
+  await openEditor(page);
+  await page.goto(page.url().replace(/(#\/events\/[^/]+).*/, '$1/registrations'));
+  await page.getByRole('button', { name: 'Add a coupon code' }).click();
+  const form = page.getByRole('form', { name: 'New coupon code' });
+  let created = 0;
+  page.on('request', (r) => { if (r.method() === 'POST' && r.url().includes('coupon')) created += 1; });
+
+  await form.locator('.coupon-form__code').fill('EMPTY');
+  const percent = form.getByLabel('Percent off each eligible entry');
+  await percent.fill('');
+  await percent.press('Enter');
+  await expect(form).toContainText('Enter a percentage from 1 to 100.');
+  await expect(percent).toBeFocused();
+  expect(created).toBe(0);
+
+  await form.locator('.coupon-form__code').fill('QUARTER');
+  await percent.pressSequentially('25');
+  await percent.press('Enter');
+  await expect(page.getByRole('row', { name: /QUARTER/ })).toContainText('25%');
+  expect(created).toBe(1);
+
+  await page.getByRole('button', { name: 'Add a coupon code' }).click();
+  const again = page.getByRole('form', { name: 'New coupon code' });
+  await again.getByRole('radio', { name: 'Fixed amount' }).check();
+  const amount = again.getByLabel('Amount off the order');
+  await again.locator('.coupon-form__code').fill('COMMA');
+  await amount.fill('');
+  await amount.pressSequentially('1,200');
+  await amount.press('Enter');
+  await expect(again).toContainText('Enter dollars like 45 or 45.50, up to 10000, without commas.');
+  await expect(amount).toBeFocused();
+  expect(created).toBe(1);
+
+  await amount.fill('15.50');
+  await amount.press('Enter');
+  await expect(page.getByRole('row', { name: /COMMA/ })).toContainText('$15.50');
+  expect(created).toBe(2);
+});
+
+test('a blank bundle price is saved only when the field is left', async ({ page }) => {
+  const org = await (await page.request.post('/api/organizations', { data: { name: 'Number field cases' } })).json();
+  const event = await (await page.request.post(`/api/organizations/${org.id}/events`, { data: { name: 'Number fields', template: 'criterium', startDate: '2027-06-05', timeZone: 'America/Los_Angeles' } })).json();
+  await page.goto(`/#/events/${event.id}/setup`);
+  await page.getByRole('button', { name: 'Add bundle' }).click();
+  const price = page.getByLabel('Or a fixed bundle price');
+  const saved = async () => (await (await page.request.get(`/api/events/${event.id}`)).json()).config.registration.bundles[0]?.priceCents;
+  await expect.poll(saved).toBeNull();
+
+  let saves = 0;
+  page.on('request', (r) => { if (r.method() === 'PUT') saves += 1; });
+  await price.pressSequentially('25');
+  await page.waitForTimeout(1000);
+  expect(saves).toBe(0);
+  expect(await saved()).toBeNull();
+  await price.blur();
+  await expect.poll(saved).toBe(2500);
+
+  await price.fill('');
+  await page.waitForTimeout(1000);
+  expect(await saved()).toBe(2500);
+  await price.blur();
+  await expect.poll(saved).toBeNull();
 });
