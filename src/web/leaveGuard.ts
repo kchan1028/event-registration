@@ -2,6 +2,8 @@
 export interface UnsavedWork {
   eventId: string;
   hasUnsaved: () => boolean;
+  /** The working copy, a new object after every edit. */
+  draft: () => unknown;
   /** Saves now. False when the save failed. */
   save: () => Promise<boolean>;
 }
@@ -18,6 +20,11 @@ export function setUnsavedWork(next: UnsavedWork | null): void {
 /** True when going to a page of `eventId` (or of no event) would leave unsaved edits behind. */
 export function leavesUnsavedWork(eventId: string | undefined): boolean {
   return !!work && work.eventId !== eventId && work.hasUnsaved();
+}
+
+/** The open editor's working copy, to tell whether it was edited since. */
+export function openDraft(): unknown {
+  return work?.draft();
 }
 
 /** Saves the open edits, and says where that stands. 'pending' means the save has not answered yet and may still finish. */

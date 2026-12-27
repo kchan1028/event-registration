@@ -147,7 +147,7 @@ function useDraft(eventId: string) {
     };
     window.addEventListener('beforeunload', beforeUnload);
     // Moving to another page inside the app never fires beforeunload.
-    setUnsavedWork({ eventId, hasUnsaved, save: flush });
+    setUnsavedWork({ eventId, hasUnsaved, draft: () => configRef.current, save: flush });
     return () => {
       window.removeEventListener('beforeunload', beforeUnload);
       setUnsavedWork(null);

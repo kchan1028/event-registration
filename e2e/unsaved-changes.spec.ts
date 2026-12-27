@@ -225,3 +225,20 @@ test('agreeing to leave asks once and closes the editor before anything else can
   expect(asked).toBe(1);
   expect(await page.evaluate(() => (window as unknown as { editorLeft?: boolean }).editorLeft)).toBe(false);
 });
+
+test('a field corrected while its save is being refused is saved before leaving, without a question', async ({ page }) => {
+  const { venue } = await openSetup(page);
+  page.on('dialog', (dialog) => { throw new Error(`Unexpected question: ${dialog.message()}`); });
+  let release = () => {};
+  let sent = 0;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route('**/api/events/*/config', async (route) => { sent += 1; await held; await route.continue(); });
+  await page.getByLabel('Venue').fill('Example Park');
+  await page.getByLabel('Public support email').fill('race@');
+  await page.getByRole('link', { name: 'CycleReg, back to organizations' }).click();
+  await expect.poll(() => sent).toBe(1);
+  await page.getByLabel('Public support email').fill('race@example.test');
+  release();
+  await expect(page.getByRole('heading', { name: 'Your organizations' })).toBeVisible();
+  expect(await venue()).toBe('Example Park');
+});

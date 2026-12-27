@@ -7,7 +7,7 @@ import { KioskRegistration } from './KioskRegistration';
 import { Builder } from './Builder';
 import { CheckIn } from './CheckIn';
 import { Home } from './Home';
-import { leavesUnsavedWork, saveBeforeLeaving } from './leaveGuard';
+import { leavesUnsavedWork, openDraft, saveBeforeLeaving } from './leaveGuard';
 import { OrderPage, Register, RegisterIndex } from './Register';
 import { RiderTransferRecipient } from './RiderTransferRecipient';
 import { Roster } from './Roster';
@@ -112,9 +112,13 @@ export function App() {
     /** Saves the open edits, asks if any would still be lost, then goes to the wanted page or stays. */
     const settle = async () => {
       asking = true;
+      let tried = openDraft();
       let outcome = await saveBeforeLeaving();
-      // An edit made while that save was on its way needs a save of its own.
-      while (outcome === 'saved' && leaving(wanted())) outcome = await saveBeforeLeaving();
+      // An edit made while that save was on its way needs a save of its own. It may also correct what the save was refused for.
+      while (outcome !== 'pending' && leaving(wanted()) && (outcome === 'saved' || openDraft() !== tried)) {
+        tried = openDraft();
+        outcome = await saveBeforeLeaving();
+      }
       asking = false;
       const target = wanted();
       link = null;
