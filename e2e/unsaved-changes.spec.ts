@@ -246,3 +246,23 @@ test('a field corrected while its save is being refused is saved before leaving,
   const eventId = url.split('/')[2];
   expect((await (await page.request.get(`/api/events/${eventId}`)).json()).config.event.supportEmail).toBe('race@example.test');
 });
+
+test('Back with a number still being typed saves it before leaving', async ({ page }) => {
+  const { url } = await openSetup(page);
+  page.on('dialog', (dialog) => { throw new Error(`Unexpected question: ${dialog.message()}`); });
+  const recovery = page.getByLabel('Recovery between races (minutes)');
+  await recovery.fill('47');
+  await expect(recovery).toBeFocused();
+  // Hold the save, so leaving without waiting for it would show.
+  let release = () => {};
+  let sent = 0;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route('**/api/events/*/config', async (route) => { sent += 1; await held; await route.continue(); });
+  await page.evaluate(() => window.history.back());
+  await expect.poll(() => sent).toBe(1);
+  await expect(recovery).toBeVisible();
+  release();
+  await expect(page.getByRole('heading', { name: 'Your organizations' })).toBeVisible();
+  const eventId = url.split('/')[2];
+  expect((await (await page.request.get(`/api/events/${eventId}`)).json()).config.registration.recoveryMinutes).toBe(47);
+});
