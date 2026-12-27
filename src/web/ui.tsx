@@ -72,7 +72,9 @@ function useTypedNumber<V extends number | null>({ value, show, parse, commit, l
     const onLeave = (e: Event) => {
       // Scrolling or pressing elsewhere on the page can leave the person still typing, so only a used control counts.
       if (e.type === 'click' && !(e.target instanceof Element && e.target.closest('a, button, summary, select, input'))) return;
-      if (e.target !== ref.current) settle();
+      if (e.target === ref.current) return;
+      setLeft(true);
+      settle();
     };
     // The person may decide not to close the tab and go on typing, so this asks without committing.
     const onUnload = (e: BeforeUnloadEvent) => {

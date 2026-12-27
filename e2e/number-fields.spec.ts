@@ -134,10 +134,18 @@ test('scrolling part way through a price does not save the part typed so far', a
   await expect(price).toHaveAccessibleDescription(/Still 45 until you change it\./);
   await page.waitForTimeout(1000);
   expect(saves).toBe(0);
-  // Using a button does leave the field, even where the phone keeps focus in it.
+  // Using a button does leave the field, even where the phone keeps focus in it: a valid price is saved and an invalid entry explained.
+  const add = editor.getByRole('button', { name: 'Add test entries' });
   await price.fill('70');
-  await editor.getByRole('button', { name: 'Add test entries' }).dispatchEvent('click');
+  await add.dispatchEvent('click');
   await expect.poll(async () => (await saved()).pricing.baseCents).toBe(7000);
+  const cap = editor.getByLabel('Category cap');
+  await cap.fill('15000');
+  await expect(cap).not.toHaveAccessibleDescription(/digits only/);
+  await add.dispatchEvent('click');
+  await expect(cap).toBeFocused();
+  // The added test entries raise the lowest cap allowed, so the first number is left open.
+  await expect(cap).toHaveAccessibleDescription(/Enter a whole number from \d+ to 10000, digits only\./);
 });
 
 test('an action cannot use an earlier number while the field holds an invalid one', async ({ page }) => {
