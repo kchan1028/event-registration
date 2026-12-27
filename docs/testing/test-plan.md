@@ -114,6 +114,10 @@ For a race-filtered registration view, run `tests/registration-filters.test.ts`,
 
 The format picker case in `e2e/organizer.spec.ts` verifies that the three-day starter creates the time trial, road race, and criterium on consecutive dates across a month boundary, with no categories, starts, or package.
 
+### Unsaved event edits
+
+Run `e2e/unsaved-changes.spec.ts` and `tests/save-problem.test.ts` when draft saving or page navigation changes. An invalid support email must name the field at phone and desktop width. Leaving the event must ask first, and staying must keep every edit. Pages of the same event must not ask, and a valid edit must save on the way out without a question.
+
 ### Category editor drawer
 
 In `e2e/organizer.spec.ts`, verify initial focus and focus return after using the close button at a 390px viewport, where the drawer fills the screen. At 600px, verify that clicking the exposed backdrop closes the drawer and returns focus. The click point must stay outside the settled drawer throughout its opening transition.

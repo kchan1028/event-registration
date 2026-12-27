@@ -19,6 +19,8 @@ import { Registrations } from './Registrations';
 import { CsvImport } from './CsvImport';
 import { dayHue, Icon, Pending, ThemeToggle } from './ui';
 import { AccountMenu } from './auth';
+import { setUnsavedWork } from './leaveGuard';
+import { saveProblem } from './saveProblem';
 import { formatMonthDay } from './format';
 import { can, ROLE_LABELS, type Role } from '../shared/roles';
 
@@ -113,7 +115,7 @@ function useDraft(eventId: string) {
       .catch((e: ApiError) => {
         const conflict = e.status === 409 && typeof e.details === 'object' && e.details !== null && 'currentRevision' in e.details;
         setSaveState(conflict ? 'conflict' : 'error');
-        setSaveError(e.message);
+        setSaveError((!conflict && saveProblem(e.details, cfg)) || e.message);
       });
     inflight.current = p.finally(() => {
       inflight.current = null;
@@ -138,12 +140,18 @@ function useDraft(eventId: string) {
   );
 
   useEffect(() => {
+    const hasUnsaved = () => configRef.current !== null && JSON.stringify(configRef.current) !== savedJson.current;
     const beforeUnload = (e: BeforeUnloadEvent) => {
-      if (configRef.current && JSON.stringify(configRef.current) !== savedJson.current) e.preventDefault();
+      if (hasUnsaved()) e.preventDefault();
     };
     window.addEventListener('beforeunload', beforeUnload);
-    return () => window.removeEventListener('beforeunload', beforeUnload);
-  }, []);
+    // Moving to another page inside the app never fires beforeunload.
+    setUnsavedWork({ eventId, hasUnsaved, save: flush });
+    return () => {
+      window.removeEventListener('beforeunload', beforeUnload);
+      setUnsavedWork(null);
+    };
+  }, [eventId, flush]);
 
   const addTestEntries = useCallback(
     async (categoryId: string, count: number) => {

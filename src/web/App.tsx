@@ -6,6 +6,7 @@ import { KioskRegistration } from './KioskRegistration';
 import { Builder } from './Builder';
 import { CheckIn } from './CheckIn';
 import { Home } from './Home';
+import { leavesUnsavedWork, saveBeforeLeaving } from './leaveGuard';
 import { OrderPage, Register, RegisterIndex } from './Register';
 import { RiderTransferRecipient } from './RiderTransferRecipient';
 import { Roster } from './Roster';
@@ -86,7 +87,27 @@ const organizerTitles = {
 export function App() {
   const [route, setRoute] = useState<Route>(() => parseHash(window.location.hash));
   useEffect(() => {
-    const onHash = () => setRoute(parseHash(window.location.hash));
+    let shown = window.location.hash;
+    let asking = false;
+    const show = () => {
+      shown = window.location.hash;
+      setRoute(parseHash(shown));
+    };
+    /** Whether the page now in the address bar would drop edits the open event editor has not saved. */
+    const leaving = () => {
+      const next = parseHash(window.location.hash);
+      return leavesUnsavedWork(next.page === 'event' ? next.eventId : undefined);
+    };
+    const onHash = async () => {
+      if (asking) return;
+      if (!leaving()) return show();
+      asking = true;
+      const saved = await saveBeforeLeaving();
+      asking = false;
+      if (saved || !leaving() || window.confirm('Your latest changes to this event are not saved. Leave this page and lose them?')) return show();
+      // Stay: put the editor's address back without loading it again.
+      window.history.pushState(null, '', shown || '#/');
+    };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
