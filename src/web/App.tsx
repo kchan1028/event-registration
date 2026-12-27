@@ -123,7 +123,7 @@ export function App() {
       const target = wanted();
       link = null;
       if (leaving(target) && !window.confirm(outcome === 'pending'
-        ? 'Your latest changes to this event are still being saved, and may not finish. Leave this page anyway?'
+        ? 'Saving is taking a while, and your latest changes to this event may be lost if you leave now. Leave this page anyway?'
         : 'Your latest changes to this event are not saved. Leave this page and lose them?')) return stay();
       if (target !== window.location.hash) window.location.hash = target;
       show();

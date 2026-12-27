@@ -81,10 +81,12 @@ test('a save that has not answered is not called lost', async ({ page }) => {
   page.on('dialog', async (dialog) => { messages.push(dialog.message()); await dialog.dismiss(); });
   await page.getByLabel('Venue').fill('Slow Park');
   await page.getByRole('link', { name: 'CycleReg, back to organizations' }).click();
-  await expect.poll(() => messages, { timeout: 10_000 }).toEqual(['Your latest changes to this event are still being saved, and may not finish. Leave this page anyway?']);
+  // This edit waits behind the slow save, so the question must not say it is being saved.
+  await page.getByLabel('Venue').fill('Newer Park');
+  await expect.poll(() => messages, { timeout: 10_000 }).toEqual(['Saving is taking a while, and your latest changes to this event may be lost if you leave now. Leave this page anyway?']);
   release();
   await expect(page.locator('.save')).toHaveText('All changes saved');
-  await expect(page.getByLabel('Venue')).toHaveValue('Slow Park');
+  await expect(page.getByLabel('Venue')).toHaveValue('Newer Park');
 });
 
 test('an edit undone while its save is on the way is not stored after leaving', async ({ page }) => {
@@ -227,7 +229,7 @@ test('agreeing to leave asks once and closes the editor before anything else can
 });
 
 test('a field corrected while its save is being refused is saved before leaving, without a question', async ({ page }) => {
-  const { venue } = await openSetup(page);
+  const { url, venue } = await openSetup(page);
   page.on('dialog', (dialog) => { throw new Error(`Unexpected question: ${dialog.message()}`); });
   let release = () => {};
   let sent = 0;
@@ -241,4 +243,6 @@ test('a field corrected while its save is being refused is saved before leaving,
   release();
   await expect(page.getByRole('heading', { name: 'Your organizations' })).toBeVisible();
   expect(await venue()).toBe('Example Park');
+  const eventId = url.split('/')[2];
+  expect((await (await page.request.get(`/api/events/${eventId}`)).json()).config.event.supportEmail).toBe('race@example.test');
 });
