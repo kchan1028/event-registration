@@ -309,11 +309,11 @@ export function CategoryEditor({ draft, categoryId, onClose, onSelect, drawer = 
         <div className="form-row form-row--tight form-row--start">
           <Field label="Bib range: first" hint="Blank: use the event or day range.">
             {(id, d) => (
-              <IntInput id={id} describedBy={d} value={cat.bibRange?.first ?? null} min={1} max={99999} onCommit={(v) => set((c) => ({ ...c, bibRange: v === null ? null : { first: v, last: c.bibRange?.last ?? v + 99 } }))} />
+              <IntInput id={id} describedBy={d} value={cat.bibRange?.first ?? null} min={1} max={99999} commitOnLeave onCommit={(v) => set((c) => ({ ...c, bibRange: v === null ? null : { first: v, last: c.bibRange?.last ?? v + 99 } }))} />
             )}
           </Field>
           <Field label="Bib range: last">
-            {(id) => <IntInput id={id} value={cat.bibRange?.last ?? null} min={1} max={99999} onCommit={(v) => set((c) => ({ ...c, bibRange: v === null ? null : { first: c.bibRange?.first ?? Math.max(1, v - 99), last: v } }))} />}
+            {(id) => <IntInput id={id} value={cat.bibRange?.last ?? null} min={1} max={99999} commitOnLeave onCommit={(v) => set((c) => ({ ...c, bibRange: v === null ? null : { first: c.bibRange?.first ?? Math.max(1, v - 99), last: v } }))} />}
           </Field>
         </div>
       </section>

@@ -114,6 +114,10 @@ For a race-filtered registration view, run `tests/registration-filters.test.ts`,
 
 The format picker case in `e2e/organizer.spec.ts` verifies that the three-day starter creates the time trial, road race, and criterium on consecutive dates across a month boundary, with no categories, starts, or package.
 
+### Number and dollar fields
+
+Run `e2e/number-fields.spec.ts` when the shared number inputs in `src/web/ui.tsx` change. Type key by key: a price of `1,200` or a cap of `15000` must keep the earlier saved value and explain why, a racing age of `999` must not become 99, and the first bib must fill in the end of the range from the whole number.
+
 ### Category editor drawer
 
 In `e2e/organizer.spec.ts`, verify initial focus and focus return after using the close button at a 390px viewport, where the drawer fills the screen. At 600px, verify that clicking the exposed backdrop closes the drawer and returns focus. The click point must stay outside the settled drawer throughout its opening transition.
