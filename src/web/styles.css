@@ -3926,7 +3926,7 @@ fieldset:disabled .field label {
     font-size: 16px;
   }
   .ci__bar {
-    gap: var(--s-2) var(--s-3);
+    gap: var(--s-2);
   }
   .ci__title {
     flex: 1 1 0;
@@ -3952,9 +3952,15 @@ fieldset:disabled .field label {
   .ci-bib__change {
     grid-template-columns: 1fr;
   }
+  /* The theme button shares the title row, so it never takes a row of its own above the search. */
   .ci__bar-actions {
-    width: 100%;
-    gap: var(--s-2);
+    display: contents;
+  }
+  .ci__bar-actions > * {
+    order: 2;
+  }
+  .ci__bar-actions > :last-child {
+    order: 1;
   }
 }
 @media (pointer: coarse) {

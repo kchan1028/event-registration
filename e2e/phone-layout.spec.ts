@@ -17,6 +17,9 @@ for (const width of [320, 390]) {
     // Even with the example-data banner and the bib-range warning above it. The warning reads as one paragraph.
     await expect(page.locator('.ci__notice > span')).toContainText('Set one under Bib ranges for riders');
     await expect(search).toBeInViewport({ ratio: 1 });
+    // Fonts differ between devices, so leave room for a line of text to wrap.
+    const box = (await search.boundingBox())!;
+    expect(box.y + box.height).toBeLessThan(620);
     // The counts are smaller, not gone.
     for (const label of ['Riders', 'Checked in', 'Blocked', 'Bibs assigned', 'Median check-in']) {
       await expect(page.locator('.stat-grid dt', { hasText: label }).first()).toBeInViewport();
