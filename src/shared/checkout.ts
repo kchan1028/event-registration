@@ -49,12 +49,10 @@ const detail = (label: string, max: number) => z.string().trim().max(max, `${lab
 const digits = (s: string) => s.replace(/\D/g, '');
 /** Something before an @, then a domain with a dot. Used wherever a rider types an email. */
 export const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const optionalPhone = z
-  .string()
-  .trim()
-  .max(24, MESSAGES.phoneFormat)
-  .default('')
-  .refine((v) => v === '' || digits(v).length === 10, MESSAGES.phoneFormat);
+const optionalPhone = (label: string) =>
+  detail(label, 24)
+    .default('')
+    .refine((v) => v === '' || digits(v).length === 10, MESSAGES.phoneFormat);
 
 /** The rider facts eligibility is checked against (see `RiderProfile`), as a rider enters them at checkout or on a waitlist. */
 export const riderProfileFields = {
@@ -70,18 +68,15 @@ export const riderDetailsSchema = z
     firstName: detail('First name', 60).min(1, MESSAGES.firstName),
     lastName: detail('Last name', 60).min(1, MESSAGES.lastName),
     email: detail('Email', 120).default(''),
-    phone: optionalPhone,
+    phone: optionalPhone('Phone'),
     team: detail('Team', 80).default(''),
     ...riderProfileFields,
     licenseNumber: detail('License number', 30).default(''),
     demoRiderId: z.string().max(40).nullable().default(null),
     emergencyContact: z.object({
       name: detail('Emergency contact name', 120).min(1, MESSAGES.emergencyName),
-      phone: z
-        .string()
-        .trim()
+      phone: detail('Emergency contact phone', 24)
         .min(1, MESSAGES.emergencyPhone)
-        .max(24, MESSAGES.phoneFormat)
         .refine((v) => digits(v).length === 10, MESSAGES.phoneFormat),
     }),
     guardian: z
@@ -89,7 +84,7 @@ export const riderDetailsSchema = z
         name: detail('Guardian name', 120).min(1, MESSAGES.guardianName),
         relationship: detail('Relationship', 40).default(''),
         email: detail('Guardian email', 120).default(''),
-        phone: optionalPhone,
+        phone: optionalPhone('Guardian phone'),
       })
       .nullable(),
   })

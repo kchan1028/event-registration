@@ -19,6 +19,15 @@ it('keeps a message the schema sets, and the library wording it does not replace
   expect(message(z.string(), 7)).toContain('expected string');
 });
 
+it('gives the length as the reason when a ten-digit phone number is too long', () => {
+  const phone = '(555)  -  555  -  0123  -  -';
+  const issues = riderDetailsSchema.safeParse({ phone, emergencyContact: { name: 'Lee', phone }, guardian: { name: 'Lee', phone } }).error!.issues;
+  const reason = (path: string) => issues.find((i) => i.path.join('.') === path)?.message;
+  expect(reason('phone')).toBe('Phone: use 24 characters or fewer.');
+  expect(reason('emergencyContact.phone')).toBe('Emergency contact phone: use 24 characters or fewer.');
+  expect(reason('guardian.phone')).toBe('Guardian phone: use 24 characters or fewer.');
+});
+
 it('names the rider detail that is too long', () => {
   const issues = riderDetailsSchema.safeParse({ team: 'a'.repeat(81), licenseNumber: '1'.repeat(31) }).error!.issues;
   expect(issues.find((i) => i.path[0] === 'team')?.message).toBe('Team: use 80 characters or fewer.');
