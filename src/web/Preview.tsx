@@ -58,7 +58,7 @@ export function Preview({ draft }: { draft: Draft }) {
           <h2 id="checker-title">Check which races you can enter</h2>
           <p className="muted">Organizer tool: enter a sample rider to see which categories they qualify for. Nothing is saved.</p>
           <div className="checker__fields">
-            <Field label="Racing age">{(id) => <IntInput id={id} value={rider.racingAge} max={120} onCommit={(v) => setRider({ ...rider, racingAge: v })} />}</Field>
+            <Field label="Racing age">{(id) => <IntInput live id={id} value={rider.racingAge} max={120} onCommit={(v) => setRider({ ...rider, racingAge: v })} />}</Field>
             <Field label="License category">
               {(id) => (
                 <select id={id} className="input" value={rider.licenseCategory ?? ''} onChange={(e) => setRider({ ...rider, licenseCategory: (e.target.value || null) as RiderProfile['licenseCategory'] })}>

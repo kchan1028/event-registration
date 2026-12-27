@@ -174,11 +174,11 @@ export function Coupons({ eventId, categories, races }: { eventId: string; categ
             </fieldset>
             {form.kind === 'percent' ? (
               <Field label="Percent off each eligible entry">
-                {(id, d) => <IntInput id={id} describedBy={d} value={form.percent} min={1} max={100} onCommit={(v) => set({ percent: v })} />}
+                {(id, d) => <IntInput live id={id} describedBy={d} value={form.percent} min={1} max={100} onCommit={(v) => set({ percent: v })} />}
               </Field>
             ) : (
               <Field label="Amount off the order" hint="Split across eligible entries, never more than their price.">
-                {(id, d) => <MoneyInput id={id} describedBy={d} cents={form.amountCents} onCommit={(v) => set({ amountCents: v })} />}
+                {(id, d) => <MoneyInput live id={id} describedBy={d} cents={form.amountCents} onCommit={(v) => set({ amountCents: v })} />}
               </Field>
             )}
           </div>
@@ -190,10 +190,10 @@ export function Coupons({ eventId, categories, races }: { eventId: string; categ
               {(id, d) => <input id={id} aria-describedby={d} type="datetime-local" className="input" value={form.validUntil} onChange={(e) => set({ validUntil: e.target.value })} />}
             </Field>
             <Field label="Total uses (optional)" hint="Blank means no cap.">
-              {(id, d) => <IntInput id={id} describedBy={d} value={form.maxRedemptions} min={1} max={100000} onCommit={(v) => set({ maxRedemptions: v })} />}
+              {(id, d) => <IntInput live id={id} describedBy={d} value={form.maxRedemptions} min={1} max={100000} onCommit={(v) => set({ maxRedemptions: v })} />}
             </Field>
             <Field label="Uses per rider (optional)" hint="Blank means no limit. Same license number, or same name and email, counts as one rider.">
-              {(id, d) => <IntInput id={id} describedBy={d} value={form.maxPerRider} min={1} max={100} onCommit={(v) => set({ maxPerRider: v })} />}
+              {(id, d) => <IntInput live id={id} describedBy={d} value={form.maxPerRider} min={1} max={100} onCommit={(v) => set({ maxPerRider: v })} />}
             </Field>
           </div>
           <fieldset className="subfields">

@@ -110,7 +110,7 @@ Run `tests/csv.test.ts` and `e2e/csv.spec.ts`. Verify that the preview shows con
 
 ### Number and dollar fields
 
-Run `e2e/number-fields.spec.ts` when the shared number inputs in `src/web/ui.tsx` change. Type key by key: a price of `1,200` or a cap of `15000` must keep the earlier saved value and explain why, a racing age of `999` must not become 99, and the first bib must fill in the end of the range from the whole number.
+Run `e2e/number-fields.spec.ts` when the shared number inputs in `src/web/ui.tsx` change. Type key by key: a price of `1,200` or a cap of `15000` must keep the earlier saved value and explain why, a pause part way through a price must save nothing until the field is left, a racing age of `999` must not become 99, and the first bib must fill in the end of the range from the whole number.
 
 ### Saved registration views
 

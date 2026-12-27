@@ -45,6 +45,40 @@ test('an invalid price or cap keeps the earlier value and says so', async ({ pag
   await expect.poll(async () => (await saved()).pricing.baseCents).toBe(120_000);
 });
 
+test('a price is saved when the field is left, not while it is being typed', async ({ page }) => {
+  const { editor, saved } = await openEditor(page);
+  const price = editor.getByLabel('Entry price');
+  await price.fill('45');
+  await price.blur();
+  await expect.poll(async () => (await saved())?.pricing.baseCents).toBe(4500);
+
+  // Pausing longer than the autosave delay part way through a price sends nothing.
+  let saves = 0;
+  page.on('request', (r) => { if (r.method() !== 'GET') saves += 1; });
+  await price.fill('');
+  await price.pressSequentially('1');
+  await page.waitForTimeout(1500);
+  expect(saves).toBe(0);
+  await price.pressSequentially('20');
+
+  // Going to another page inside the app keeps the finished price even though the field never lost focus.
+  await page.evaluate(() => { window.location.hash = '#/'; });
+  await expect.poll(async () => (await saved()).pricing.baseCents).toBe(12_000);
+});
+
+test('closing the tab with a price still being typed asks first', async ({ page }) => {
+  const { editor, saved } = await openEditor(page);
+  const price = editor.getByLabel('Entry price');
+  await price.fill('62');
+  const question = page.waitForEvent('dialog');
+  await page.close({ runBeforeUnload: true });
+  const dialog = await question;
+  expect(dialog.type()).toBe('beforeunload');
+  await dialog.dismiss();
+  await price.blur();
+  await expect.poll(async () => (await saved())?.pricing.baseCents).toBe(6200);
+});
+
 test('typing the first bib fills in the end of the range from the whole number', async ({ page }) => {
   const { editor, saved } = await openEditor(page);
   const first = editor.getByLabel('Bib range: first');

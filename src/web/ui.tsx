@@ -25,17 +25,18 @@ export function Field({ label, hint, error, children, className, id: fixedId }: 
 }
 
 /**
- * Text typed into a number field, and the value it stands for. Valid text is committed as it is typed.
- * Text that turns invalid ("1" on the way to "1,200") puts back the value the field had when it was entered,
- * so a leading part of a bad entry is never kept as if it were the whole answer. The bad text stays, with the reason.
+ * Text typed into a number field, and the value it stands for. The value is committed when the person leaves the
+ * field, so autosave never stores the "1" on the way to "1,200". `live` commits valid text as it is typed, for forms
+ * that send nothing until they are submitted; text that turns invalid puts back the value the field was entered with.
+ * Invalid text stays in the field, with the reason.
  */
-function useTypedNumber<V extends number | null>({ value, show, parse, commit, commitOnLeave, problem, describedBy }: {
+function useTypedNumber<V extends number | null>({ value, show, parse, commit, live, problem, describedBy }: {
   value: V;
   show: (value: V) => string;
   /** The typed value, or undefined when the text is not one. */
   parse: (text: string) => V | undefined;
   commit: (value: V) => void;
-  commitOnLeave?: boolean;
+  live?: boolean;
   problem: string;
   describedBy?: string;
 }) {
@@ -58,6 +59,26 @@ function useTypedNumber<V extends number | null>({ value, show, parse, commit, c
     own.current = next;
     commit(next);
   };
+  const settle = () => {
+    const next = parse(text);
+    if (next !== undefined) keep(next);
+  };
+  const waiting = !live && text !== show(value);
+  useEffect(() => {
+    if (!waiting) return;
+    // Some ways out never blur the field: Back, closing the tab, and tapping a button on some phones.
+    // popstate comes before the hashchange that switches the page.
+    const onLeave = (e: Event) => {
+      if (e.target === ref.current) return;
+      const before = own.current;
+      settle();
+      // The page's own check for unsaved edits may have run already, so ask here as well.
+      if (e.type === 'beforeunload' && own.current !== before) e.preventDefault();
+    };
+    const exits = ['pointerdown', 'popstate', 'beforeunload'];
+    exits.forEach((name) => window.addEventListener(name, onLeave, true));
+    return () => exits.forEach((name) => window.removeEventListener(name, onLeave, true));
+  });
   const invalid = parse(text) === undefined;
   // A form around the field refuses to submit while the text is not a value.
   useEffect(() => ref.current?.setCustomValidity(invalid ? problem : ''), [invalid, problem]);
@@ -74,18 +95,17 @@ function useTypedNumber<V extends number | null>({ value, show, parse, commit, c
       onChange: (e: ChangeEvent<HTMLInputElement>) => {
         setText(e.target.value);
         const next = parse(e.target.value);
-        if (!commitOnLeave) keep(next === undefined ? entered.current : next);
+        if (live) keep(next === undefined ? entered.current : next);
       },
       // Escape closes the category editor without the field losing focus first.
       onKeyDown: (e: KeyboardEvent<HTMLInputElement>) => {
-        const next = parse(text);
-        if (commitOnLeave && next !== undefined && e.key === 'Escape') keep(next);
+        if (e.key === 'Escape') settle();
       },
       onBlur: () => {
         const next = parse(text);
         setLeft(true);
         if (next === undefined) return;
-        if (commitOnLeave) keep(next);
+        keep(next);
         setText(show(next));
       },
     },
@@ -98,10 +118,7 @@ function useTypedNumber<V extends number | null>({ value, show, parse, commit, c
   };
 }
 
-/**
- * Integer input. Empty commits null when allowed. `commitOnLeave` waits until the person leaves the field,
- * for a value that fills in another field.
- */
+/** Integer input. Empty commits null when allowed. Commits on leaving the field unless `live` (see useTypedNumber). */
 export function IntInput({
   id,
   value,
@@ -109,7 +126,7 @@ export function IntInput({
   min = 0,
   max = 10000,
   allowEmpty = true,
-  commitOnLeave,
+  live,
   describedBy,
   ariaLabel,
 }: {
@@ -119,7 +136,7 @@ export function IntInput({
   min?: number;
   max?: number;
   allowEmpty?: boolean;
-  commitOnLeave?: boolean;
+  live?: boolean;
   describedBy?: string;
   ariaLabel?: string;
 }) {
@@ -133,7 +150,7 @@ export function IntInput({
       return n >= min && n <= max ? n : undefined;
     },
     commit: onCommit,
-    commitOnLeave,
+    live,
     problem: `Enter a whole number from ${min} to ${max}, digits only.`,
     describedBy,
   });
@@ -160,7 +177,7 @@ export function moneyText(cents: number): string {
 const MAX_CENTS = 10_000_00;
 
 /** Dollar input stored as integer cents. With `onClear`, an empty field is allowed and means "no amount". */
-export function MoneyInput({ id, cents, onCommit, onClear, describedBy, ariaLabel }: { id?: string; cents: number | null; onCommit: (c: number) => void; onClear?: () => void; describedBy?: string; ariaLabel?: string }) {
+export function MoneyInput({ id, cents, onCommit, onClear, live, describedBy, ariaLabel }: { id?: string; cents: number | null; onCommit: (c: number) => void; onClear?: () => void; live?: boolean; describedBy?: string; ariaLabel?: string }) {
   const { input, error } = useTypedNumber<number | null>({
     value: cents,
     show: (c) => (c === null ? '' : moneyText(c)),
@@ -170,8 +187,7 @@ export function MoneyInput({ id, cents, onCommit, onClear, describedBy, ariaLabe
       return c === null || c > MAX_CENTS ? undefined : c;
     },
     commit: (c) => (c === null ? onClear?.() : onCommit(c)),
-    // With no earlier amount and no way to clear, there is nothing to put back, so wait for the whole entry.
-    commitOnLeave: cents === null && !onClear,
+    live,
     problem: 'Enter dollars like 45 or 45.50, up to 10000, without commas.',
     describedBy,
   });

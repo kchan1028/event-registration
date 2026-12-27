@@ -717,7 +717,7 @@ function ChooseRaces({ ev, draft, update, kiosk }: { ev: PublicEvent; draft: Dra
           </Field>
           <div className="about__fields">
             <Field label="Racing age" id="f-racing-age">
-              {(id) => <IntInput id={id} value={draft.profile.racingAge} min={5} max={110} onCommit={(v) => setProfile({ racingAge: v })} />}
+              {(id) => <IntInput live id={id} value={draft.profile.racingAge} min={5} max={110} onCommit={(v) => setProfile({ racingAge: v })} />}
             </Field>
             <Field label="License category">
               {(id) => (
