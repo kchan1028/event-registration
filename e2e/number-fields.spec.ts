@@ -52,10 +52,15 @@ test('typing the first bib fills in the end of the range from the whole number',
   await first.blur();
   await expect(editor.getByLabel('Bib range: last')).toHaveValue('399');
   await expect.poll(async () => (await saved())?.bibRange).toEqual({ first: 300, last: 399 });
+  await first.fill('');
+  await first.blur();
+  await first.pressSequentially('99950');
+  await first.blur();
+  await expect(editor.getByLabel('Bib range: last')).toHaveValue('99999');
   // Escape closes the editor straight from the field.
   await first.fill('350');
   await first.press('Escape');
-  await expect.poll(async () => (await saved()).bibRange).toEqual({ first: 350, last: 399 });
+  await expect.poll(async () => (await saved()).bibRange).toEqual({ first: 350, last: 99999 });
 });
 
 test('a racing age out of range is not shortened to a different age', async ({ page }) => {

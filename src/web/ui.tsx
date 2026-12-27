@@ -169,6 +169,8 @@ export function MoneyInput({ id, cents, onCommit, onClear, describedBy, ariaLabe
       return c === null || c > MAX_CENTS ? undefined : c;
     },
     commit: (c) => (c === null ? onClear?.() : onCommit(c)),
+    // With no earlier amount and no way to clear, there is nothing to put back, so wait for the whole entry.
+    commitOnLeave: cents === null && !onClear,
     problem: 'Enter dollars like 45 or 45.50, up to 10000, without commas.',
     describedBy,
   });
