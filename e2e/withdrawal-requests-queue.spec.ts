@@ -122,7 +122,7 @@ test('bulk withdrawal approval reports a stale request and withdraws only the ot
   const entitlement = robinReview?.policy?.entitlement;
   const amount = entitlement?.amountCents ?? 0;
   await expect(robinRow).toContainText(!entitlement
-    ? 'No refund policy on record'
+    ? 'No automatic refund amount applies to this order.'
     : amount === 0
       ? 'The policy returned nothing'
       : `the policy returned $${(amount / 100).toFixed(2).replace(/\.00$/, '')} (${entitlement.percent}%)`);
