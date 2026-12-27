@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { SecondFactorNotice } from './SecondFactorNotice';
 import { MyRegistrations } from './MyRegistrations';
 import { kioskEventId, RequireSignIn, TEST_MODE } from './auth';
@@ -6,6 +7,7 @@ import { KioskRegistration } from './KioskRegistration';
 import { Builder } from './Builder';
 import { CheckIn } from './CheckIn';
 import { Home } from './Home';
+import { leavesUnsavedWork, openDraft, saveBeforeLeaving } from './leaveGuard';
 import { OrderPage, Register, RegisterIndex } from './Register';
 import { RiderTransferRecipient } from './RiderTransferRecipient';
 import { Roster } from './Roster';
@@ -86,9 +88,70 @@ const organizerTitles = {
 export function App() {
   const [route, setRoute] = useState<Route>(() => parseHash(window.location.hash));
   useEffect(() => {
-    const onHash = () => setRoute(parseHash(window.location.hash));
+    // The address of the page on screen, which stays put while a page change waits for an answer.
+    let shown = window.location.hash;
+    let asking = false;
+    const show = () => {
+      shown = window.location.hash;
+      // Now rather than on the next render, so nothing can be typed between the check for unsaved edits and the change of page.
+      flushSync(() => setRoute(parseHash(window.location.hash)));
+    };
+    /** Whether going to `hash` would drop edits the open event editor has not saved. */
+    const leaving = (hash: string) => {
+      const next = parseHash(hash);
+      return leavesUnsavedWork(next.page === 'event' ? next.eventId : undefined);
+    };
+    /** Puts the editor's address back after Back or a typed address was refused. It becomes the newest history entry. */
+    const stay = () => {
+      if (window.location.hash !== shown) window.location.hash = shown;
+    };
+    // A link is checked before it is followed: following it would drop the pages ahead of this one in the history.
+    // Until then its address waits here. The last place asked for wins, whether by link, Back or typed address.
+    let link: string | null = null;
+    const wanted = () => link ?? window.location.hash;
+    /** Saves the open edits, asks if any would still be lost, then goes to the wanted page or stays. */
+    const settle = async () => {
+      asking = true;
+      let tried = openDraft();
+      let outcome = await saveBeforeLeaving();
+      // An edit made while that save was on its way needs a save of its own. It may also correct what the save was refused for.
+      while (outcome !== 'pending' && leaving(wanted()) && (outcome === 'saved' || openDraft() !== tried)) {
+        tried = openDraft();
+        outcome = await saveBeforeLeaving();
+      }
+      asking = false;
+      const target = wanted();
+      link = null;
+      if (leaving(target) && !window.confirm(outcome === 'pending'
+        ? 'Saving is taking a while, and your latest changes to this event may be lost if you leave now. Leave this page anyway?'
+        : 'Your latest changes to this event are not saved. Leave this page and lose them?')) return stay();
+      if (target !== window.location.hash) window.location.hash = target;
+      show();
+    };
+    const onClick = (e: MouseEvent) => {
+      const anchor = e.target instanceof Element ? e.target.closest('a') : null;
+      const hash = anchor?.getAttribute('href');
+      if (!anchor || !hash?.startsWith('#') || (anchor.target && anchor.target !== '_self') || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      if (!leaving(hash)) {
+        // A link within the event is the newer choice, even to the page already shown, which changes no address.
+        link = null;
+        return;
+      }
+      e.preventDefault();
+      link = hash;
+      if (!asking) void settle();
+    };
+    const onHash = () => {
+      link = null;
+      if (!leaving(window.location.hash)) return show();
+      if (!asking) void settle();
+    };
+    document.addEventListener('click', onClick, true);
     window.addEventListener('hashchange', onHash);
-    return () => window.removeEventListener('hashchange', onHash);
+    return () => {
+      document.removeEventListener('click', onClick, true);
+      window.removeEventListener('hashchange', onHash);
+    };
   }, []);
 
   const kiosk = kioskEventId();

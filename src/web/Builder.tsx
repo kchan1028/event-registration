@@ -19,6 +19,7 @@ import { Registrations } from './Registrations';
 import { CsvImport } from './CsvImport';
 import { dayHue, Icon, Pending, ThemeToggle } from './ui';
 import { AccountMenu } from './auth';
+import { setUnsavedWork } from './leaveGuard';
 import { saveProblem } from './saveProblem';
 import { formatMonthDay } from './format';
 import { can, ROLE_LABELS, type Role } from '../shared/roles';
@@ -139,12 +140,19 @@ function useDraft(eventId: string) {
   );
 
   useEffect(() => {
+    // A save still on its way may store an edit that was undone since, so it counts as unsaved until it answers.
+    const hasUnsaved = () => inflight.current !== null || (configRef.current !== null && JSON.stringify(configRef.current) !== savedJson.current);
     const beforeUnload = (e: BeforeUnloadEvent) => {
-      if (configRef.current && JSON.stringify(configRef.current) !== savedJson.current) e.preventDefault();
+      if (hasUnsaved()) e.preventDefault();
     };
     window.addEventListener('beforeunload', beforeUnload);
-    return () => window.removeEventListener('beforeunload', beforeUnload);
-  }, []);
+    // Moving to another page inside the app never fires beforeunload.
+    setUnsavedWork({ eventId, hasUnsaved, draft: () => configRef.current, save: flush });
+    return () => {
+      window.removeEventListener('beforeunload', beforeUnload);
+      setUnsavedWork(null);
+    };
+  }, [eventId, flush]);
 
   const addTestEntries = useCallback(
     async (categoryId: string, count: number) => {

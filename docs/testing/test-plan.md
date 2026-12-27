@@ -118,6 +118,10 @@ For a race-filtered registration view, run `tests/registration-filters.test.ts`,
 
 The format picker case in `e2e/organizer.spec.ts` verifies that the three-day starter creates the time trial, road race, and criterium on consecutive dates across a month boundary, with no categories, starts, or package.
 
+### Unsaved event edits
+
+Run `e2e/unsaved-changes.spec.ts` when draft saving or page navigation changes. With an edit the server refuses, leaving the event must ask first, and staying must keep every edit. Staying after Back reopens the editor as the newest page in the browser history, so the declined page stays one Back away. Pages of the same event must not ask, and a valid edit must save on the way out without a question.
+
 ### Refused event saves
 
 Run `e2e/refused-save.spec.ts` and `tests/save-problem.test.ts` when draft saving or its validation changes. An invalid support email must name the field and the reason at phone and desktop width.
