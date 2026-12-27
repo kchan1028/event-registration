@@ -32,6 +32,19 @@ test('removing an owner asks first, and other roles do not', async ({ page }) =>
   await expect(remove).toBeVisible();
   expect(await owners()).toEqual([E2E_ORGANIZER, other].sort());
 
+  // A role taken away and given back while the question is open is a new grant, so the question closes.
+  await remove.click();
+  await expect(confirm).toBeVisible();
+  const asOther = { Authorization: `Bearer test:${other}` };
+  const members = `/api/organizations/${org.id}/members`;
+  const mine = (await (await page.request.get(members, { headers: asOther })).json()).members.find((m: { email: string; role: string }) => m.email === E2E_ORGANIZER && m.role === 'owner');
+  expect((await page.request.post(`${members}/revoke`, { headers: asOther, data: { email: E2E_ORGANIZER, role: 'owner', revision: mine.revision } })).ok()).toBe(true);
+  expect((await page.request.post(members, { headers: asOther, data: { email: E2E_ORGANIZER, role: 'owner' } })).ok()).toBe(true);
+  await page.request.get('/api/me');
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(confirm).toHaveCount(0);
+  expect(await owners()).toEqual([E2E_ORGANIZER, other].sort());
+
   await remove.click();
   await confirm.getByRole('button', { name: 'Remove Owner role' }).click();
   await expect.poll(owners).toEqual([other]);
