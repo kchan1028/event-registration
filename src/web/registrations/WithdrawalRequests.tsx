@@ -21,7 +21,7 @@ export function policyAtRequest(p: WithdrawalPolicyPreview): string {
   if (p.transfer) return differenceAtRequest(p);
   const paid = formatDollars(p.amountPaidCents);
   const e = p.entitlement;
-  if (!e) return `Paid ${paid}. No refund policy on record for this order.`;
+  if (!e) return `Paid ${paid}. No automatic refund amount applies to this order.`;
   if (e.amountCents === 0) return `Paid ${paid}. The policy returned nothing on ${p.onDate}.`;
   const as = e.returnAs === 'cash' ? 'a refund' : e.returnAs === 'credit' ? 'credit' : 'a refund or credit, the rider’s choice';
   return `Paid ${paid}. On ${p.onDate} the policy returned ${formatDollars(e.amountCents)} (${e.percent}%) as ${as}.`;
