@@ -1,5 +1,7 @@
 // @covers src/web/ui.tsx
 // @covers src/web/CategoryEditor.tsx
+// @covers src/web/Register.tsx
+// @covers src/web/Coupons.tsx
 import { expect, test, type Page } from './fixtures';
 import { seedRegistrationCase } from './support/registration-case';
 
@@ -14,7 +16,7 @@ async function openEditor(page: Page) {
   return { editor: page.locator('.editor'), saved };
 }
 
-test('an invalid price or cap keeps the earlier value and says so', async ({ page }) => {
+test('an invalid price or cap keeps the earlier value and says so', { tag: '@smoke' }, async ({ page }) => {
   const { editor, saved } = await openEditor(page);
   const price = editor.getByLabel('Entry price');
   const cap = editor.getByLabel('Category cap');
@@ -103,7 +105,7 @@ test('typing the first bib fills in the end of the range from the whole number',
   await expect.poll(async () => (await saved()).bibRange).toEqual({ first: 350, last: 99999 });
 });
 
-test('a racing age out of range is not shortened to a different age', async ({ page }) => {
+test('a racing age out of range is not shortened to a different age', { tag: '@smoke' }, async ({ page }) => {
   const eventId = await seedRegistrationCase(page.request, 'criterium');
   await page.goto(`/#/register/${eventId}`);
   const age = page.getByLabel('Racing age', { exact: true });
@@ -159,6 +161,35 @@ test('an action cannot use an earlier number while the field holds an invalid on
   await expect(form).toContainText('Enter a whole number from 1 to 100000, digits only.');
   await expect(limit).toBeFocused();
   expect(created).toBe(0);
+});
+
+test('Enter or a click that is not a control leaves a price unsaved, and cents save only when the amount is whole', async ({ page }) => {
+  const { editor, saved } = await openEditor(page);
+  const price = editor.getByLabel('Entry price');
+  await price.fill('45');
+  await price.blur();
+  await expect.poll(async () => (await saved())?.pricing.baseCents).toBe(4500);
+
+  let saves = 0;
+  page.on('request', (r) => { if (r.method() !== 'GET') saves += 1; });
+  await price.fill('45.50');
+  await price.press('Enter');
+  // A click on the section title is not a control, and it must not count as leaving the field.
+  await editor.getByRole('heading', { name: 'Price and registration window' }).dispatchEvent('click');
+  await page.waitForTimeout(1000);
+  expect(saves).toBe(0);
+  expect((await saved()).pricing.baseCents).toBe(4500);
+  await expect(price).toHaveValue('45.50');
+
+  await price.blur();
+  await expect(price).toHaveValue('45.50');
+  await expect.poll(async () => (await saved()).pricing.baseCents).toBe(4550);
+
+  await price.fill('45.');
+  await price.blur();
+  await expect(price).toHaveValue('45.');
+  await expect(price).toHaveAccessibleDescription(/Enter dollars like 45 or 45\.50, up to 10000, without commas\. Still 45\.50 until you change it\./);
+  expect((await saved()).pricing.baseCents).toBe(4550);
 });
 
 test('Escape in a field that stays open does not save a part of the number', async ({ page }) => {
