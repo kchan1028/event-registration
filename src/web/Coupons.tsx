@@ -47,8 +47,14 @@ export function Coupons({ eventId, categories, races }: { eventId: string; categ
   };
   const set = (p: Partial<Form>) => setForm((f) => ({ ...f, ...p }));
 
-  const submit = async (e: FormEvent) => {
+  const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    // An unusable limit counts as empty, which would create a code with no limit.
+    const unusable = e.currentTarget.querySelector<HTMLInputElement>('input:invalid');
+    if (unusable) {
+      setFormError(unusable.validationMessage);
+      return unusable.focus();
+    }
     if (form.kind === 'percent' && form.percent === null) return setFormError('Enter a percentage from 1 to 100.');
     setBusy(true);
     setFormError(null);

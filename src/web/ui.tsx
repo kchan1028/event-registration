@@ -27,7 +27,8 @@ export function Field({ label, hint, error, children, className, id: fixedId }: 
 /**
  * Text typed into a number field, and the value it stands for. The value is committed when the person leaves the
  * field, so autosave never stores the "1" on the way to "1,200". `live` commits valid text as it is typed, for forms
- * that send nothing until they are submitted; text that turns invalid puts back the value the field was entered with.
+ * that send nothing until they are submitted; text that turns invalid counts as empty there, or as the value the field
+ * was entered with when it cannot be empty.
  * Invalid text stays in the field, with the reason.
  */
 function useTypedNumber<V extends number | null>({ value, show, parse, commit, live, problem, describedBy }: {
@@ -69,13 +70,15 @@ function useTypedNumber<V extends number | null>({ value, show, parse, commit, l
     // Some ways out never blur the field: Back, closing the tab, and tapping a button on some phones.
     // popstate comes before the hashchange that switches the page.
     const onLeave = (e: Event) => {
+      // Scrolling or pressing elsewhere on the page can leave the person still typing, so only a used control counts.
+      if (e.type === 'click' && !(e.target instanceof Element && e.target.closest('a, button, summary, select, input'))) return;
       if (e.target === ref.current) return;
       const before = own.current;
       settle();
       // The page's own check for unsaved edits may have run already, so ask here as well.
       if (e.type === 'beforeunload' && own.current !== before) e.preventDefault();
     };
-    const exits = ['pointerdown', 'popstate', 'beforeunload'];
+    const exits = ['click', 'popstate', 'beforeunload'];
     exits.forEach((name) => window.addEventListener(name, onLeave, true));
     return () => exits.forEach((name) => window.removeEventListener(name, onLeave, true));
   });
@@ -95,7 +98,9 @@ function useTypedNumber<V extends number | null>({ value, show, parse, commit, l
       onChange: (e: ChangeEvent<HTMLInputElement>) => {
         setText(e.target.value);
         const next = parse(e.target.value);
-        if (live) keep(next === undefined ? entered.current : next);
+        if (!live) return;
+        const empty = parse('');
+        keep(next !== undefined ? next : empty !== undefined ? empty : entered.current);
       },
       // Escape closes the category editor without the field losing focus first.
       onKeyDown: (e: KeyboardEvent<HTMLInputElement>) => {

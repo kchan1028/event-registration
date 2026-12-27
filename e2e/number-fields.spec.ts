@@ -69,6 +69,9 @@ test('a price is saved when the field is left, not while it is being typed', asy
 test('closing the tab with a price still being typed asks first', async ({ page }) => {
   const { editor, saved } = await openEditor(page);
   const price = editor.getByLabel('Entry price');
+  // Nothing else is unsaved, so only the typed price can ask.
+  await expect.poll(saved).toBeTruthy();
+  await expect(page.locator('.save')).toHaveText('All changes saved');
   await price.fill('62');
   const question = page.waitForEvent('dialog');
   await page.close({ runBeforeUnload: true });
@@ -107,4 +110,50 @@ test('a racing age out of range is not shortened to a different age', async ({ p
   await expect(age).toHaveAccessibleDescription('Enter a whole number from 5 to 110, digits only.');
   await page.getByRole('button', { name: 'Continue to racer details' }).click();
   await expect(page.locator('.error-summary')).toContainText('Enter your racing age.');
+});
+
+test('scrolling part way through a price does not save the part typed so far', async ({ page }) => {
+  const { editor, saved } = await openEditor(page);
+  const price = editor.getByLabel('Entry price');
+  await price.fill('45');
+  await price.blur();
+  await expect.poll(async () => (await saved())?.pricing.baseCents).toBe(4500);
+  let saves = 0;
+  page.on('request', (r) => { if (r.method() !== 'GET') saves += 1; });
+  await price.fill('1');
+  // A touch scroll presses the page without moving focus out of the field.
+  await editor.getByRole('heading').first().dispatchEvent('pointerdown');
+  await page.waitForTimeout(1000);
+  await price.pressSequentially(',200');
+  await price.blur();
+  await expect(price).toHaveAccessibleDescription(/Still 45 until you change it\./);
+  await page.waitForTimeout(1000);
+  expect(saves).toBe(0);
+  // Using a button does leave the field, even where the phone keeps focus in it.
+  await price.fill('70');
+  await editor.getByRole('button', { name: 'Add test entries' }).dispatchEvent('click');
+  await expect.poll(async () => (await saved()).pricing.baseCents).toBe(7000);
+});
+
+test('an action cannot use an earlier number while the field holds an invalid one', async ({ page }) => {
+  const { editor } = await openEditor(page);
+  const add = editor.getByRole('button', { name: 'Add test entries' });
+  const count = editor.getByLabel('Number of test entries');
+  await count.fill('501');
+  await expect(add).toBeDisabled();
+  await count.fill('3');
+  await expect(add).toBeEnabled();
+
+  await page.goto(page.url().replace(/(#\/events\/[^/]+).*/, '$1/registrations'));
+  await page.getByRole('button', { name: 'Add a coupon code' }).click();
+  const form = page.getByRole('form', { name: 'New coupon code' });
+  let created = 0;
+  page.on('request', (r) => { if (r.method() === 'POST' && r.url().includes('coupon')) created += 1; });
+  await form.locator('.coupon-form__code').fill('FICTION10');
+  const limit = form.getByLabel('Total uses (optional)');
+  await limit.fill('0');
+  await limit.press('Enter');
+  await expect(form).toContainText('Enter a whole number from 1 to 100000, digits only.');
+  await expect(limit).toBeFocused();
+  expect(created).toBe(0);
 });
