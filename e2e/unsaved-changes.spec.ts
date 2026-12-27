@@ -102,3 +102,40 @@ test('a save that has not answered is not called lost', async ({ page }) => {
   await expect(page.locator('.save')).toHaveText('All changes saved');
   await expect(page.getByLabel('Venue')).toHaveValue('Slow Park');
 });
+
+test('an edit undone while its save is on the way is not stored after leaving', async ({ page }) => {
+  const { venue } = await openSetup(page);
+  let release = () => {};
+  let sent = 0;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route('**/api/events/*/config', async (route) => { sent += 1; await held; await route.continue(); });
+  await page.getByLabel('Venue').fill('Wrong Park');
+  await expect.poll(() => sent).toBe(1);
+  await page.getByLabel('Venue').fill('');
+  await page.getByRole('link', { name: 'CycleReg, back to organizations' }).click();
+  await expect(page.getByLabel('Venue')).toBeVisible();
+  release();
+  await expect(page.getByRole('heading', { name: 'Your organizations' })).toBeVisible();
+  expect(sent).toBe(2);
+  expect(await venue()).toBe('');
+});
+
+test('staying works after Back and then another link during a slow save', async ({ page }) => {
+  const { url } = await openSetup(page);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route('**/api/events/*/config', async (route) => { await held; await route.continue(); });
+  let asked = 0;
+  page.on('dialog', async (dialog) => { asked += 1; await dialog.dismiss(); });
+  await page.evaluate(() => { (window as unknown as { sameLoad: boolean }).sameLoad = true; });
+  await page.getByLabel('Venue').fill('Slow Park');
+  await page.evaluate(() => window.history.back());
+  await expect.poll(() => new URL(page.url()).hash).not.toBe(url);
+  await page.evaluate(() => { window.location.hash = '#/register'; });
+  await expect.poll(() => asked, { timeout: 10_000 }).toBe(1);
+  await expect.poll(() => new URL(page.url()).hash).toBe(url);
+  await expect(page.getByLabel('Venue')).toHaveValue('Slow Park');
+  expect(await page.evaluate(() => (window as unknown as { sameLoad?: boolean }).sameLoad)).toBe(true);
+  release();
+  await expect(page.locator('.save')).toHaveText('All changes saved');
+});

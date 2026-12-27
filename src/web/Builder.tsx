@@ -140,7 +140,8 @@ function useDraft(eventId: string) {
   );
 
   useEffect(() => {
-    const hasUnsaved = () => configRef.current !== null && JSON.stringify(configRef.current) !== savedJson.current;
+    // A save still on its way may store an edit that was undone since, so it counts as unsaved until it answers.
+    const hasUnsaved = () => inflight.current !== null || (configRef.current !== null && JSON.stringify(configRef.current) !== savedJson.current);
     const beforeUnload = (e: BeforeUnloadEvent) => {
       if (hasUnsaved()) e.preventDefault();
     };

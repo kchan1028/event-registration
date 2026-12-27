@@ -87,11 +87,12 @@ const organizerTitles = {
 export function App() {
   const [route, setRoute] = useState<Route>(() => parseHash(window.location.hash));
   useEffect(() => {
-    let position = historyPosition(null);
-    let shownPosition = position;
+    let { position } = historyPosition(null);
+    // The history entry of the page on screen, which stays put while a page change waits for an answer.
+    let shown = { position, hash: window.location.hash, replaced: false };
     let asking = false;
     const show = () => {
-      shownPosition = position;
+      shown = { position, hash: window.location.hash, replaced: false };
       setRoute(parseHash(window.location.hash));
     };
     /** Whether the page now in the address bar would drop edits the open event editor has not saved. */
@@ -100,7 +101,9 @@ export function App() {
       return leavesUnsavedWork(next.page === 'event' ? next.eventId : undefined);
     };
     const onHash = async () => {
-      position = historyPosition(position);
+      const entry = historyPosition(position);
+      position = entry.position;
+      if (entry.added && position <= shown.position) shown.replaced = true;
       if (asking) return;
       if (!leaving()) return show();
       asking = true;
@@ -111,7 +114,9 @@ export function App() {
         : 'Your latest changes to this event are not saved. Leave this page and lose them?';
       if (outcome === 'saved' || !leaving() || window.confirm(question)) return show();
       // Stay: step back to the editor's own history entry, so Back and Forward still work as before.
-      window.history.go(shownPosition - position);
+      // Going back and then following a link while the save was pending drops that entry, so it gets a new one.
+      if (shown.replaced) window.location.hash = shown.hash;
+      else window.history.go(shown.position - position);
     };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
