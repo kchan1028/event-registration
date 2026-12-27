@@ -5,7 +5,7 @@ import { acceptedAddendum, checkExtras, EMPTY_EXTRAS, type OrderExtras } from '.
 import { checkSelection, checkSignature, findConflicts, formatLocalDateTime, fullCategoryGuidance, MESSAGES, missingBundleRaces, needsGuardian as guardianNeeded, profileOf, riderDetailsSchema, windowState, type RiderDetails } from '../shared/checkout';
 import { evaluateCategory, excludedBecauseClassUnspecified, licenseLabel, summarizeEligibility, summarizePath, type EligibilityResult, type RiderProfile } from '../shared/eligibility';
 import { DEMO_RIDERS } from '../shared/fixtures';
-import { formatCents, formatDate, formatLength, formatTime, sortCategories } from '../shared/format';
+import { formatCents, formatDollars, formatDate, formatLength, formatTime, sortCategories } from '../shared/format';
 import { quote, type Quote } from '../shared/pricing';
 import type { CouponTerms } from '../shared/coupons';
 import { REFUND_STATUS_LABEL } from '../shared/refunds';
@@ -870,7 +870,7 @@ function ChooseRaces({ ev, draft, update, kiosk }: { ev: PublicEvent; draft: Dra
           <span>
             <span className="num">{draft.selected.length}</span> {draft.selected.length === 1 ? 'race' : 'races'}
           </span>
-          <span className="num tray__toggle-total">{formatCents(q.totalCents)}</span>
+          <span className="num tray__toggle-total">{draft.selected.length === 0 ? formatDollars(0) : formatCents(q.totalCents)}</span>
           <span className="tray__toggle-label">{trayOpen ? 'Hide' : 'View'}</span>
         </button>
         <div className="tray__body">
@@ -1781,6 +1781,23 @@ function Review({ orderId, eventId, goTo, paymentMode, onKioskOrder }: {
 
 /* Confirmation and receipt ------------------------------------------------ */
 
+/** Shown for an address that is not a page, such as a mistyped or shortened link. */
+export function PageNotFound() {
+  return (
+    <div className="reg">
+      <RegHeader />
+      <main className="reg__main reg__main--narrow">
+        <h1 className="done__title">Page not found</h1>
+        <p>This link may be incomplete or mistyped. Check it, or start from one of these pages.</p>
+        <div className="form-actions">
+          <a className="btn btn--secondary" href={href({ page: 'events' })}>See all events</a>
+          <a className="btn btn--secondary" href={href({ page: 'my-registrations' })}>My registrations</a>
+        </div>
+      </main>
+    </div>
+  );
+}
+
 export function OrderPage({ orderId, kiosk = false }: { orderId: string; kiosk?: boolean }) {
   const [order, setOrder] = useState<OrderView | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -1809,7 +1826,19 @@ export function OrderPage({ orderId, kiosk = false }: { orderId: string; kiosk?:
   useEffect(() => {
     if (!kiosk && confirmedEventId) clearStoredDraft(confirmedEventId, orderId);
   }, [confirmedEventId, orderId, kiosk]);
-  if (err) return <div className="state-page"><p className="alert alert--error">{err}</p></div>;
+  if (err) return (
+    <div className="reg">
+      <RegHeader kiosk={kiosk} />
+      <main className="reg__main reg__main--narrow">
+        <h1 className="done__title">This order can’t be shown</h1>
+        <p className="alert alert--error" role="alert">{err}</p>
+        {!kiosk && <>
+          <p>Check that you are signed in with the account that made the registration. Your orders are listed under My registrations.</p>
+          <a className="btn btn--secondary" href={href({ page: 'my-registrations' })}>My registrations</a>
+        </>}
+      </main>
+    </div>
+  );
   if (!order) return <div className="state-page"><div className="skeleton skeleton--page" /></div>;
 
   const confirmed = order.status === 'confirmed';

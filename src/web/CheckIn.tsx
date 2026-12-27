@@ -187,17 +187,17 @@ export function CheckIn({ eventId }: { eventId: string }) {
 
   if (!data && error) {
     return (
-      <div className="ci">
+      <main className="ci">
         <CheckInBar eventId={eventId} eventName="" />
         <p className="ci__error" role="alert">
           {error}
         </p>
-      </div>
+      </main>
     );
   }
 
   return (
-    <div className="ci">
+    <main className="ci">
       <CheckInBar eventId={eventId} eventName={data?.eventName ?? ''}>
         {data && data.days.length > 1 && (
           <div className="segmented ci__days" role="radiogroup" aria-label="Race day">
@@ -370,7 +370,7 @@ export function CheckIn({ eventId }: { eventId: string }) {
           </div>
         </>
       )}
-    </div>
+    </main>
   );
 }
 
