@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { formatLocalDateTime, timeWindowState } from './checkout';
+import { isRealDate, REAL_DATE } from './calendar';
 import { localDateTime } from './schema';
 
 /**
@@ -31,11 +32,13 @@ const percentTerms = { kind: z.literal('percent'), code: couponCodeSchema, perce
 export const couponTermsSchema = z.discriminatedUnion('kind', [z.object(fixedTerms), z.object(percentTerms)]);
 export type CouponTerms = z.infer<typeof couponTermsSchema>;
 
+const couponTime = localDateTime.refine((v) => isRealDate(v.slice(0, 10)), REAL_DATE);
+
 const windowFields = {
   /** Local event time the code starts working (inclusive). Null: no start limit. */
-  validFrom: localDateTime.nullable(),
+  validFrom: couponTime.nullable(),
   /** Local event time the code stops working (exclusive). Null: no end limit. */
-  validUntil: localDateTime.nullable(),
+  validUntil: couponTime.nullable(),
   /** Total redemptions allowed across all riders. Null: no cap. */
   maxRedemptions: z.number().int().min(1).max(100_000).nullable(),
   /** Redemptions allowed for one rider (matched by `sameRiderReasons`). Null: no per-rider limit. */

@@ -24,7 +24,8 @@ import { copyEventConfig } from '../shared/copyEvent';
 import { createOrgTemplates } from './orgTemplates';
 import { createOmniumNominations } from './omniumNominations';
 import { configFromTemplate, newId } from '../shared/factory';
-import { type EventConfig, bibNumberSchema, createEventInputSchema, eventConfigSchema } from '../shared/schema';
+import { newEventSchema, savedEventConfigSchema } from '../shared/calendar';
+import { type EventConfig, bibNumberSchema } from '../shared/schema';
 import { ENTRY_COLUMNS, entriesCsv, ledgerCsv } from '../shared/exports';
 import { reservationLookupSchema, reservationReferenceSchema, waiverAcceptanceSchema } from '../shared/checkout';
 import { eventSummary, financeSummaryCsv } from '../shared/reports';
@@ -245,6 +246,10 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
     if (err instanceof ZodError) {
       return reply.status(400).send({ error: 'Some fields are not valid.', details: err.issues.map((i) => ({ path: i.path.join('.'), message: i.message })) });
     }
+    // PostgreSQL cannot store a NUL character: 22021 in a text value, 22P05 inside a JSON document.
+    if (['22021', '22P05'].includes((err as { code?: string }).code ?? '')) {
+      return reply.status(400).send({ error: 'The text contains a hidden character that cannot be saved. Remove it, or type the text again.' });
+    }
     const status = (err as { statusCode?: number }).statusCode ?? 500;
     if (status >= 500) app.log.error(err);
     return reply.status(status).send({ error: status >= 500 ? 'Something went wrong on the server.' : (err as Error).message });
@@ -374,7 +379,7 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
   app.post('/api/organizations/:id/events', async (req, reply) => {
     const { id } = idParam.parse(req.params);
     await access.requireOrg(me(req), id, 'event.edit');
-    const input = createEventInputSchema.parse(req.body);
+    const input = newEventSchema.parse(req.body);
     const record = await repo.createEvent(id, configFromTemplate(input));
     return reply.status(201).send(await eventPayload(record.id, true));
   });
@@ -424,7 +429,7 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
 
   app.put('/api/events/:id/config', async (req) => {
     const { id } = await onEvent(req, 'event.edit');
-    const body = z.object({ revision: z.number().int(), config: eventConfigSchema }).parse(req.body);
+    const body = z.object({ revision: z.number().int(), config: savedEventConfigSchema }).parse(req.body);
     await db.transaction(async () => {
       await db.lock(eventLock(id));
       // Copy provenance is set when the draft is created, never by an ordinary save.

@@ -138,6 +138,10 @@ Run `e2e/desktop-layout.spec.ts` when the event editor's top bar or the Reports 
 
 Run `e2e/refused-save.spec.ts` and `tests/save-problem.test.ts` when draft saving or its validation changes. An invalid support email must name the field and the reason at phone and desktop width.
 
+### Dates, time zones and hidden characters
+
+Run `tests/calendar.test.ts` when event dates, coupon dates, time zones or the server's error answers change. A date or time zone that does not exist must be refused with the field named, an event already stored with one must still open, and text with a hidden NUL character must be answered with a 400 and a reason.
+
 ### Validation wording
 
 Run `tests/plain-errors.test.ts` when a length or number limit or its message changes. A limit must be explained in words a rider can act on, never in the validation library's own wording. At checkout the message must sit beside its field: see "validation recovery" in `e2e/checkout.spec.ts`.
