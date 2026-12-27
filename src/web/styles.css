@@ -3533,6 +3533,9 @@ fieldset:disabled .field label {
   color: var(--warn);
   font-size: 14px;
 }
+.ci__notice svg {
+  flex: none;
+}
 .ci__error {
   margin: var(--s-5) var(--s-4);
   color: var(--error);
@@ -3904,6 +3907,32 @@ fieldset:disabled .field label {
   .stat-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  /* The day's counts shrink to a line or two so the rider search is on the first screen. */
+  .ci > .stat-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s-1) var(--s-4);
+    padding: var(--s-2) var(--s-4);
+    background: var(--canvas);
+  }
+  .ci > .stat-grid > div {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 var(--s-1);
+    padding: 0;
+  }
+  .ci > .stat-grid dd {
+    font-size: 16px;
+  }
+  .ci__bar {
+    gap: var(--s-2);
+  }
+  .ci__title {
+    flex: 1 1 0;
+    flex-wrap: wrap;
+    gap: 0 var(--s-3);
+  }
   .ci-detail {
     padding: var(--s-4);
   }
@@ -3923,8 +3952,15 @@ fieldset:disabled .field label {
   .ci-bib__change {
     grid-template-columns: 1fr;
   }
+  /* The theme button shares the title row, so it never takes a row of its own above the search. */
   .ci__bar-actions {
-    width: 100%;
+    display: contents;
+  }
+  .ci__bar-actions > * {
+    order: 2;
+  }
+  .ci__bar-actions > :last-child {
+    order: 1;
   }
 }
 @media (pointer: coarse) {

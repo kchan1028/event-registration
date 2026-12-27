@@ -439,8 +439,17 @@ function Rail({ draft, route, activeRaceId, errors, warnings }: { draft: Draft; 
   const ev = route.eventId;
   const { roles } = draft.data;
   const edit = !draft.readOnly;
+  const nav = useRef<HTMLElement>(null);
+  // On phones the sections are one sideways-scrolling row; bring the open one into it without moving the page.
+  useEffect(() => {
+    const row = nav.current;
+    const open = row?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!row || !open || row.scrollWidth <= row.clientWidth) return;
+    const from = open.getBoundingClientRect().left - row.getBoundingClientRect().left;
+    row.scrollLeft += from - (row.clientWidth - open.offsetWidth) / 2;
+  }, [route.view, activeRaceId]);
   return (
-    <nav className="rail" aria-label="Event sections">
+    <nav className="rail" aria-label="Event sections" ref={nav}>
       {edit && (
         <a className={`rail__item ${route.view === 'setup' ? 'is-active' : ''}`} href={href({ page: 'event', eventId: ev, view: 'setup' })} aria-current={route.view === 'setup' ? 'page' : undefined}>
           Event setup
