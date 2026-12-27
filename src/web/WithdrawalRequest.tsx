@@ -7,7 +7,7 @@ import { ReasonForm } from './ui';
 export function withdrawalPolicySentence(p: WithdrawalPolicyPreview): string {
   const paid = formatDollars(p.amountPaidCents);
   const e = p.entitlement;
-  if (!e) return `You paid ${paid} for this entry. This order has no refund policy on record, so the organizer decides what, if anything, comes back.`;
+  if (!e) return `You paid ${paid} for this entry. This event sets no automatic refund amount, so the organizer decides what, if anything, comes back. Your receipt shows any refund policy you accepted.`;
   if (e.amountCents === 0) return `You paid ${paid} for this entry. Under this event's refund policy, withdrawing today returns nothing.`;
   const amount = `${formatDollars(e.amountCents)} (${e.percent}% of the ${paid} you paid; fees are not returned)`;
   if (e.returnAs === 'credit') return `Under this event's refund policy, withdrawing today returns ${amount} as credit toward a later event by this organizer.`;
