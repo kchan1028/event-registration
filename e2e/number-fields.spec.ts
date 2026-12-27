@@ -163,7 +163,7 @@ test('an action cannot use an earlier number while the field holds an invalid on
   expect(created).toBe(0);
 });
 
-test('Enter or a click that is not a control leaves a price unsaved, and cents save only when the amount is whole', async ({ page }) => {
+test('Enter leaves a price unsaved, clicking elsewhere saves it, and cents save only when the amount is whole', async ({ page }) => {
   const { editor, saved } = await openEditor(page);
   const price = editor.getByLabel('Entry price');
   await price.fill('45');
@@ -174,14 +174,14 @@ test('Enter or a click that is not a control leaves a price unsaved, and cents s
   page.on('request', (r) => { if (r.method() !== 'GET') saves += 1; });
   await price.fill('45.50');
   await price.press('Enter');
-  // A click on the section title is not a control, and it must not count as leaving the field.
-  await editor.getByRole('heading', { name: 'Price and registration window' }).dispatchEvent('click');
   await page.waitForTimeout(1000);
   expect(saves).toBe(0);
   expect((await saved()).pricing.baseCents).toBe(4500);
   await expect(price).toHaveValue('45.50');
 
-  await price.blur();
+  // A real click on plain text takes focus out of the field, so the finished price is saved.
+  await editor.getByRole('heading', { name: 'Price and registration window' }).click();
+  await expect(price).not.toBeFocused();
   await expect(price).toHaveValue('45.50');
   await expect.poll(async () => (await saved()).pricing.baseCents).toBe(4550);
 
