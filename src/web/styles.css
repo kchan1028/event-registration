@@ -3138,6 +3138,17 @@ fieldset:disabled .field label {
 
 /* Responsive ------------------------------------------------------------- */
 
+/* Laptop widths: the organization and the signed-in address, both on the home page, make room so the event editor's bar keeps to one row. */
+@media (max-width: 1600px) {
+  .topbar__org,
+  .topbar__sep,
+  .topbar .account__email {
+    display: none;
+  }
+  .topbar__crumbs {
+    flex-basis: 200px;
+  }
+}
 @media (max-width: 1280px) {
   .workspace {
     grid-template-columns: 216px minmax(0, 1fr) 360px;
@@ -4533,9 +4544,16 @@ fieldset:disabled .field label {
 
 /* Registrations summary: counts reuse .stat-grid; money is a short ledger-style table. */
 .reg-summary .stat-grid {
+  width: 100%;
   border: 1px solid var(--hairline);
   border-radius: var(--r-md);
   overflow: hidden;
+}
+/* Eight counts fill two rows of four, or four rows of two on phones. */
+@media (min-width: 861px) {
+  .reg-summary .stat-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
 .reg-summary__money {
   max-width: 360px;
