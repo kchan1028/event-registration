@@ -47,14 +47,6 @@ function field(keys: string[]): string {
   return `${group ? `${group} ` : ''}${FIELDS[last] ?? last.replace(/([A-Z])/g, ' $1').toLowerCase()}`;
 }
 
-/** The server's validation messages for a length limit, in plain words. Other messages are already sentences. */
-function plain(message: string): string {
-  const long = /^Too big: expected string to have <=(\d+) characters$/.exec(message);
-  if (long) return `Use ${long[1]} characters or fewer.`;
-  if (/^Too small: expected string to have >=1 characters$/.test(message)) return 'Enter a value.';
-  return message;
-}
-
 function place(path: string, config: EventConfig): string {
   // The save request carries the schedule under `config`.
   const [, section, key, ...inside] = path.split('.');
@@ -72,5 +64,5 @@ export function saveProblem(details: unknown, config: EventConfig): string | nul
   const [first] = details as Detail[];
   if (typeof first?.path !== 'string' || typeof first.message !== 'string') return null;
   const more = details.length - 1;
-  return `${place(first.path, config)}: ${plain(first.message)}${more ? ` (and ${more} more)` : ''}`;
+  return `${place(first.path, config)}: ${first.message}${more ? ` (and ${more} more)` : ''}`;
 }

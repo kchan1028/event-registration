@@ -350,6 +350,8 @@ export class ApiError extends Error {
   }
 }
 
+const UNREACHABLE = 'Cannot reach CycleReg. Check your internet connection, then try again.';
+
 /** Supplies the signed-in session token (src/web/auth.tsx); every API call sends it. */
 let tokenGetter: () => Promise<string | null> = async () => null;
 export function setTokenGetter(fn: () => Promise<string | null>): void {
@@ -370,7 +372,7 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
-    throw new ApiError(0, 'Cannot reach the CycleReg server. Check that it is running, then try again.');
+    throw new ApiError(0, UNREACHABLE);
   }
   const data = res.status === 204 ? null : await res.json().catch(() => null);
   if (!res.ok) throw new ApiError(res.status, data?.error ?? `Request failed (${res.status}).`, data?.details);
@@ -395,7 +397,7 @@ export function saveBlob(name: string, blob: Blob): void {
 
 export async function downloadFile(url: string): Promise<void> {
   const res = await fetch(url, { headers: await authHeaders() }).catch(() => {
-    throw new ApiError(0, 'Cannot reach the CycleReg server. Check that it is running, then try again.');
+    throw new ApiError(0, UNREACHABLE);
   });
   if (!res.ok) {
     const data = await res.json().catch(() => null);

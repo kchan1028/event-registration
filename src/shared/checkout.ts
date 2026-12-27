@@ -43,15 +43,16 @@ export function fullCategoryGuidance(waitlistAvailable: boolean): string {
   return 'This category is full. There is no online waitlist for this category. Choose another category.';
 }
 
+/** A rider detail with a length limit. The message names the field because checkout also lists it above the form. */
+const detail = (label: string, max: number) => z.string().trim().max(max, `${label}: use ${max} characters or fewer.`);
+
 const digits = (s: string) => s.replace(/\D/g, '');
 /** Something before an @, then a domain with a dot. Used wherever a rider types an email. */
 export const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const optionalPhone = z
-  .string()
-  .trim()
-  .max(24)
-  .default('')
-  .refine((v) => v === '' || digits(v).length === 10, MESSAGES.phoneFormat);
+const optionalPhone = (label: string) =>
+  detail(label, 24)
+    .default('')
+    .refine((v) => v === '' || digits(v).length === 10, MESSAGES.phoneFormat);
 
 /** The rider facts eligibility is checked against (see `RiderProfile`), as a rider enters them at checkout or on a waitlist. */
 export const riderProfileFields = {
@@ -64,29 +65,26 @@ export const riderProfileFields = {
 
 export const riderDetailsSchema = z
   .object({
-    firstName: z.string().trim().min(1, MESSAGES.firstName).max(60),
-    lastName: z.string().trim().min(1, MESSAGES.lastName).max(60),
-    email: z.string().trim().max(120).default(''),
-    phone: optionalPhone,
-    team: z.string().trim().max(80).default(''),
+    firstName: detail('First name', 60).min(1, MESSAGES.firstName),
+    lastName: detail('Last name', 60).min(1, MESSAGES.lastName),
+    email: detail('Email', 120).default(''),
+    phone: optionalPhone('Phone'),
+    team: detail('Team', 80).default(''),
     ...riderProfileFields,
-    licenseNumber: z.string().trim().max(30).default(''),
+    licenseNumber: detail('License number', 30).default(''),
     demoRiderId: z.string().max(40).nullable().default(null),
     emergencyContact: z.object({
-      name: z.string().trim().min(1, MESSAGES.emergencyName).max(120),
-      phone: z
-        .string()
-        .trim()
+      name: detail('Emergency contact name', 120).min(1, MESSAGES.emergencyName),
+      phone: detail('Emergency contact phone', 24)
         .min(1, MESSAGES.emergencyPhone)
-        .max(24)
         .refine((v) => digits(v).length === 10, MESSAGES.phoneFormat),
     }),
     guardian: z
       .object({
-        name: z.string().trim().min(1, MESSAGES.guardianName).max(120),
-        relationship: z.string().trim().max(40).default(''),
-        email: z.string().trim().max(120).default(''),
-        phone: optionalPhone,
+        name: detail('Guardian name', 120).min(1, MESSAGES.guardianName),
+        relationship: detail('Relationship', 40).default(''),
+        email: detail('Guardian email', 120).default(''),
+        phone: optionalPhone('Guardian phone'),
       })
       .nullable(),
   })
@@ -104,7 +102,7 @@ export const waiverAcceptanceSchema = z.object({
   version: z.string().max(60),
   read: z.literal(true, { error: MESSAGES.waiverRead }),
   agreed: z.literal(true, { error: MESSAGES.waiverAgree }),
-  signatureName: z.string().trim().min(1, MESSAGES.waiverSignature).max(120),
+  signatureName: detail('Signature', 120).min(1, MESSAGES.waiverSignature),
   signerRole: z.enum(['rider', 'guardian']),
 });
 export type WaiverAcceptance = z.infer<typeof waiverAcceptanceSchema>;

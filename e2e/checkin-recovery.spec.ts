@@ -10,7 +10,7 @@ async function selectRaceDay(page: Page, label: string) {
   await expect(days.getByRole('radio', { name: label, exact: true })).toBeChecked();
 }
 
-const connectionError = 'Cannot reach the CycleReg server. Check that it is running, then try again.';
+const connectionError = 'Cannot reach CycleReg. Check your internet connection, then try again.';
 const staleLookupName = 'Stale Lookup Body';
 
 async function flushPaint(page: Page) {
@@ -200,7 +200,7 @@ for (const mobile of [false, true]) {
         const lookupUrl = (url: URL) => url.pathname === `/api/events/${eventId}/check-in`;
         await volunteer.route(lookupUrl, (route) => route.abort('connectionfailed'));
         await search.press('Enter');
-        await expect(volunteer.getByText(/Cannot reach the CycleReg server/)).toBeVisible();
+        await expect(volunteer.getByText(/Cannot reach CycleReg/)).toBeVisible();
         await expect(detail.getByRole('alert')).toHaveText('Check-in could not be confirmed.');
         await volunteer.unroute(lookupUrl);
 

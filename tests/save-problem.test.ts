@@ -4,9 +4,9 @@ import { saveProblem } from '../src/web/saveProblem';
 
 const config = configFromTemplate({ name: 'Example', template: 'criterium', startDate: '2027-06-05', timeZone: 'America/Los_Angeles', venue: '' });
 
-it('names the field and explains the limit in plain words', () => {
-  expect(saveProblem([{ path: 'config.event.name', message: 'Too small: expected string to have >=1 characters' }], config)).toBe('Event name: Enter a value.');
-  expect(saveProblem([{ path: 'config.races.0.name', message: 'Too big: expected string to have <=120 characters' }, { path: 'config.event.venue', message: 'x' }], config)).toBe(`${config.races[0].name}, name: Use 120 characters or fewer. (and 1 more)`);
+it('names the field and gives the reason', () => {
+  expect(saveProblem([{ path: 'config.event.name', message: 'Enter a value.' }], config)).toBe('Event name: Enter a value.');
+  expect(saveProblem([{ path: 'config.races.0.name', message: 'Use 120 characters or fewer.' }, { path: 'config.event.venue', message: 'x' }], config)).toBe(`${config.races[0].name}, name: Use 120 characters or fewer. (and 1 more)`);
   expect(saveProblem([{ path: 'config.categories.9.name', message: 'Bad.' }], config)).toBe('Categories, name: Bad.');
   expect(saveProblem([{ path: 'config.races.0.course', message: 'Bad.' }], config)).toBe(`${config.races[0].name}, course: Bad.`);
   expect(saveProblem([{ path: 'config.categories.0.addendum.title', message: 'Bad.' }], config)).toBe('Categories, addendum title: Bad.');

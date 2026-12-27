@@ -12,7 +12,7 @@ Likely causes:
 The port is fixed (`strictPort`) on purpose, so the app never silently moves to a port that belongs to something else.
 Last confirmed: November 14, 2026
 
-## The page loads but says "Cannot reach the CycleReg server"
+## The page loads but says "Cannot reach CycleReg"
 
 Who sees it: organizer using the dev servers.
 Likely causes:

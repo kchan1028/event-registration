@@ -1508,7 +1508,7 @@ test('the sender receipt shows the saved offer after the create response is lost
     await panel.getByRole('checkbox').check();
     await panel.getByRole('button', { name: 'Create transfer offer' }).click();
 
-    await expect(panel.getByRole('alert')).toContainText('Cannot reach the CycleReg server.');
+    await expect(panel.getByRole('alert')).toContainText('Cannot reach CycleReg.');
     await expect(panel.getByRole('status')).toContainText(`Offer open for ${RECIPIENT}.`);
     const status = await transferStatus(page.request, paid.id, headers);
     expect(status.offer?.recipientEmail).toBe(RECIPIENT);

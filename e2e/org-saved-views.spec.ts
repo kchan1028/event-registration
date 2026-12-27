@@ -187,7 +187,7 @@ test('a failed save leaves the share choice ticked, and a same-named event view 
     await route.continue();
   });
   await filters.getByRole('button', { name: 'Save view' }).click();
-  await expect(filters.getByRole('alert')).toHaveText('Cannot reach the CycleReg server. Check that it is running, then try again.');
+  await expect(filters.getByRole('alert')).toHaveText('Cannot reach CycleReg. Check your internet connection, then try again.');
   await expect(share).toBeChecked();
   expect(attempted).toMatchObject({ name: NAME, scope: 'organization' });
   expect(await (await page.request.get(viewsOf(eventId))).json()).toEqual([]);

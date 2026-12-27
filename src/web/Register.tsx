@@ -1206,9 +1206,12 @@ const FIELD_IDS: Record<string, string> = {
   lastName: 'f-last-name',
   email: 'f-email',
   phone: 'f-phone',
+  team: 'f-team',
+  licenseNumber: 'f-license-number',
   'emergencyContact.name': 'f-ec-name',
   'emergencyContact.phone': 'f-ec-phone',
   'guardian.name': 'f-g-name',
+  'guardian.relationship': 'f-g-relationship',
   'guardian.email': 'f-g-email',
   'guardian.phone': 'f-g-phone',
 };
@@ -1289,9 +1292,11 @@ function DetailsStep({ config, draft, update, goTo, kiosk }: { config: EventConf
         </Field>
       </div>
       <div className="form-row">
-        <Field label="Team (optional)">{(id) => <input id={id} className="input" value={d.team} onChange={(e) => set({ team: e.target.value })} />}</Field>
-        <Field label="License number (optional)" hint="Not checked against USA Cycling.">
-          {(id, dsc) => <input id={id} aria-describedby={dsc} className="input input--code" value={d.licenseNumber} onChange={(e) => set({ licenseNumber: e.target.value })} />}
+        <Field label="Team (optional)" id={FIELD_IDS.team} error={errors.team}>
+          {(id, dsc) => <input id={id} aria-describedby={dsc} aria-invalid={!!errors.team || undefined} className="input" value={d.team} onChange={(e) => set({ team: e.target.value })} />}
+        </Field>
+        <Field label="License number (optional)" id={FIELD_IDS.licenseNumber} error={errors.licenseNumber} hint="Not checked against USA Cycling.">
+          {(id, dsc) => <input id={id} aria-describedby={dsc} aria-invalid={!!errors.licenseNumber || undefined} className="input input--code" value={d.licenseNumber} onChange={(e) => set({ licenseNumber: e.target.value })} />}
         </Field>
       </div>
       {questionCats.map((cat) => (
@@ -1351,7 +1356,9 @@ function DetailsStep({ config, draft, update, goTo, kiosk }: { config: EventConf
             <Field label="Guardian name" id={FIELD_IDS['guardian.name']} error={errors['guardian.name']}>
               {(id, dsc) => <input id={id} aria-describedby={dsc} aria-invalid={!!errors['guardian.name'] || undefined} className="input" value={g.name} onChange={(e) => setG({ name: e.target.value })} />}
             </Field>
-            <Field label="Relationship (optional)">{(id) => <input id={id} className="input" placeholder="Parent, legal guardian" value={g.relationship} onChange={(e) => setG({ relationship: e.target.value })} />}</Field>
+            <Field label="Relationship (optional)" id={FIELD_IDS['guardian.relationship']} error={errors['guardian.relationship']}>
+              {(id, dsc) => <input id={id} aria-describedby={dsc} aria-invalid={!!errors['guardian.relationship'] || undefined} className="input" placeholder="Parent, legal guardian" value={g.relationship} onChange={(e) => setG({ relationship: e.target.value })} />}
+            </Field>
           </div>
           <div className="form-row">
             <Field label="Guardian email" id={FIELD_IDS['guardian.email']} error={errors['guardian.email']}>
