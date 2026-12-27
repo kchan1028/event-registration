@@ -70,8 +70,8 @@ export function createIdentity(db: Db, orders: Orders, clock: () => Date) {
   async function overview(eventId: string) {
     const live = await liveOrders(eventId);
     const byId = new Map(live.map((o) => [o.id, o]));
-    const dismissed = new Set(
-      (await db.all<{ order_a: string; order_b: string }>(`SELECT order_a, order_b FROM rider_link_dismissals WHERE event_id = $1`, [eventId])).map((r) => pairKey(r.order_a, r.order_b)),
+    const dismissed = new Map(
+      (await db.all<{ order_a: string; order_b: string; reasons: string[] | null }>(`SELECT order_a, order_b, reasons FROM rider_link_dismissals WHERE event_id = $1`, [eventId])).map((r) => [pairKey(r.order_a, r.order_b), r.reasons]),
     );
     const suggestions: (MatchSuggestion & { orders: ReturnType<typeof label>[] })[] = suggestMatches(
       live.map(comparable),
@@ -278,13 +278,19 @@ export function createIdentity(db: Db, orders: Orders, clock: () => Date) {
       });
     },
 
-    /** The organizer says a suggested pair are different riders; don't suggest it again. */
+    /** The organizer says a suggested pair are different riders; don't suggest it again unless a reason they have not seen appears. */
     async dismiss(eventId: string, a: string, b: string, shown: ShownPair) {
       return db.transaction(async () => {
         await db.lock(eventLock(eventId));
         await requireShownPair(eventId, a, b, shown);
         const [x, y] = a < b ? [a, b] : [b, a];
-        await db.run(`INSERT INTO rider_link_dismissals (event_id, order_a, order_b, dismissed_at) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`, [eventId, x, y, nowIso()]);
+        // A second dismissal adds to the reasons already seen. Null (reasons not recorded) stays null.
+        await db.run(
+          `INSERT INTO rider_link_dismissals AS d (event_id, order_a, order_b, dismissed_at, reasons) VALUES ($1, $2, $3, $4, $5::text[])
+           ON CONFLICT (event_id, order_a, order_b) DO UPDATE SET dismissed_at = excluded.dismissed_at,
+             reasons = CASE WHEN d.reasons IS NULL THEN NULL ELSE ARRAY(SELECT DISTINCT unnest(d.reasons || excluded.reasons)) END`,
+          [eventId, x, y, nowIso(), shown.reasons],
+        );
         return overview(eventId);
       });
     },

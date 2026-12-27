@@ -1193,6 +1193,8 @@ export const MIGRATIONS: string[] = [
     helpful_count bigint NOT NULL DEFAULT 0 CHECK (helpful_count >= 0),
     unhelpful_count bigint NOT NULL DEFAULT 0 CHECK (unhelpful_count >= 0)
   );`,
+  // 84: the match reasons an organizer saw when marking a pair as different riders. Earlier dismissals keep null, which hides the pair for good.
+  `ALTER TABLE rider_link_dismissals ADD COLUMN reasons text[];`,
 ];
 
 /** timestamptz values come back as ISO 8601 UTC strings instead of Date objects. */

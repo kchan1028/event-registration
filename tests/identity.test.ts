@@ -12,26 +12,26 @@ const o = (id: string, over: Partial<IdentityOrder> = {}): IdentityOrder => ({ i
 
 describe('same-rider suggestions', () => {
   it('suggests a pair with the same license number even when emails differ', () => {
-    const s = suggestMatches([o('o1', { licenseNumber: 'demo-123' }), o('o2', { licenseNumber: 'DEMO 123', email: 'other@example.test' }), o('o3', { firstName: 'Sam' })], (id) => id, new Set());
+    const s = suggestMatches([o('o1', { licenseNumber: 'demo-123' }), o('o2', { licenseNumber: 'DEMO 123', email: 'other@example.test' }), o('o3', { firstName: 'Sam' })], (id) => id, new Map());
     expect(s).toEqual([{ a: 'o1', b: 'o2', reasons: ['Same license number'] }]);
   });
 
   it('matches name and email case-insensitively, and never on name alone', () => {
-    const s = suggestMatches([o('o1'), o('o2', { firstName: 'PAT', email: 'Pat@Example.test' }), o('o3', { email: 'different@example.test' })], (id) => id, new Set());
+    const s = suggestMatches([o('o1'), o('o2', { firstName: 'PAT', email: 'Pat@Example.test' }), o('o3', { email: 'different@example.test' })], (id) => id, new Map());
     expect(s.map((x) => [x.a, x.b])).toEqual([['o1', 'o2']]);
   });
 
   it('matches names with and without accents', () => {
-    const s = suggestMatches([o('o1', { firstName: 'José' }), o('o2', { firstName: 'Jose' })], (id) => id, new Set());
+    const s = suggestMatches([o('o1', { firstName: 'José' }), o('o2', { firstName: 'Jose' })], (id) => id, new Map());
     expect(s).toEqual([{ a: 'o1', b: 'o2', reasons: ['Same name and email'] }]);
   });
 
   it('suggests juniors with one name in one category, and leaves the coupon rule unchanged', () => {
     const junior = (id: string, over: Partial<IdentityOrder> = {}) => o(id, { email: '', juniorCategoryIds: ['cat-a'], ...over });
-    const pairs = (orders: IdentityOrder[], dismissed = new Set<string>()) => suggestMatches(orders, (id) => id, dismissed);
+    const pairs = (orders: IdentityOrder[], dismissed = new Map<string, string[] | null>()) => suggestMatches(orders, (id) => id, dismissed);
     const both = [junior('o1'), junior('o2', { firstName: 'PAT', juniorCategoryIds: ['cat-b', 'cat-a'] })];
     expect(pairs(both)).toEqual([{ a: 'o1', b: 'o2', reasons: [SAME_JUNIOR_NAME] }]);
-    expect(pairs(both, new Set([pairKey('o1', 'o2')]))).toEqual([]);
+    expect(pairs(both, new Map([[pairKey('o1', 'o2'), [SAME_JUNIOR_NAME]]]))).toEqual([]);
     expect(sameRiderReasons(both[0], both[1])).toEqual([]);
     // Another name, another category, or an adult with the same name is not suggested.
     for (const other of [{ firstName: 'Sam' }, { juniorCategoryIds: ['cat-b'] }, { juniorCategoryIds: [] }]) expect(pairs([junior('o1'), junior('o2', other)])).toEqual([]);
@@ -39,8 +39,19 @@ describe('same-rider suggestions', () => {
 
   it('skips pairs already linked or dismissed', () => {
     const orders = [o('o1'), o('o2'), o('o3')];
-    const s = suggestMatches(orders, (id) => (id === 'o2' ? 'o1' : id), new Set([pairKey('o3', 'o1')]));
+    const s = suggestMatches(orders, (id) => (id === 'o2' ? 'o1' : id), new Map([[pairKey('o3', 'o1'), ['Same name and email']]]));
     expect(s.map((x) => [x.a, x.b])).toEqual([['o2', 'o3']]);
+  });
+
+  it('suggests a dismissed pair again only when a reason the organizer did not see appears', () => {
+    const key = pairKey('o1', 'o2');
+    const licensed = [o('o1', { licenseNumber: 'DEMO-1' }), o('o2', { licenseNumber: 'DEMO-1' })];
+    const pairs = (orders: IdentityOrder[], seen: string[] | null) => suggestMatches(orders, (id) => id, new Map([[key, seen]]));
+    expect(pairs(licensed, ['Same name and email'])).toEqual([{ a: 'o1', b: 'o2', reasons: ['Same license number', 'Same name and email'], dismissedBefore: true }]);
+    expect(pairs(licensed, ['Same name and email', 'Same license number'])).toEqual([]);
+    // Losing a reason is not new evidence, and an older dismissal without recorded reasons stays hidden.
+    expect(pairs([o('o1'), o('o2')], ['Same license number', 'Same name and email'])).toEqual([]);
+    expect(pairs(licensed, null)).toEqual([]);
   });
 });
 
@@ -280,6 +291,28 @@ describe('rider identity API', () => {
     expect(now.suggestions).toEqual([expect.objectContaining({ a, b, reasons: ['Same name and email'] })]);
     expect((await post('link', shownPair(b, a, ['Same name and email']))).statusCode).toBe(200);
     expect((await overview()).groups).toHaveLength(1);
+  });
+
+  it('lists a dismissed pair again when the license numbers later match, and remembers every reason seen', async () => {
+    const { app, buy, overview, post } = await setup();
+    const a = await buy('RR-M35-34');
+    const b = await buy('CR-M35-34', {}, { ...RIDER, licenseNumber: 'DEMO-901' });
+    const correct = async (changes: Record<string, string>) => {
+      const res = await app.inject({ method: 'POST', url: `/api/orders/${b}/rider-corrections`, payload: { changes, reason: 'Fictional correction' } });
+      expect(res.statusCode, res.body).toBe(200);
+    };
+    const suggested = async () => (await overview()).suggestions.map((s) => s.reasons);
+    expect((await post('dismiss', shownPair(a, b, ['Same name and email']))).statusCode).toBe(200);
+    expect(await suggested()).toEqual([]);
+
+    await correct({ licenseNumber: 'demo 900', email: 'other@example.test' });
+    expect((await overview()).suggestions).toEqual([expect.objectContaining({ a, b, reasons: ['Same license number'], dismissedBefore: true })]);
+    expect((await post('dismiss', shownPair(a, b, ['Same license number']))).statusCode).toBe(200);
+    expect(await suggested()).toEqual([]);
+
+    // Both reasons have now been seen, so holding together they add nothing new.
+    await correct({ email: RIDER.email });
+    expect(await suggested()).toEqual([]);
   });
 
   it('unlinks a rider back into separate orders', async () => {

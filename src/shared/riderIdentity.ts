@@ -27,6 +27,8 @@ export interface MatchSuggestion {
   a: string;
   b: string;
   reasons: string[];
+  /** The organizer marked this pair as different riders, and a reason they had not seen appeared since. */
+  dismissedBefore?: true;
 }
 
 /** License number as compared between orders: case, spaces, and hyphens do not matter. */
@@ -69,18 +71,22 @@ export interface ShownPair {
 
 /**
  * Likely same-rider pairs (see `sameRiderReasons`), and juniors with one name in one category (see `SAME_JUNIOR_NAME`).
- * Pairs already in one rider (same key) or dismissed by the organizer are skipped.
+ * Pairs already in one rider (same key) are skipped. So is a pair the organizer dismissed, until a reason they did not see appears;
+ * `dismissed` holds the reasons seen for each pair key, or null when a dismissal did not record them.
  */
-export function suggestMatches(orders: readonly IdentityOrder[], keyOf: (orderId: string) => string, dismissed: ReadonlySet<string>): MatchSuggestion[] {
+export function suggestMatches(orders: readonly IdentityOrder[], keyOf: (orderId: string) => string, dismissed: ReadonlyMap<string, readonly string[] | null>): MatchSuggestion[] {
   const out: MatchSuggestion[] = [];
   const sorted = [...orders].sort((x, y) => x.createdAt.localeCompare(y.createdAt) || x.id.localeCompare(y.id));
   for (let i = 0; i < sorted.length; i++) {
     for (let j = i + 1; j < sorted.length; j++) {
       const a = sorted[i];
       const b = sorted[j];
-      if (keyOf(a.id) === keyOf(b.id) || dismissed.has(pairKey(a.id, b.id))) continue;
+      if (keyOf(a.id) === keyOf(b.id)) continue;
       const reasons = matchReasons(a, b);
-      if (reasons.length > 0) out.push({ a: a.id, b: b.id, reasons });
+      if (reasons.length === 0) continue;
+      const seen = dismissed.get(pairKey(a.id, b.id));
+      if (seen === null || (seen && reasons.every((r) => seen.includes(r)))) continue;
+      out.push({ a: a.id, b: b.id, reasons, ...(seen ? { dismissedBefore: true as const } : {}) });
     }
   }
   return out;

@@ -52,6 +52,7 @@ export function SameRider({ eventId, refreshKey, onChanged }: { eventId: string;
                   <li key={o.orderId}>{who(o)}</li>
                 ))}
               </ul>
+              {s.dismissedBefore && <p className="small">These orders were marked as different riders before. They are listed again because a new match appeared.</p>}
               {s.reasons.includes(SAME_JUNIOR_NAME) && (
                 <p className="small">Check with both guardians. {juniorAdvice(s.orders)}</p>
               )}
