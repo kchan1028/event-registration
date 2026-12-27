@@ -100,17 +100,6 @@ export function App() {
       const next = parseHash(hash);
       return leavesUnsavedWork(next.page === 'event' ? next.eventId : undefined);
     };
-    /** Saves the open edits, then asks if any would still be lost. `target` is read again: it can change during the wait. */
-    const mayLeave = async (target: () => string) => {
-      asking = true;
-      let outcome = await saveBeforeLeaving();
-      // An edit made while that save was on its way needs a save of its own.
-      while (outcome === 'saved' && leaving(target())) outcome = await saveBeforeLeaving();
-      asking = false;
-      return !leaving(target()) || window.confirm(outcome === 'pending'
-        ? 'Your latest changes to this event are still being saved, and may not finish. Leave this page anyway?'
-        : 'Your latest changes to this event are not saved. Leave this page and lose them?');
-    };
     /** Returns the address bar to the editor's own history entry, so Back and Forward still work as before. */
     const stay = () => {
       // Going back and then to a typed address while the save was pending drops that entry, so it gets a new one.
@@ -118,28 +107,43 @@ export function App() {
       else if (position !== shown.position) window.history.go(shown.position - position);
     };
     // A link is checked before it is followed: following it would drop the pages ahead of this one in the history.
+    // Until then its address waits here. The last place asked for wins, whether by link, Back or typed address.
+    let link: string | null = null;
     let agreed: string | null = null;
-    const onClick = async (e: MouseEvent) => {
-      const link = e.target instanceof Element ? e.target.closest('a') : null;
-      const hash = link?.getAttribute('href');
-      if (!link || !hash?.startsWith('#') || (link.target && link.target !== '_self') || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || !leaving(hash)) return;
-      e.preventDefault();
-      if (asking) return;
-      if (!(await mayLeave(() => hash))) return stay();
-      // Back during the wait may have reached the same page already.
-      if (window.location.hash === hash) return show();
-      agreed = hash;
-      window.location.hash = hash;
+    const wanted = () => link ?? window.location.hash;
+    /** Saves the open edits, asks if any would still be lost, then goes to the wanted page or stays. */
+    const settle = async () => {
+      asking = true;
+      let outcome = await saveBeforeLeaving();
+      // An edit made while that save was on its way needs a save of its own.
+      while (outcome === 'saved' && leaving(wanted())) outcome = await saveBeforeLeaving();
+      asking = false;
+      const target = wanted();
+      link = null;
+      if (leaving(target) && !window.confirm(outcome === 'pending'
+        ? 'Your latest changes to this event are still being saved, and may not finish. Leave this page anyway?'
+        : 'Your latest changes to this event are not saved. Leave this page and lose them?')) return stay();
+      if (target === window.location.hash) return show();
+      agreed = target;
+      window.location.hash = target;
     };
-    const onHash = async () => {
+    const onClick = (e: MouseEvent) => {
+      const anchor = e.target instanceof Element ? e.target.closest('a') : null;
+      const hash = anchor?.getAttribute('href');
+      if (!anchor || !hash?.startsWith('#') || (anchor.target && anchor.target !== '_self') || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || !leaving(hash)) return;
+      e.preventDefault();
+      link = hash;
+      if (!asking) void settle();
+    };
+    const onHash = () => {
       const entry = historyPosition(position);
       position = entry.position;
       if (entry.added && position <= shown.position) shown.replaced = true;
-      if (asking) return;
       const already = agreed === window.location.hash;
       agreed = null;
-      if (already || !leaving(window.location.hash) || (await mayLeave(() => window.location.hash))) return show();
-      stay();
+      link = null;
+      if (already || !leaving(window.location.hash)) return show();
+      if (!asking) void settle();
     };
     document.addEventListener('click', onClick, true);
     window.addEventListener('hashchange', onHash);

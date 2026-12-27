@@ -190,3 +190,21 @@ test('staying works after a link and then Back during a slow save', async ({ pag
   await expect(page.locator('.save')).toHaveText('All changes saved');
   expect(asked).toBe(1);
 });
+
+test('another page of the event chosen during a slow save replaces the link followed before it', async ({ page }) => {
+  const { url, venue } = await openSetup(page);
+  const pools = url.replace('/setup', '/pools');
+  page.on('dialog', (dialog) => { throw new Error(`Unexpected question: ${dialog.message()}`); });
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route('**/api/events/*/config', async (route) => { await held; await route.continue(); });
+  await page.getByLabel('Venue').fill('Slow Park');
+  await page.getByRole('link', { name: 'CycleReg, back to organizations' }).click();
+  await page.evaluate((hash) => { window.location.hash = hash; }, pools);
+  await expect(page.getByRole('heading', { name: 'Shared capacity pools' })).toBeVisible();
+  release();
+  await expect(page.locator('.save')).toHaveText('All changes saved');
+  await expect(page.getByRole('heading', { name: 'Shared capacity pools' })).toBeVisible();
+  expect(new URL(page.url()).hash).toBe(pools);
+  expect(await venue()).toBe('Slow Park');
+});
