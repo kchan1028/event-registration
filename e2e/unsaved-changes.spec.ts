@@ -225,7 +225,8 @@ test('agreeing to leave asks once and closes the editor before anything else can
   await page.getByRole('link', { name: 'CycleReg, back to organizations' }).click();
   await expect(page.getByRole('heading', { name: 'Your organizations' })).toBeVisible();
   expect(asked).toBe(1);
-  expect(await page.evaluate(() => (window as unknown as { editorLeft?: boolean }).editorLeft)).toBe(false);
+  // The browser can report the new address a moment after the page has changed.
+  await expect.poll(() => page.evaluate(() => (window as unknown as { editorLeft?: boolean }).editorLeft)).toBe(false);
 });
 
 test('a field corrected while its save is being refused is saved before leaving, without a question', async ({ page }) => {
