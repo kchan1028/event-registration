@@ -19,6 +19,7 @@ import { Registrations } from './Registrations';
 import { CsvImport } from './CsvImport';
 import { dayHue, Icon, Pending, ThemeToggle } from './ui';
 import { AccountMenu } from './auth';
+import { saveProblem } from './saveProblem';
 import { formatMonthDay } from './format';
 import { can, ROLE_LABELS, type Role } from '../shared/roles';
 
@@ -113,7 +114,7 @@ function useDraft(eventId: string) {
       .catch((e: ApiError) => {
         const conflict = e.status === 409 && typeof e.details === 'object' && e.details !== null && 'currentRevision' in e.details;
         setSaveState(conflict ? 'conflict' : 'error');
-        setSaveError(e.message);
+        setSaveError((!conflict && saveProblem(e.details, cfg)) || e.message);
       });
     inflight.current = p.finally(() => {
       inflight.current = null;

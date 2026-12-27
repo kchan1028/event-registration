@@ -1044,9 +1044,7 @@ fieldset {
 }
 .save__detail {
   max-width: 340px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .workspace {
@@ -3268,8 +3266,11 @@ fieldset:disabled .field label {
   .topbar__actions {
     margin-left: auto;
   }
+  .save {
+    flex-wrap: wrap;
+  }
   .save__detail {
-    display: none;
+    max-width: 100%;
   }
   .app {
     height: auto;

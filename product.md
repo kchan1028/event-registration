@@ -106,7 +106,7 @@ Racing age uses the governing body's approved discipline/season rule, not an ass
 6. Preview the rider-facing schedule and simulate representative rider profiles, including riders eligible for multiple races.
 7. Review validation errors and warnings, then publish a versioned configuration.
 
-The schedule table must show category, eligibility summary, start/staging time, distance or duration, price, category cap, shared-field usage, and status. Drafts autosave. Duplicate category and copy-day actions generate new IDs and require review of inherited times, prices, rules, and capacity links. Bulk changes show a before/after preview. Status: duplicate, copy-day, and bulk edit with preview are Implemented in the local build (see [roadmap.md](roadmap.md#category-builder-milestone)). Per-category rider questions, waiver addenda, and bib ranges are Implemented too.
+The schedule table must show category, eligibility summary, start/staging time, distance or duration, price, category cap, shared-field usage, and status. Drafts autosave. When a save is refused, the page names the field and the reason. Duplicate category and copy-day actions generate new IDs and require review of inherited times, prices, rules, and capacity links. Bulk changes show a before/after preview. Status: duplicate, copy-day, and bulk edit with preview are Implemented in the local build (see [roadmap.md](roadmap.md#category-builder-milestone)). Per-category rider questions, waiver addenda, and bib ranges are Implemented too.
 
 In the event editor a number or dollar is saved when the person leaves the field, not while they type. Number and dollar fields never keep part of an invalid entry: the field holds its earlier value, leaves the typed text in place and says what to enter.
 
