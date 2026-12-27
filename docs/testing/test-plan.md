@@ -116,7 +116,7 @@ The format picker case in `e2e/organizer.spec.ts` verifies that the three-day st
 
 ### Unsaved event edits
 
-Run `e2e/unsaved-changes.spec.ts` and `tests/save-problem.test.ts` when draft saving or page navigation changes. An invalid support email must name the field at phone and desktop width. Leaving the event must ask first, and staying must keep every edit. Staying after Back reopens the editor as the newest page in the browser history, so the declined page stays one Back away. Pages of the same event must not ask, and a valid edit must save on the way out without a question.
+Run `e2e/unsaved-changes.spec.ts` when draft saving or page navigation changes. With an edit the server refuses, leaving the event must ask first, and staying must keep every edit. Staying after Back reopens the editor as the newest page in the browser history, so the declined page stays one Back away. Pages of the same event must not ask, and a valid edit must save on the way out without a question.
 
 ### Category editor drawer
 

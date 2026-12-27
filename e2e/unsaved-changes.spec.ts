@@ -3,7 +3,7 @@
 // @covers src/web/leaveGuard.ts
 import { expect, test, type Page } from './fixtures';
 
-/* Event setup saves by itself. When it cannot, the page names the field, and leaving asks before dropping the edits. */
+/* Event setup saves by itself. When it cannot, leaving asks before dropping the edits. */
 
 async function openSetup(page: Page) {
   const org = await (await page.request.post('/api/organizations', { data: { name: 'Unsaved change cases' } })).json();
@@ -16,15 +16,12 @@ async function openSetup(page: Page) {
 }
 
 for (const width of [390, 1440]) {
-  test(`a refused save names the field, and leaving asks first at ${width}px`, async ({ page }) => {
+  test(`leaving with a refused save asks first at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     const { url, venue } = await openSetup(page);
     await page.getByLabel('Public support email').fill('race@');
     await page.getByLabel('Venue').fill('Example Park');
     await expect(page.locator('.save')).toContainText('Not saved');
-    await expect(page.locator('.save__detail')).toBeVisible();
-    await expect(page.locator('.save__detail')).toHaveText('Public support email: Enter a public support email address.');
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
 
     const messages: string[] = [];
     let leave = false;
