@@ -85,6 +85,8 @@ export function TeamPanel({ orgId, orgName }: { orgId: string; orgName: string }
   const [busy, setBusy] = useState(false);
   const [successor, setSuccessor] = useState('');
   const [confirming, setConfirming] = useState(false);
+  /** The owner whose removal waits for a second step: an owner who removes themself cannot undo it. */
+  const [removingOwner, setRemovingOwner] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
@@ -210,12 +212,25 @@ export function TeamPanel({ orgId, orgName }: { orgId: string; orgName: string }
             <li key={`${m.accountId}-${m.role}`}>
               <span className="team__email">{m.email}</span>
               <span className="tag">{ROLE_LABELS[m.role]}</span>
-              <button className="link-btn" type="button" disabled={busy} onClick={() => run(() => api.removeMember(orgId, m.email, m.role, m.revision))}>
-                Remove<span className="sr-only">
-                  {' '}
-                  {ROLE_LABELS[m.role]} role from {m.email}
-                </span>
-              </button>
+              {removingOwner === m.accountId && m.role === 'owner' ? (
+                <div className="team__confirm" role="group" aria-label={`Confirm removing the Owner role from ${m.email}`}>
+                  <span className="small">They lose control of this organization. Only another owner can give the role back.</span>
+                  <button className="btn btn--secondary btn--small" type="button" disabled={busy} onClick={() => run(() => api.removeMember(orgId, m.email, m.role, m.revision)).then(() => setRemovingOwner(null))}>
+                    Remove Owner role
+                  </button>
+                  {/* The Remove button that had focus is gone, so focus moves to the safe choice. */}
+                  <button className="link-btn" type="button" autoFocus disabled={busy} onClick={() => setRemovingOwner(null)}>
+                    Keep
+                  </button>
+                </div>
+              ) : (
+                <button className="link-btn" type="button" disabled={busy} onClick={() => (m.role === 'owner' ? setRemovingOwner(m.accountId) : run(() => api.removeMember(orgId, m.email, m.role, m.revision)))}>
+                  Remove<span className="sr-only">
+                    {' '}
+                    {ROLE_LABELS[m.role]} role from {m.email}
+                  </span>
+                </button>
+              )}
             </li>
           ))}
           {list.invitations.map((i) => {
