@@ -22,8 +22,8 @@ async function setup() {
 it('knows which dates and time zones exist', () => {
   for (const date of ['2028-02-29', '2027-12-31']) expect(isRealDate(date), date).toBe(true);
   for (const date of ['2027-02-29', '2027-02-30', '2027-04-31', '2027-13-01', '2027-00-10', '2027-01-00', '0000-01-01', '2027-1-1', '']) expect(isRealDate(date), date).toBe(false);
-  for (const zone of ['America/Los_Angeles', 'America/Argentina/Buenos_Aires', 'UTC']) expect(isTimeZone(zone), zone).toBe(true);
-  for (const zone of ['Mars/Olympus', '+05:00', 'America/Los_Angeles ', '']) expect(isTimeZone(zone), zone).toBe(false);
+  for (const zone of ['America/Los_Angeles', 'America/Argentina/Buenos_Aires', 'UTC', 'EST5EDT', 'PST8PDT', 'Etc/GMT+8']) expect(isTimeZone(zone), zone).toBe(true);
+  for (const zone of ['Mars/Olympus', '+05:00', '-08:00', '0800', 'America/Los_Angeles ', '']) expect(isTimeZone(zone), zone).toBe(false);
 });
 
 it('refuses a new event on a date or in a time zone that does not exist', async () => {

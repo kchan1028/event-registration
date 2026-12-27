@@ -11,7 +11,7 @@ export function isRealDate(value: string): boolean {
 
 /** Whether the text is a named time zone, such as America/Los_Angeles. An offset such as +05:00 is not. */
 export function isTimeZone(value: string): boolean {
-  if (!/^[A-Za-z_]+(?:\/[A-Za-z0-9_+.-]+)*$/.test(value)) return false;
+  if (!/^[A-Za-z]/.test(value)) return false;
   try {
     new Intl.DateTimeFormat('en', { timeZone: value });
     return true;
