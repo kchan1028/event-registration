@@ -138,6 +138,9 @@ test('staying works after Back and then another link during a slow save', async 
   expect(await page.evaluate(() => (window as unknown as { sameLoad?: boolean }).sameLoad)).toBe(true);
   release();
   await expect(page.locator('.save')).toHaveText('All changes saved');
+  // The refused page is not left behind Back.
+  await page.goBack();
+  await expect(page.getByRole('heading', { name: 'Your organizations' })).toBeVisible();
 });
 
 test('an edit made while the leaving save is pending is saved too', async ({ page }) => {
@@ -206,5 +209,21 @@ test('another page of the event chosen during a slow save replaces the link foll
   await expect(page.locator('.save')).toHaveText('All changes saved');
   await expect(page.getByRole('heading', { name: 'Shared capacity pools' })).toBeVisible();
   expect(new URL(page.url()).hash).toBe(pools);
+  expect(await venue()).toBe('Slow Park');
+});
+
+test('choosing the page already shown cancels a link still waiting for the save', async ({ page }) => {
+  const { url, venue } = await openSetup(page);
+  page.on('dialog', (dialog) => { throw new Error(`Unexpected question: ${dialog.message()}`); });
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route('**/api/events/*/config', async (route) => { await held; await route.continue(); });
+  await page.getByLabel('Venue').fill('Slow Park');
+  await page.getByRole('link', { name: 'CycleReg, back to organizations' }).click();
+  await page.locator(`a[href="${url}"]`).first().click();
+  release();
+  await expect(page.locator('.save')).toHaveText('All changes saved');
+  await expect(page.getByLabel('Venue')).toHaveValue('Slow Park');
+  expect(new URL(page.url()).hash).toBe(url);
   expect(await venue()).toBe('Slow Park');
 });

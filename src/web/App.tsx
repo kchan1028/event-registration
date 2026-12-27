@@ -100,11 +100,18 @@ export function App() {
       const next = parseHash(hash);
       return leavesUnsavedWork(next.page === 'event' ? next.eventId : undefined);
     };
+    /** Going back and then to a typed address while a save is pending drops the editor's history entry: it takes that place again. */
+    let restoring = false;
+    const restore = () => {
+      restoring = false;
+      window.history.replaceState(window.history.state, '', shown.hash);
+      show();
+    };
     /** Returns the address bar to the editor's own history entry, so Back and Forward still work as before. */
     const stay = () => {
-      // Going back and then to a typed address while the save was pending drops that entry, so it gets a new one.
-      if (shown.replaced) window.location.hash = shown.hash;
-      else if (position !== shown.position) window.history.go(shown.position - position);
+      if (shown.replaced && position <= shown.position) return restore();
+      restoring = shown.replaced;
+      if (position !== shown.position) window.history.go(shown.position - position);
     };
     // A link is checked before it is followed: following it would drop the pages ahead of this one in the history.
     // Until then its address waits here. The last place asked for wins, whether by link, Back or typed address.
@@ -130,7 +137,12 @@ export function App() {
     const onClick = (e: MouseEvent) => {
       const anchor = e.target instanceof Element ? e.target.closest('a') : null;
       const hash = anchor?.getAttribute('href');
-      if (!anchor || !hash?.startsWith('#') || (anchor.target && anchor.target !== '_self') || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || !leaving(hash)) return;
+      if (!anchor || !hash?.startsWith('#') || (anchor.target && anchor.target !== '_self') || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      if (!leaving(hash)) {
+        // A link within the event is the newer choice, even to the page already shown, which changes no address.
+        link = null;
+        return;
+      }
       e.preventDefault();
       link = hash;
       if (!asking) void settle();
@@ -139,6 +151,8 @@ export function App() {
       const entry = historyPosition(position);
       position = entry.position;
       if (entry.added && position <= shown.position) shown.replaced = true;
+      if (restoring && position === shown.position) return restore();
+      restoring = false;
       const already = agreed === window.location.hash;
       agreed = null;
       link = null;

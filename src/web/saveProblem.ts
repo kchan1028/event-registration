@@ -16,6 +16,37 @@ const SECTIONS: Record<string, string> = {
   capacityPools: 'Shared capacity pools',
 };
 
+/** Labels of the text fields inside races, categories and the other lists and settings. */
+const FIELDS: Record<string, string> = {
+  name: 'name',
+  label: 'label',
+  course: 'course',
+  timingCode: 'timing code',
+  description: 'description for riders',
+  prizeText: 'prize or purse text',
+  code: 'code',
+  title: 'title',
+  text: 'text',
+  options: 'answers to choose from',
+  source: 'source',
+  platformFeeLabel: 'platform fee label',
+  processingFeeLabel: 'processing fee label',
+  refundPolicy: 'other refund notes',
+  waiverText: 'waiver text',
+  waiverVersion: 'waiver version',
+};
+/** Parts of a category that hold fields of their own, so "title" says what it is the title of. */
+const GROUPS: Record<string, string> = { addendum: 'addendum', questions: 'question', classifications: 'classification', eligibility: 'eligibility' };
+
+/** The field at the end of a path, in words: "addendum title" for `addendum.title`. A field not listed above is spelled out from its key. */
+function field(keys: string[]): string {
+  const named = keys.filter((k) => !/^\d+$/.test(k));
+  const last = named.pop();
+  if (!last) return '';
+  const group = named.map((k) => GROUPS[k]).find(Boolean);
+  return `${group ? `${group} ` : ''}${FIELDS[last] ?? last.replace(/([A-Z])/g, ' $1').toLowerCase()}`;
+}
+
 /** The server's validation messages for a length limit, in plain words. Other messages are already sentences. */
 function plain(message: string): string {
   const long = /^Too big: expected string to have <=(\d+) characters$/.exec(message);
@@ -26,11 +57,13 @@ function plain(message: string): string {
 
 function place(path: string, config: EventConfig): string {
   // The save request carries the schedule under `config`.
-  const [, section, key] = path.split('.');
+  const [, section, key, ...inside] = path.split('.');
   if (section === 'event') return EVENT_FIELDS[key] ?? 'Event details';
   const list = section === 'categories' ? config.categories : section === 'races' ? config.races : section === 'startGroups' ? config.startGroups : null;
   const name = list?.[Number(key)]?.name.trim().slice(0, 60);
-  return name || (SECTIONS[section] ?? 'Event setup');
+  const where = name || (SECTIONS[section] ?? 'Event setup');
+  const what = field([key ?? '', ...inside].filter(Boolean));
+  return what ? `${where}, ${what}` : where;
 }
 
 /** Which field stopped the save and why, for a refusal that lists the invalid fields. Null for any other refusal. */
