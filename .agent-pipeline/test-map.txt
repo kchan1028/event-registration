@@ -286,4 +286,5 @@ src/web/registrations/WithdrawalRequests.tsx=e2e/withdrawal-policy-wording.spec.
 src/web/registrations/WithdrawalRequests.tsx=e2e/withdrawal-requests-queue.spec.ts
 src/web/saveProblem.ts=e2e/refused-save.spec.ts
 src/web/styles.css=e2e/preset-picker.spec.ts
+src/web/styles.css=e2e/refused-save.spec.ts
 src/web/styles.css=e2e/registration-filters.spec.ts
