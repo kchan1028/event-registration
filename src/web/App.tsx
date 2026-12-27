@@ -95,31 +95,52 @@ export function App() {
       shown = { position, hash: window.location.hash, replaced: false };
       setRoute(parseHash(window.location.hash));
     };
-    /** Whether the page now in the address bar would drop edits the open event editor has not saved. */
-    const leaving = () => {
-      const next = parseHash(window.location.hash);
+    /** Whether going to `hash` would drop edits the open event editor has not saved. */
+    const leaving = (hash: string) => {
+      const next = parseHash(hash);
       return leavesUnsavedWork(next.page === 'event' ? next.eventId : undefined);
+    };
+    /** Saves the open edits, then asks if any would still be lost. `target` is read again: it can change during the wait. */
+    const mayLeave = async (target: () => string) => {
+      asking = true;
+      let outcome = await saveBeforeLeaving();
+      // An edit made while that save was on its way needs a save of its own.
+      while (outcome === 'saved' && leaving(target())) outcome = await saveBeforeLeaving();
+      asking = false;
+      return !leaving(target()) || window.confirm(outcome === 'pending'
+        ? 'Your latest changes to this event are still being saved, and may not finish. Leave this page anyway?'
+        : 'Your latest changes to this event are not saved. Leave this page and lose them?');
+    };
+    // A link is checked before it is followed: following it would drop the pages ahead of this one in the history.
+    let agreed: string | null = null;
+    const onClick = async (e: MouseEvent) => {
+      const link = e.target instanceof Element ? e.target.closest('a') : null;
+      const hash = link?.getAttribute('href');
+      if (!link || !hash?.startsWith('#') || (link.target && link.target !== '_self') || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || !leaving(hash)) return;
+      e.preventDefault();
+      if (asking || !(await mayLeave(() => hash))) return;
+      agreed = hash;
+      window.location.hash = hash;
     };
     const onHash = async () => {
       const entry = historyPosition(position);
       position = entry.position;
       if (entry.added && position <= shown.position) shown.replaced = true;
       if (asking) return;
-      if (!leaving()) return show();
-      asking = true;
-      const outcome = await saveBeforeLeaving();
-      asking = false;
-      const question = outcome === 'pending'
-        ? 'Your latest changes to this event are still being saved, and may not finish. Leave this page anyway?'
-        : 'Your latest changes to this event are not saved. Leave this page and lose them?';
-      if (outcome === 'saved' || !leaving() || window.confirm(question)) return show();
+      const already = agreed === window.location.hash;
+      agreed = null;
+      if (already || !leaving(window.location.hash) || (await mayLeave(() => window.location.hash))) return show();
       // Stay: step back to the editor's own history entry, so Back and Forward still work as before.
-      // Going back and then following a link while the save was pending drops that entry, so it gets a new one.
+      // Going back and then to a typed address while the save was pending drops that entry, so it gets a new one.
       if (shown.replaced) window.location.hash = shown.hash;
       else window.history.go(shown.position - position);
     };
+    document.addEventListener('click', onClick, true);
     window.addEventListener('hashchange', onHash);
-    return () => window.removeEventListener('hashchange', onHash);
+    return () => {
+      document.removeEventListener('click', onClick, true);
+      window.removeEventListener('hashchange', onHash);
+    };
   }, []);
 
   const kiosk = kioskEventId();

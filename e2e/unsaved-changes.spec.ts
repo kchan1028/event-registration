@@ -139,3 +139,35 @@ test('staying works after Back and then another link during a slow save', async 
   release();
   await expect(page.locator('.save')).toHaveText('All changes saved');
 });
+
+test('an edit made while the leaving save is pending is saved too', async ({ page }) => {
+  const { venue } = await openSetup(page);
+  page.on('dialog', (dialog) => { throw new Error(`Unexpected question: ${dialog.message()}`); });
+  let release = () => {};
+  let sent = 0;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route('**/api/events/*/config', async (route) => { sent += 1; await held; await route.continue(); });
+  await page.getByLabel('Venue').fill('First Park');
+  await page.getByRole('link', { name: 'CycleReg, back to organizations' }).click();
+  await expect.poll(() => sent).toBe(1);
+  await page.getByLabel('Venue').fill('Second Park');
+  release();
+  await expect(page.getByRole('heading', { name: 'Your organizations' })).toBeVisible();
+  expect(await venue()).toBe('Second Park');
+});
+
+test('staying after a link keeps the pages ahead in the history', async ({ page }) => {
+  const { url } = await openSetup(page);
+  await page.evaluate((hash) => { window.location.hash = hash; }, url.replace('/setup', '/pools'));
+  await expect(page.getByRole('heading', { name: 'Shared capacity pools' })).toBeVisible();
+  await page.goBack();
+  await page.getByLabel('Public support email').fill('race@');
+  await expect(page.locator('.save')).toContainText('Not saved');
+  let asked = 0;
+  page.on('dialog', async (dialog) => { asked += 1; await dialog.dismiss(); });
+  await page.getByRole('link', { name: 'CycleReg, back to organizations' }).click();
+  await expect.poll(() => asked).toBe(1);
+  expect(new URL(page.url()).hash).toBe(url);
+  await page.goForward();
+  await expect(page.getByRole('heading', { name: 'Shared capacity pools' })).toBeVisible();
+});
