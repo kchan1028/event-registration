@@ -2,7 +2,8 @@
 // @covers src/shared/coupons.ts
 // @covers src/server/app.ts
 import pg from 'pg';
-import { expect, test, type APIRequestContext } from './fixtures';
+import type { APIRequestContext } from '@playwright/test';
+import { expect, test } from './fixtures';
 
 /* A date or time zone that does not exist is refused when someone sends it.
  * A draft already stored with one still opens, so the date can be corrected.
