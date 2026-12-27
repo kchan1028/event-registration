@@ -16,6 +16,11 @@ async function storedEvent(page: Page, eventId: string) {
   return (await (await page.request.get(`/api/events/${eventId}`)).json()).config.event as { name: string; supportEmail?: string };
 }
 
+async function storedDraft(page: Page, eventId: string) {
+  const body = await (await page.request.get(`/api/events/${eventId}`)).json();
+  return body as { revision: number; config: { event: { name: string; venue: string }; races: { course: string }[] } };
+}
+
 for (const width of [390, 1440]) {
   test(`a refused save names the field and the reason at ${width}px`, { tag: '@smoke' }, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
@@ -80,4 +85,37 @@ test('two refused fields name the first and how many remain', async ({ page }) =
     const stored = await storedEvent(page, event.id);
     return `${stored.name}|${stored.supportEmail}`;
   }).toBe('Named again|race@example.test');
+});
+
+test('a course past its limit names the race and the length', async ({ page }) => {
+  const event = await openSetup(page);
+  const course = page.getByLabel('Course for Criterium');
+  // The box stops at 200 characters. The server is what refuses a longer course, so this drops that stop.
+  await course.evaluate((el) => el.removeAttribute('maxLength'));
+  await course.fill('x'.repeat(201));
+  const detail = page.locator('.save__detail');
+  await expect(detail).toHaveText('Criterium, course: Use 200 characters or fewer.');
+  await expect.poll(async () => (await storedDraft(page, event.id)).config.races[0].course).toBe('');
+
+  await course.fill('Hill loop');
+  await expect(page.locator('.save')).toHaveText('All changes saved');
+  await expect.poll(async () => (await storedDraft(page, event.id)).config.races[0].course).toBe('Hill loop');
+});
+
+test('a save from somewhere else stays a reload notice', { tag: '@smoke' }, async ({ page }) => {
+  const event = await openSetup(page);
+  await expect(page.locator('.save')).toHaveText('All changes saved');
+  const current = await storedDraft(page, event.id);
+  current.config.event.venue = 'Other tab park';
+  expect((await page.request.put(`/api/events/${event.id}/config`, { data: { revision: current.revision, config: current.config } })).status()).toBe(200);
+
+  await page.getByLabel('Event name', { exact: true }).fill('This tab');
+  const save = page.locator('.save');
+  await expect(save).toContainText('Changed elsewhere');
+  await expect(save.locator('.save__detail')).toHaveText('This event was changed somewhere else. Reload to see the latest version before saving again.');
+  await expect(save.getByRole('button', { name: 'Reload' })).toBeVisible();
+  await expect.poll(async () => {
+    const stored = await storedDraft(page, event.id);
+    return `${stored.config.event.name}|${stored.config.event.venue}`;
+  }).toBe('Refused saves|Other tab park');
 });
