@@ -3,7 +3,7 @@ import { E2E_ORGANIZER, expect, test } from './fixtures';
 
 /* An owner who removes the Owner role from themself cannot undo it, so removing an owner takes a second step. */
 
-test('removing an owner asks first, and other roles do not', async ({ page }) => {
+test('removing an owner asks first, and other roles do not', { tag: '@smoke' }, async ({ page }) => {
   const other = 'second.owner@example.test';
   const org = await (await page.request.post('/api/organizations', { data: { name: 'Owner removal cases' } })).json();
   const add = (role: string) => page.request.post(`/api/organizations/${org.id}/members`, { data: { email: other, role } });
@@ -35,6 +35,30 @@ test('removing an owner asks first, and other roles do not', async ({ page }) =>
   // A role taken away and given back while the question is open is a new grant, so the question closes.
   await remove.click();
   await expect(confirm).toBeVisible();
+
+  // A refresh that adds someone else leaves this grant's question open.
+  const volunteer = 'volunteer@example.test';
+  expect((await page.request.post(`/api/organizations/${org.id}/members`, { data: { email: volunteer, role: 'check_in_volunteer' } })).ok()).toBe(true);
+  const listed = page.waitForResponse((res) => res.url().endsWith(`/api/organizations/${org.id}/members`) && res.request().method() === 'GET' && res.ok());
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await listed;
+  await expect(team.getByText(volunteer, { exact: true })).toBeVisible();
+  await expect(confirm).toBeVisible();
+  await expect(remove).toHaveCount(0);
+  expect(await owners()).toEqual([E2E_ORGANIZER, other].sort());
+
+  // The question follows one owner at a time and removes nobody until Remove Owner role.
+  await team.getByRole('button', { name: `Remove Owner role from ${other}` }).click();
+  await expect(confirm).toHaveCount(0);
+  const confirmOther = team.getByRole('group', { name: `Confirm removing the Owner role from ${other}` });
+  await expect(confirmOther).toBeVisible();
+  await expect(confirmOther.getByRole('button', { name: 'Keep' })).toBeFocused();
+  expect(await owners()).toEqual([E2E_ORGANIZER, other].sort());
+  await confirmOther.getByRole('button', { name: 'Keep' }).click();
+  await expect(team.getByRole('button', { name: `Remove Owner role from ${other}` })).toBeVisible();
+  await remove.click();
+  await expect(confirm).toBeVisible();
+
   const asOther = { Authorization: `Bearer test:${other}` };
   const members = `/api/organizations/${org.id}/members`;
   const mine = (await (await page.request.get(members, { headers: asOther })).json()).members.find((m: { email: string; role: string }) => m.email === E2E_ORGANIZER && m.role === 'owner');
