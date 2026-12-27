@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
 import { useTheme } from './theme';
 import { downloadFile, type ApiError } from './api';
 
@@ -25,9 +25,115 @@ export function Field({ label, hint, error, children, className, id: fixedId }: 
 }
 
 /**
- * Integer input that keeps the typed text locally and commits only valid
- * values. Empty commits null when allowed.
+ * Text typed into a number field, and the value it stands for. The value is committed when the person leaves the
+ * field, so autosave never stores the "1" on the way to "1,200". `live` commits valid text as it is typed, for forms
+ * that send nothing until they are submitted; text that turns invalid counts as empty there, or as the value the field
+ * was entered with when it cannot be empty.
+ * Invalid text stays in the field, with the reason.
  */
+function useTypedNumber<V extends number | null>({ value, show, parse, commit, live, problem, describedBy }: {
+  value: V;
+  show: (value: V) => string;
+  /** The typed value, or undefined when the text is not one. */
+  parse: (text: string) => V | undefined;
+  commit: (value: V) => void;
+  live?: boolean;
+  problem: string;
+  describedBy?: string;
+}) {
+  const [text, setText] = useState(show(value));
+  const [left, setLeft] = useState(false);
+  const ref = useRef<HTMLInputElement>(null);
+  const own = useRef(value);
+  const entered = useRef(value);
+  const errorId = useId();
+  useEffect(() => {
+    // The value coming back from this field's own commit must not replace what the person is typing.
+    if (value === own.current) return;
+    own.current = value;
+    entered.current = value;
+    setText(show(value));
+    setLeft(false);
+  }, [value]);
+  const keep = (next: V) => {
+    if (next === own.current) return;
+    own.current = next;
+    commit(next);
+  };
+  const settle = () => {
+    const next = parse(text);
+    if (next !== undefined) keep(next);
+  };
+  const waiting = !live && text !== show(value);
+  useEffect(() => {
+    if (!waiting) return;
+    // Some ways out never blur the field: Back, and tapping a control on some phones.
+    // popstate comes before the hashchange that switches the page.
+    const onLeave = (e: Event) => {
+      // Scrolling or pressing elsewhere on the page can leave the person still typing, so only a used control counts.
+      if (e.type === 'click' && !(e.target instanceof Element && e.target.closest('a, button, summary, select, input'))) return;
+      if (e.target === ref.current) return;
+      setLeft(true);
+      settle();
+    };
+    // The person may decide not to close the tab and go on typing, so this asks without committing.
+    const onUnload = (e: BeforeUnloadEvent) => {
+      const next = parse(text);
+      if (next !== undefined && next !== own.current) e.preventDefault();
+    };
+    window.addEventListener('click', onLeave, true);
+    window.addEventListener('popstate', onLeave, true);
+    window.addEventListener('beforeunload', onUnload);
+    return () => {
+      window.removeEventListener('click', onLeave, true);
+      window.removeEventListener('popstate', onLeave, true);
+      window.removeEventListener('beforeunload', onUnload);
+    };
+  });
+  // Escape closes the category editor, and the field with it, without a blur.
+  const onClose = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    onClose.current = waiting ? settle : null;
+  });
+  useEffect(() => () => onClose.current?.(), []);
+  const invalid = parse(text) === undefined;
+  // A form around the field refuses to submit while the text is not a value.
+  useEffect(() => ref.current?.setCustomValidity(invalid ? problem : ''), [invalid, problem]);
+  const showError = invalid && left;
+  return {
+    input: {
+      ref,
+      value: text,
+      'aria-invalid': invalid || undefined,
+      'aria-describedby': [describedBy, showError ? errorId : undefined].filter(Boolean).join(' ') || undefined,
+      onFocus: () => {
+        entered.current = value;
+      },
+      onChange: (e: ChangeEvent<HTMLInputElement>) => {
+        setText(e.target.value);
+        const next = parse(e.target.value);
+        if (!live) return;
+        const empty = parse('');
+        keep(next !== undefined ? next : empty !== undefined ? empty : entered.current);
+      },
+      onBlur: () => {
+        const next = parse(text);
+        setLeft(true);
+        if (next === undefined) return;
+        keep(next);
+        setText(show(next));
+      },
+    },
+    error: showError ? (
+      <span className="field__error" id={errorId} role="alert">
+        {problem}
+        {value !== null && ` Still ${show(value)} until you change it.`}
+      </span>
+    ) : null,
+  };
+}
+
+/** Integer input. Empty commits null when allowed. Commits on leaving the field unless `live` (see useTypedNumber). */
 export function IntInput({
   id,
   value,
@@ -35,6 +141,7 @@ export function IntInput({
   min = 0,
   max = 10000,
   allowEmpty = true,
+  live,
   describedBy,
   ariaLabel,
 }: {
@@ -44,30 +151,29 @@ export function IntInput({
   min?: number;
   max?: number;
   allowEmpty?: boolean;
+  live?: boolean;
   describedBy?: string;
   ariaLabel?: string;
 }) {
-  const [text, setText] = useState(value === null ? '' : String(value));
-  useEffect(() => setText(value === null ? '' : String(value)), [value]);
-  const parsed = text.trim() === '' ? null : Number(text);
-  const invalid = parsed === null ? !allowEmpty : !Number.isInteger(parsed) || parsed < min || parsed > max;
+  const { input, error } = useTypedNumber<number | null>({
+    value,
+    show: (v) => (v === null ? '' : String(v)),
+    parse: (text) => {
+      const t = text.trim();
+      if (t === '') return allowEmpty ? null : undefined;
+      const n = /^\d+$/.test(t) ? Number(t) : NaN;
+      return n >= min && n <= max ? n : undefined;
+    },
+    commit: onCommit,
+    live,
+    problem: `Enter a whole number from ${min} to ${max}, digits only.`,
+    describedBy,
+  });
   return (
-    <input
-      id={id}
-      inputMode="numeric"
-      className="input input--num"
-      value={text}
-      aria-label={ariaLabel}
-      aria-invalid={invalid || undefined}
-      aria-describedby={describedBy}
-      onChange={(e) => {
-        setText(e.target.value);
-        const t = e.target.value.trim();
-        const n = t === '' ? null : Number(t);
-        if (n === null ? allowEmpty : Number.isInteger(n) && n >= min && n <= max) onCommit(n);
-      }}
-      onBlur={() => setText(value === null ? '' : String(value))}
-    />
+    <>
+      <input id={id} inputMode="numeric" className="input input--num" aria-label={ariaLabel} {...input} />
+      {error}
+    </>
   );
 }
 
@@ -82,34 +188,34 @@ export function moneyText(cents: number): string {
   return cents % 100 === 0 ? String(cents / 100) : (cents / 100).toFixed(2);
 }
 
+/** The largest amount the server accepts for a price, fee or discount. */
+const MAX_CENTS = 10_000_00;
+
 /** Dollar input stored as integer cents. With `onClear`, an empty field is allowed and means "no amount". */
-export function MoneyInput({ id, cents, onCommit, onClear, describedBy, ariaLabel }: { id?: string; cents: number | null; onCommit: (c: number) => void; onClear?: () => void; describedBy?: string; ariaLabel?: string }) {
-  const fmt = (c: number | null) => (c === null ? '' : moneyText(c));
-  const [text, setText] = useState(fmt(cents));
-  useEffect(() => setText(fmt(cents)), [cents]);
-  const valid = parseMoney(text) !== null || (!!onClear && text.trim() === '');
+export function MoneyInput({ id, cents, onCommit, onClear, live, describedBy, ariaLabel }: { id?: string; cents: number | null; onCommit: (c: number) => void; onClear?: () => void; live?: boolean; describedBy?: string; ariaLabel?: string }) {
+  const { input, error } = useTypedNumber<number | null>({
+    value: cents,
+    show: (c) => (c === null ? '' : moneyText(c)),
+    parse: (text) => {
+      if (onClear && text.trim() === '') return null;
+      const c = parseMoney(text);
+      return c === null || c > MAX_CENTS ? undefined : c;
+    },
+    commit: (c) => (c === null ? onClear?.() : onCommit(c)),
+    live,
+    problem: 'Enter dollars like 45 or 45.50, up to 10000, without commas.',
+    describedBy,
+  });
   return (
-    <span className="money">
-      <span aria-hidden="true" className="money__sign">
-        $
+    <>
+      <span className="money">
+        <span aria-hidden="true" className="money__sign">
+          $
+        </span>
+        <input id={id} inputMode="decimal" className="input input--num" aria-label={ariaLabel} {...input} />
       </span>
-      <input
-        id={id}
-        inputMode="decimal"
-        className="input input--num"
-        value={text}
-        aria-label={ariaLabel}
-        aria-invalid={!valid || undefined}
-        aria-describedby={describedBy}
-        onChange={(e) => {
-          setText(e.target.value);
-          const c = parseMoney(e.target.value);
-          if (c !== null) onCommit(c);
-          else if (onClear && e.target.value.trim() === '') onClear();
-        }}
-        onBlur={() => setText(fmt(cents))}
-      />
-    </span>
+      {error}
+    </>
   );
 }
 

@@ -63,10 +63,11 @@ test('a time trial keeps each start group between 10 and 300 seconds, and a mass
   const interval = page.getByLabel('Seconds between riders');
   await expect(page.locator('.field__hint', { hasText: '10 to 300' })).toBeVisible();
 
-  // 9 is below the gap this field accepts, so it is not stored and the start group shows no gap.
+  // 9 is below the gap this field accepts, so it is not stored, the field says why, and the start group shows no gap.
   await interval.fill('9');
   await interval.blur();
-  await expect(interval).toHaveValue('');
+  await expect(interval).toHaveValue('9');
+  await expect(interval).toHaveAccessibleDescription(/Enter a whole number from 10 to 300, digits only\./);
   await expect(page.locator('.clip__name').first()).not.toContainText('every');
   await saved(page);
   expect((await (await page.request.get(eventUrl)).json()).config.startGroups[0].intervalSeconds ?? null).toBeNull();
@@ -77,10 +78,11 @@ test('a time trial keeps each start group between 10 and 300 seconds, and a mass
   await saved(page);
   expect((await (await page.request.get(eventUrl)).json()).config.startGroups[0].intervalSeconds).toBe(10);
 
-  // 301 is above the limit, so the field returns to the last accepted gap.
+  // 301 is above the limit, so the last accepted gap stays and the field says so.
   await interval.fill('301');
   await interval.blur();
-  await expect(interval).toHaveValue('10');
+  await expect(interval).toHaveValue('301');
+  await expect(interval).toHaveAccessibleDescription(/Still 10 until you change it\./);
   await expect(page.locator('.clip__name').first()).toContainText('every 10 s');
 
   await interval.fill('300');

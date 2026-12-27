@@ -309,7 +309,7 @@ export function CategoryEditor({ draft, categoryId, onClose, onSelect, drawer = 
         <div className="form-row form-row--tight form-row--start">
           <Field label="Bib range: first" hint="Blank: use the event or day range.">
             {(id, d) => (
-              <IntInput id={id} describedBy={d} value={cat.bibRange?.first ?? null} min={1} max={99999} onCommit={(v) => set((c) => ({ ...c, bibRange: v === null ? null : { first: v, last: c.bibRange?.last ?? v + 99 } }))} />
+              <IntInput id={id} describedBy={d} value={cat.bibRange?.first ?? null} min={1} max={99999} onCommit={(v) => set((c) => ({ ...c, bibRange: v === null ? null : { first: v, last: c.bibRange?.last ?? Math.min(99999, v + 99) } }))} />
             )}
           </Field>
           <Field label="Bib range: last">
@@ -564,7 +564,7 @@ function TestEntries({ draft, categoryId, disabled }: { draft: Draft; categoryId
       <p className="test-entries__title">Add test entries</p>
       <p className="muted small">Test entries have no rider data and no payment. They check that caps and shared limits hold. The counts above also include real registrations and held places.</p>
       <div className="form-row form-row--tight">
-        <IntInput value={count} min={1} max={500} onCommit={setCount} ariaLabel="Number of test entries" />
+        <IntInput live value={count} min={1} max={500} onCommit={setCount} ariaLabel="Number of test entries" />
         <button className="btn btn--secondary btn--small" onClick={run} disabled={busy || disabled || !count}>
           {busy ? 'Adding…' : 'Add test entries'}
         </button>
