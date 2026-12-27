@@ -208,3 +208,20 @@ test('choosing the page already shown cancels a link still waiting for the save'
   expect(new URL(page.url()).hash).toBe(url);
   expect(await venue()).toBe('Slow Park');
 });
+
+test('agreeing to leave asks once and closes the editor before anything else can be typed', async ({ page }) => {
+  await openSetup(page);
+  await page.getByLabel('Public support email').fill('race@');
+  await expect(page.locator('.save')).toContainText('Not saved');
+  let asked = 0;
+  page.on('dialog', async (dialog) => { asked += 1; await dialog.accept(); });
+  // The address and the page change together: by the time the browser reports the new address, the editor is gone.
+  await page.evaluate(() => {
+    const seen = window as unknown as { editorLeft?: boolean };
+    window.addEventListener('hashchange', () => { seen.editorLeft = document.querySelector('.save') !== null; }, { once: true, capture: true });
+  });
+  await page.getByRole('link', { name: 'CycleReg, back to organizations' }).click();
+  await expect(page.getByRole('heading', { name: 'Your organizations' })).toBeVisible();
+  expect(asked).toBe(1);
+  expect(await page.evaluate(() => (window as unknown as { editorLeft?: boolean }).editorLeft)).toBe(false);
+});

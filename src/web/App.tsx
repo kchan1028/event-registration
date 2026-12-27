@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { SecondFactorNotice } from './SecondFactorNotice';
 import { MyRegistrations } from './MyRegistrations';
 import { kioskEventId, RequireSignIn, TEST_MODE } from './auth';
@@ -92,7 +93,8 @@ export function App() {
     let asking = false;
     const show = () => {
       shown = window.location.hash;
-      setRoute(parseHash(window.location.hash));
+      // Now rather than on the next render, so nothing can be typed between the check for unsaved edits and the change of page.
+      flushSync(() => setRoute(parseHash(window.location.hash)));
     };
     /** Whether going to `hash` would drop edits the open event editor has not saved. */
     const leaving = (hash: string) => {
@@ -106,7 +108,6 @@ export function App() {
     // A link is checked before it is followed: following it would drop the pages ahead of this one in the history.
     // Until then its address waits here. The last place asked for wins, whether by link, Back or typed address.
     let link: string | null = null;
-    let agreed: string | null = null;
     const wanted = () => link ?? window.location.hash;
     /** Saves the open edits, asks if any would still be lost, then goes to the wanted page or stays. */
     const settle = async () => {
@@ -120,9 +121,8 @@ export function App() {
       if (leaving(target) && !window.confirm(outcome === 'pending'
         ? 'Your latest changes to this event are still being saved, and may not finish. Leave this page anyway?'
         : 'Your latest changes to this event are not saved. Leave this page and lose them?')) return stay();
-      if (target === window.location.hash) return show();
-      agreed = target;
-      window.location.hash = target;
+      if (target !== window.location.hash) window.location.hash = target;
+      show();
     };
     const onClick = (e: MouseEvent) => {
       const anchor = e.target instanceof Element ? e.target.closest('a') : null;
@@ -138,10 +138,8 @@ export function App() {
       if (!asking) void settle();
     };
     const onHash = () => {
-      const already = agreed === window.location.hash;
-      agreed = null;
       link = null;
-      if (already || !leaving(window.location.hash)) return show();
+      if (!leaving(window.location.hash)) return show();
       if (!asking) void settle();
     };
     document.addEventListener('click', onClick, true);
