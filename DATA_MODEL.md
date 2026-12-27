@@ -551,7 +551,7 @@ Migration 14. Coupon codes an organizer creates for one event (product.md: Promo
 | `amount_cents` | Fixed coupons: amount off the order, split across eligible entries. Null for percent coupons (CHECK) |
 | `percent` | Percent coupons: 1 to 100 off each eligible entry, rounded half up to the cent. Null for fixed coupons (CHECK) |
 | `category_ids` | jsonb array of category IDs inside the event configuration; empty means every category |
-| `valid_from`, `valid_until` | Optional local event times (`YYYY-MM-DDTHH:MM`, read in the event time zone, like category registration windows). Start inclusive, end exclusive |
+| `valid_from`, `valid_until` | Optional local event times (`YYYY-MM-DDTHH:MM`, read in the event time zone, like category registration windows). Start inclusive, end exclusive. A new coupon must use dates that exist |
 | `max_redemptions` | Optional total cap across all riders |
 | `max_per_rider` | Migration 22. Optional limit for one rider. A rider is matched across this coupon's paid orders and live holds by the same license number, or the same name and email (the same-rider review's junior-name reason does not count), checked under the event lock when an order is placed and again when a payment arrives after the hold ended. Two juniors registered from one family email are different riders |
 | `active` | The organizer can turn a code off and on. Off codes are refused at checkout; orders already placed keep their discount |
@@ -979,7 +979,7 @@ Resolution items for paid entries affected by a published change (migration 12).
 
 ## Event configuration (JSON)
 
-`events.draft_json` and `event_versions.config_json` hold one document validated by `eventConfigSchema` in [src/shared/schema.ts](src/shared/schema.ts) (`schemaVersion: 1`). The format selector is a creation input. The saved document stores the generated days and races, using the same fields for a single race, a weekend, and a three-day stage race.
+`events.draft_json` and `event_versions.config_json` hold one document validated by `eventConfigSchema` in [src/shared/schema.ts](src/shared/schema.ts) (`schemaVersion: 1`). The format selector is a creation input. The saved document stores the generated days and races, using the same fields for a single race, a weekend, and a three-day stage race. A new event or a saved draft must also use dates that exist and a named time zone (`newEventSchema` and `savedEventConfigSchema` in [src/shared/calendar.ts](src/shared/calendar.ts)). Reading does not repeat that check, so an event stored earlier with a wrong date still opens and can be corrected.
 
 | Part | Holds |
 |---|---|
