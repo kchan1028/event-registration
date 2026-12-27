@@ -111,6 +111,12 @@ export function App() {
         ? 'Your latest changes to this event are still being saved, and may not finish. Leave this page anyway?'
         : 'Your latest changes to this event are not saved. Leave this page and lose them?');
     };
+    /** Returns the address bar to the editor's own history entry, so Back and Forward still work as before. */
+    const stay = () => {
+      // Going back and then to a typed address while the save was pending drops that entry, so it gets a new one.
+      if (shown.replaced) window.location.hash = shown.hash;
+      else if (position !== shown.position) window.history.go(shown.position - position);
+    };
     // A link is checked before it is followed: following it would drop the pages ahead of this one in the history.
     let agreed: string | null = null;
     const onClick = async (e: MouseEvent) => {
@@ -118,7 +124,10 @@ export function App() {
       const hash = link?.getAttribute('href');
       if (!link || !hash?.startsWith('#') || (link.target && link.target !== '_self') || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || !leaving(hash)) return;
       e.preventDefault();
-      if (asking || !(await mayLeave(() => hash))) return;
+      if (asking) return;
+      if (!(await mayLeave(() => hash))) return stay();
+      // Back during the wait may have reached the same page already.
+      if (window.location.hash === hash) return show();
       agreed = hash;
       window.location.hash = hash;
     };
@@ -130,10 +139,7 @@ export function App() {
       const already = agreed === window.location.hash;
       agreed = null;
       if (already || !leaving(window.location.hash) || (await mayLeave(() => window.location.hash))) return show();
-      // Stay: step back to the editor's own history entry, so Back and Forward still work as before.
-      // Going back and then to a typed address while the save was pending drops that entry, so it gets a new one.
-      if (shown.replaced) window.location.hash = shown.hash;
-      else window.history.go(shown.position - position);
+      stay();
     };
     document.addEventListener('click', onClick, true);
     window.addEventListener('hashchange', onHash);
