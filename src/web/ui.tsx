@@ -49,6 +49,7 @@ function useTypedNumber<V extends number | null>({ value, show, parse, commit, c
     // The value coming back from this field's own commit must not replace what the person is typing.
     if (value === own.current) return;
     own.current = value;
+    entered.current = value;
     setText(show(value));
     setLeft(false);
   }, [value]);
@@ -75,10 +76,10 @@ function useTypedNumber<V extends number | null>({ value, show, parse, commit, c
         const next = parse(e.target.value);
         if (!commitOnLeave) keep(next === undefined ? entered.current : next);
       },
-      // Enter submits and Escape closes the editor without the field losing focus first.
+      // Escape closes the category editor without the field losing focus first.
       onKeyDown: (e: KeyboardEvent<HTMLInputElement>) => {
         const next = parse(text);
-        if (commitOnLeave && next !== undefined && (e.key === 'Enter' || e.key === 'Escape')) keep(next);
+        if (commitOnLeave && next !== undefined && e.key === 'Escape') keep(next);
       },
       onBlur: () => {
         const next = parse(text);

@@ -108,15 +108,15 @@ Run `tests/deferral-preview.test.ts` for account and organization isolation, fre
 
 Run `tests/csv.test.ts` and `e2e/csv.spec.ts`. Verify that the preview shows conflicting start values and that importing valid rows omits every row in the disputed group.
 
+### Number and dollar fields
+
+Run `e2e/number-fields.spec.ts` when the shared number inputs in `src/web/ui.tsx` change. Type key by key: a price of `1,200` or a cap of `15000` must keep the earlier saved value and explain why, a racing age of `999` must not become 99, and the first bib must fill in the end of the range from the whole number.
+
 ### Saved registration views
 
 For a race-filtered registration view, run `tests/registration-filters.test.ts`, `tests/view-export.test.ts` and `e2e/registration-filters.spec.ts`. Check that race and day match the same entry, a saved race filter reloads, and its CSV includes only entries in the selected race. Verify that a saved license-review filter exports only confirmed entries on confirmed orders that still need a review.
 
 The format picker case in `e2e/organizer.spec.ts` verifies that the three-day starter creates the time trial, road race, and criterium on consecutive dates across a month boundary, with no categories, starts, or package.
-
-### Number and dollar fields
-
-Run `e2e/number-fields.spec.ts` when the shared number inputs in `src/web/ui.tsx` change. Type key by key: a price of `1,200` or a cap of `15000` must keep the earlier saved value and explain why, a racing age of `999` must not become 99, and the first bib must fill in the end of the range from the whole number.
 
 ### Category editor drawer
 
