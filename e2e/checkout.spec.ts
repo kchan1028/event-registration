@@ -599,6 +599,18 @@ test('validation recovery keeps keyboard focus and typed details', async ({ page
   await expect(page.locator('.error-summary')).toBeFocused();
   await expect(page.locator('.error-summary')).toContainText('Enter your last name.');
   await page.screenshot({ path: 'test-results/recovery-desktop-errors.png' });
+  // A length limit is explained beside its own field, and the summary link goes to that field.
+  for (const [label, limit, message] of [['Team (optional)', 80, 'Team: use 80 characters or fewer.'], ['License number (optional)', 30, 'License number: use 30 characters or fewer.']] as const) {
+    const field = page.getByLabel(label, { exact: true });
+    const saved = await field.inputValue();
+    await field.fill('7'.repeat(limit + 1));
+    await page.getByRole('button', { name: 'Continue to the waiver' }).click();
+    await expect(field).toHaveAttribute('aria-invalid', 'true');
+    await expect(field).toHaveAccessibleDescription(message);
+    await page.locator('.error-summary').getByRole('link', { name: message }).click();
+    await expect(field).toBeFocused();
+    await field.fill(saved);
+  }
   await page.getByLabel('Last name (required)').fill('Demo');
   await page.reload();
   await expect(first).toHaveValue('Racer');

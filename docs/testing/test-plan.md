@@ -126,6 +126,10 @@ Run `e2e/unsaved-changes.spec.ts` when draft saving or page navigation changes. 
 
 Run `e2e/refused-save.spec.ts` and `tests/save-problem.test.ts` when draft saving or its validation changes. An invalid support email must name the field and the reason at phone and desktop width.
 
+### Validation wording
+
+Run `tests/plain-errors.test.ts` when a length or number limit or its message changes. A limit must be explained in words a rider can act on, never in the validation library's own wording. At checkout the message must sit beside its field: see "validation recovery" in `e2e/checkout.spec.ts`.
+
 ### Category editor drawer
 
 In `e2e/organizer.spec.ts`, verify initial focus and focus return after using the close button at a 390px viewport, where the drawer fills the screen. At 600px, verify that clicking the exposed backdrop closes the drawer and returns focus. The click point must stay outside the settled drawer throughout its opening transition.

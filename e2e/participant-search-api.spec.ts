@@ -356,12 +356,12 @@ test('participant search matches every rider or team word, ignores unpaid and no
   }
   for (const [bib, details] of [
     [0, [
-      { path: 'bib', message: 'Too small: expected number to be >=1' },
+      { path: 'bib', message: 'Enter 1 or more.' },
       { path: '', message: 'Enter one search term.' },
     ]],
-    [-1, [{ path: 'bib', message: 'Too small: expected number to be >=1' }]],
+    [-1, [{ path: 'bib', message: 'Enter 1 or more.' }]],
     [1.5, [{ path: 'bib', message: 'Invalid input: expected int, received number' }]],
-    [100000, [{ path: 'bib', message: 'Too big: expected number to be <=99999' }]],
+    [100000, [{ path: 'bib', message: 'Enter 99999 or less.' }]],
     ['7', [{ path: 'bib', message: 'Invalid input: expected number, received string' }]],
     [null, [{ path: 'bib', message: 'Invalid input: expected number, received null' }]],
     [true, [{ path: 'bib', message: 'Invalid input: expected number, received boolean' }]],
@@ -385,7 +385,7 @@ test('participant search matches every rider or team word, ignores unpaid and no
   expect(tooLongLicense.status()).toBe(400);
   expect(await tooLongLicense.json()).toEqual({
     error: 'Some fields are not valid.',
-    details: [{ path: 'licenseNumber', message: 'Too big: expected string to have <=30 characters' }],
+    details: [{ path: 'licenseNumber', message: 'Use 30 characters or fewer.' }],
   });
   expect(await (await page.request.post(searchUrl, { data: { licenseNumber: 'a'.repeat(30) } })).json()).toEqual({ more: false, orders: [] });
   for (const [licenseNumber, message] of [
