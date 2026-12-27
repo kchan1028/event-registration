@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
 import { useTheme } from './theme';
 import { downloadFile, type ApiError } from './api';
 
@@ -67,21 +67,33 @@ function useTypedNumber<V extends number | null>({ value, show, parse, commit, l
   const waiting = !live && text !== show(value);
   useEffect(() => {
     if (!waiting) return;
-    // Some ways out never blur the field: Back, closing the tab, and tapping a button on some phones.
+    // Some ways out never blur the field: Back, and tapping a control on some phones.
     // popstate comes before the hashchange that switches the page.
     const onLeave = (e: Event) => {
       // Scrolling or pressing elsewhere on the page can leave the person still typing, so only a used control counts.
       if (e.type === 'click' && !(e.target instanceof Element && e.target.closest('a, button, summary, select, input'))) return;
-      if (e.target === ref.current) return;
-      const before = own.current;
-      settle();
-      // The page's own check for unsaved edits may have run already, so ask here as well.
-      if (e.type === 'beforeunload' && own.current !== before) e.preventDefault();
+      if (e.target !== ref.current) settle();
     };
-    const exits = ['click', 'popstate', 'beforeunload'];
-    exits.forEach((name) => window.addEventListener(name, onLeave, true));
-    return () => exits.forEach((name) => window.removeEventListener(name, onLeave, true));
+    // The person may decide not to close the tab and go on typing, so this asks without committing.
+    const onUnload = (e: BeforeUnloadEvent) => {
+      const next = parse(text);
+      if (next !== undefined && next !== own.current) e.preventDefault();
+    };
+    window.addEventListener('click', onLeave, true);
+    window.addEventListener('popstate', onLeave, true);
+    window.addEventListener('beforeunload', onUnload);
+    return () => {
+      window.removeEventListener('click', onLeave, true);
+      window.removeEventListener('popstate', onLeave, true);
+      window.removeEventListener('beforeunload', onUnload);
+    };
   });
+  // Escape closes the category editor, and the field with it, without a blur.
+  const onClose = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    onClose.current = waiting ? settle : null;
+  });
+  useEffect(() => () => onClose.current?.(), []);
   const invalid = parse(text) === undefined;
   // A form around the field refuses to submit while the text is not a value.
   useEffect(() => ref.current?.setCustomValidity(invalid ? problem : ''), [invalid, problem]);
@@ -101,10 +113,6 @@ function useTypedNumber<V extends number | null>({ value, show, parse, commit, l
         if (!live) return;
         const empty = parse('');
         keep(next !== undefined ? next : empty !== undefined ? empty : entered.current);
-      },
-      // Escape closes the category editor without the field losing focus first.
-      onKeyDown: (e: KeyboardEvent<HTMLInputElement>) => {
-        if (e.key === 'Escape') settle();
       },
       onBlur: () => {
         const next = parse(text);

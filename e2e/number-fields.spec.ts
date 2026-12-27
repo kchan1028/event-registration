@@ -78,6 +78,9 @@ test('closing the tab with a price still being typed asks first', async ({ page 
   const dialog = await question;
   expect(dialog.type()).toBe('beforeunload');
   await dialog.dismiss();
+  // Deciding to stay is not leaving the field, so nothing is saved yet.
+  await page.waitForTimeout(1000);
+  expect((await saved()).pricing.baseCents).not.toBe(6200);
   await price.blur();
   await expect.poll(async () => (await saved())?.pricing.baseCents).toBe(6200);
 });
@@ -156,4 +159,22 @@ test('an action cannot use an earlier number while the field holds an invalid on
   await expect(form).toContainText('Enter a whole number from 1 to 100000, digits only.');
   await expect(limit).toBeFocused();
   expect(created).toBe(0);
+});
+
+test('Escape in a field that stays open does not save a part of the number', async ({ page }) => {
+  const org = await (await page.request.post('/api/organizations', { data: { name: 'Number field cases' } })).json();
+  const event = await (await page.request.post(`/api/organizations/${org.id}/events`, { data: { name: 'Number fields', template: 'criterium', startDate: '2027-06-05', timeZone: 'America/Los_Angeles' } })).json();
+  await page.goto(`/#/events/${event.id}/setup`);
+  const season = page.getByLabel(/Season/).first();
+  const before = await season.inputValue();
+  let saves = 0;
+  page.on('request', (r) => { if (r.method() === 'PUT') saves += 1; });
+  await season.fill('2031');
+  await season.press('Escape');
+  await page.waitForTimeout(1000);
+  await season.pressSequentially('9');
+  await season.blur();
+  await expect(season).toHaveAccessibleDescription(new RegExp(`Still ${before} until you change it`));
+  await page.waitForTimeout(1000);
+  expect(saves).toBe(0);
 });
