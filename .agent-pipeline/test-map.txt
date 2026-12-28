@@ -289,6 +289,7 @@ src/web/api.ts=e2e/rider-transfer-offers.spec.ts
 src/web/api.ts=e2e/rider-withdrawal.spec.ts
 src/web/api.ts=e2e/template-screens.spec.ts
 src/web/api.ts=e2e/time-trial-rider-time.spec.ts
+src/web/api.ts=e2e/waitlist-coupon-forms.spec.ts
 src/web/api.ts=e2e/withdrawal-requests-queue.spec.ts
 src/web/auth.tsx=e2e/desktop-layout.spec.ts
 src/web/auth.tsx=e2e/organizer-mfa.spec.ts
