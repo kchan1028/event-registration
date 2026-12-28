@@ -257,3 +257,61 @@ test('a release that fails after a reload keeps the order, and the next reload d
   expect(cancels).toBe(2);
   expect(await status()).toBe('held');
 });
+
+test('a reload stays on review until the release is known, then opens the last step chosen', { tag: '@smoke' }, async ({ page }) => {
+  const { status } = await toReview(page);
+  let sent = 0;
+  let finish = () => {};
+  const held = new Promise<void>((resolve) => { finish = resolve; });
+  await page.route('**/api/orders/*/cancel', async (route) => {
+    sent += 1;
+    if (sent === 1) return; // No answer: the reload ends the request.
+    await held;
+    await route.continue();
+  });
+  await progress(page, /Waiver/).click();
+  await progress(page, /details/i).click();
+  await expect.poll(() => sent).toBe(1);
+  expect(await status()).toBe('held');
+  await page.reload();
+  await expect.poll(() => sent).toBe(2);
+  await expect(step.review(page)).toBeVisible();
+  await expect(page.getByRole('timer')).toContainText('Your places are held');
+  await expect(step.details(page)).toHaveCount(0);
+  finish();
+  await expect(step.details(page)).toBeVisible();
+  expect(await status()).toBe('cancelled');
+  // The required details were kept, so the waiver opens at once.
+  await page.getByRole('button', { name: 'Continue to the waiver' }).click();
+  await expect(page.getByLabel('I have read the whole waiver')).not.toBeChecked();
+});
+
+test('a reload during a release shows the registration when its payment already went through', async ({ page }) => {
+  const { eventId, pay, status } = await toReview(page);
+  let sent = 0;
+  let releaseRead = () => {};
+  const readHeld = new Promise<void>((resolve) => { releaseRead = resolve; });
+  // Hold the order read after the first cancel so the review screen cannot leave on its own.
+  await page.route('**/api/orders/**', async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (request.method() === 'POST' && path.endsWith('/cancel')) {
+      sent += 1;
+      if (sent === 1) return; // No answer: the reload ends the request.
+      await route.continue();
+      return;
+    }
+    if (request.method() === 'GET' && /^\/api\/orders\/[^/]+$/.test(path)) await readHeld;
+    await route.continue();
+  });
+  await progress(page, /Waiver/).click();
+  await expect.poll(() => sent).toBe(1);
+  await pay();
+  expect(await status()).toBe('confirmed');
+  await page.reload();
+  await expect.poll(() => sent).toBe(2);
+  releaseRead();
+  await expect(page.getByRole('heading', { name: 'You’re entered' })).toBeVisible();
+  expect(await status()).toBe('confirmed');
+  expect(await page.evaluate((event) => sessionStorage.getItem(`cyclereg.register.${event}`), eventId)).toBeNull();
+});
