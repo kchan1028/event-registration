@@ -661,6 +661,11 @@ export function buildApp(opts: AppOptions): { app: FastifyInstance; repo: Repo; 
 
   // Organizer-managed waitlists (src/server/waitlist.ts).
   app.post('/api/rider/events/:id/waitlist', async (req, reply) => reply.status(201).send(await waitlist.join(idParam.parse(req.params).id, req.body, me(req).id)));
+  app.get('/api/rider/waitlist', async (req, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    return waitlist.listForAccount(me(req).id);
+  });
+  app.post('/api/rider/waitlist/:id/leave', async (req) => waitlist.leave(idParam.parse(req.params).id, me(req).id));
   // A forwarded link cannot expose the offer to another signed-in account.
   app.get('/api/rider/offers/:token', async (req, reply) => {
     reply.header('Cache-Control', 'no-store');
