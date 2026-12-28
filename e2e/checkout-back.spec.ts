@@ -1,10 +1,12 @@
 // @covers src/web/checkoutHistory.ts
 // @covers src/web/Register.tsx
+// @covers src/web/KioskRegistration.tsx
 import { expect, test, type Page } from './fixtures';
 import { seedRegistrationCase } from './support/registration-case';
 
 /* The browser's Back and Forward move between checkout steps. Back leaves checkout only from the first step,
- * and leaving the review step releases the held places, as the page's own Back does. */
+ * and leaving the review step releases the held places, as the page's own Back does. A page opened from
+ * payment still lets Back leave until the rider uses it, and the hold stays. The shared kiosk keeps ordinary Back. */
 
 const step = {
   races: (page: Page) => page.getByRole('heading', { name: 'About you', exact: true }),
@@ -171,4 +173,40 @@ test('Back from review shows the registration when its payment already went thro
   await page.goBack();
   await expect(step.races(page)).toBeVisible();
   await expect.poll(() => entry(page)).toBe(0);
+});
+
+test('before the rider uses a page opened from payment, Back leaves checkout and the hold lasts', async ({ page }) => {
+  const { eventId, status } = await toReview(page);
+  await page.goto('about:blank');
+  await page.goto(`/#/register/${eventId}`);
+  await expect(step.review(page)).toBeVisible();
+  expect(await entry(page)).toBe(0);
+  await page.goBack();
+  await expect(page).toHaveURL('about:blank');
+  expect(await status()).toBe('held');
+});
+
+test('the shared kiosk keeps the browser\'s ordinary Back', async ({ page, browser, baseURL }) => {
+  const eventId = await seedRegistrationCase(page.request, 'criterium');
+  const kioskContext = await browser.newContext({ baseURL, extraHTTPHeaders: {} });
+  try {
+    const kiosk = await kioskContext.newPage();
+    await kiosk.goto('/#/register');
+    await expect(kiosk.getByRole('heading', { name: 'Choose an event' })).toBeVisible();
+    await kiosk.goto(`/?kiosk=${eventId}`);
+    await kiosk.getByRole('button', { name: 'Sign in to register' }).click();
+    await kiosk.getByLabel('Test email').fill(`kiosk.back.${eventId}@example.test`);
+    await kiosk.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await kiosk.getByLabel('Use a demo rider (fake data)').selectOption('rider-alex');
+    await kiosk.getByRole('checkbox', { name: /DVC-M45/ }).click();
+    await kiosk.getByRole('button', { name: 'Continue to racer details' }).click();
+    await kiosk.getByRole('button', { name: 'Continue to the waiver' }).click();
+    await expect(step.waiver(kiosk)).toBeVisible();
+    expect(await kiosk.evaluate(() => (history.state as { checkoutStep?: unknown } | null)?.checkoutStep ?? null)).toBeNull();
+    await kiosk.goBack();
+    await expect(kiosk.getByRole('heading', { name: 'Choose an event' })).toBeVisible();
+    await expect(step.details(kiosk)).toHaveCount(0);
+  } finally {
+    await kioskContext.close();
+  }
 });
