@@ -2055,6 +2055,11 @@ function JoinWaitlist({ ev, cat, draft, kiosk }: { ev: PublicEvent; cat: Categor
   const p = draft.profile;
   const session = useSession();
   const id = (k: string) => `wl-${cat.id}-${k}`;
+  // After the messages are on the page, so a screen reader reads the current one with the field.
+  useEffect(() => {
+    const first = (['firstName', 'lastName', 'email'] as const).find((k) => errors[k]);
+    if (first) document.getElementById(`wl-${cat.id}-${first}`)?.focus();
+  }, [errors, cat.id]);
 
   if (joined) {
     return (
@@ -2088,8 +2093,7 @@ function JoinWaitlist({ ev, cat, draft, kiosk }: { ev: PublicEvent; cat: Categor
     }
     setErrors(found);
     setError(null);
-    const first = (['firstName', 'lastName', 'email'] as const).find((k) => found[k]);
-    if (first) return document.getElementById(id(first))?.focus();
+    if (Object.keys(found).length > 0) return;
     setBusy(true);
     try {
       const r = await api.joinWaitlist(ev.eventId, { categoryId: cat.id, ...form, ...p, racingAge });

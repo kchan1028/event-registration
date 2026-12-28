@@ -75,6 +75,10 @@ test('removing a rider from the waitlist asks first, and the offer reads as one 
     data: { categoryId, firstName: 'Ruth', lastName: 'Example', email: 'ruth@example.test', racingAge: 55, licenseCategory: '4', licenseType: 'annual', competitionClass: 'men', collegiateDivision: null },
   });
   const { id } = (await joined.json()) as { id: string };
+  const second = await page.request.post(`/api/rider/events/${eventId}/waitlist`, {
+    data: { categoryId, firstName: 'Sol', lastName: 'Example', email: 'sol@example.test', racingAge: 55, licenseCategory: '4', licenseType: 'annual', competitionClass: 'men', collegiateDivision: null },
+  });
+  expect(second.status()).toBe(201);
   await setRoom(1);
   const { offerToken } = (await (await page.request.post(`/api/events/${eventId}/waitlist/${id}/offer`)).json()) as { offerToken: string };
 
@@ -97,7 +101,14 @@ test('removing a rider from the waitlist asks first, and the offer reads as one 
   await expect(remove).toBeFocused();
   await expect(list.getByText('Offer open', { exact: true })).toBeVisible();
   await remove.click();
+  // While one removal is being saved, no other can be started.
+  let finish = () => {};
+  const saving = new Promise<void>((resolve) => { finish = resolve; });
+  await page.route('**/waitlist/*/remove', async (route) => { await saving; await route.continue(); });
   await question.getByRole('button', { name: 'Remove from the waitlist' }).click();
+  await expect(list.getByRole('button', { name: 'Remove Sol Example' })).toBeDisabled();
+  finish();
   await expect(list.getByText('Removed', { exact: true })).toBeVisible();
   await expect(list.getByRole('heading', { name: 'Waitlists' })).toBeFocused();
+  await expect(list.getByRole('button', { name: 'Remove Sol Example' })).toBeEnabled();
 });

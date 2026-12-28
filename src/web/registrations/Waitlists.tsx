@@ -78,7 +78,7 @@ export function Waitlists({ draft, onChanged }: { draft: Draft; onChanged: () =>
                     </button>
                   )}
                   {(w.status === 'waiting' || w.status === 'offered' || w.status === 'expired') && confirming !== w.id && (
-                    <button id={`wl-remove-${w.id}`} className="btn btn--ghost btn--small" aria-label={`Remove ${w.firstName} ${w.lastName}`} onClick={() => setConfirming(w.id)}>
+                    <button id={`wl-remove-${w.id}`} className="btn btn--ghost btn--small" aria-label={`Remove ${w.firstName} ${w.lastName}`} disabled={busy} onClick={() => setConfirming(w.id)}>
                       Remove
                     </button>
                   )}
