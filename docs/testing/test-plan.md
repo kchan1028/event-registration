@@ -134,6 +134,10 @@ Run `e2e/phone-layout.spec.ts` when the check-in header, its counts or the event
 
 Run `e2e/desktop-layout.spec.ts` when the event editor's top bar or the Reports counts change. The bar must stay on one row from 1280 px, also with unpublished changes, and the counts must use the full width of the page.
 
+### Waitlist and coupon forms
+
+Run `e2e/waitlist-coupon-forms.spec.ts` when the waitlist form, the coupon field or the organizer's waitlist actions change. Each problem must sit beside its field, focus must follow a change to the form, and removing a rider must ask first.
+
 ### Refused event saves
 
 Run `e2e/refused-save.spec.ts` and `tests/save-problem.test.ts` when draft saving or its validation changes. An invalid support email must name the field and the reason at phone and desktop width.

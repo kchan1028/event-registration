@@ -10,8 +10,8 @@ import { quote, type Quote } from '../shared/pricing';
 import type { CouponTerms } from '../shared/coupons';
 import { REFUND_STATUS_LABEL } from '../shared/refunds';
 import { COLLEGIATE_DIVISIONS, LICENSE_CATEGORIES, type Bundle, type Category, type EventConfig } from '../shared/schema';
-import { OFFER_HOURS } from '../shared/waitlist';
-import { api, ApiError, type OrderView, type PaymentMode, type PublicEvent, type PublicEventSummary, type WaitlistOffer } from './api';
+import { OFFER_HOURS, waitlistJoinSchema } from '../shared/waitlist';
+import { api, ApiError, refusalText, type OrderView, type PaymentMode, type PublicEvent, type PublicEventSummary, type WaitlistOffer } from './api';
 import { href, navigate } from './App';
 import { formatDateTime, refundedCents } from './format';
 import { dayHue, Field, Icon, IntInput, Pending, ThemeToggle } from './ui';
@@ -1106,6 +1106,13 @@ function CouponField({ eventId, draft, update, q }: { eventId: string; draft: Dr
   const [error, setError] = useState<string | null>(null);
   const applied = draft.coupon ?? null;
   const session = useSession();
+  // Applying and removing swap this part of the page, so focus moves to what replaced it.
+  const moveFocus = useRef(false);
+  useEffect(() => {
+    if (!moveFocus.current) return;
+    moveFocus.current = false;
+    document.getElementById('f-coupon')?.focus();
+  }, [applied]);
   const apply = async (e: FormEvent) => {
     e.preventDefault();
     if (!code.trim()) return setError('Enter a code.');
@@ -1113,10 +1120,11 @@ function CouponField({ eventId, draft, update, q }: { eventId: string; draft: Dr
     setError(null);
     try {
       const terms = await api.checkCoupon(eventId, code.trim());
+      moveFocus.current = true;
       update((d) => ({ ...d, coupon: terms }));
       setCode('');
     } catch (err) {
-      setError((err as ApiError).message);
+      setError(refusalText(err as ApiError));
     } finally {
       setBusy(false);
     }
@@ -1129,7 +1137,7 @@ function CouponField({ eventId, draft, update, q }: { eventId: string; draft: Dr
           <span>
             Code <code className="code">{applied.code}</code> · {applied.kind === 'percent' ? `${applied.percent}% off eligible entries` : `${formatCents(applied.amountCents)} off eligible entries`}
           </span>
-          <button className="btn btn--ghost btn--small" onClick={() => update((d) => ({ ...d, coupon: null }))}>
+          <button className="btn btn--ghost btn--small" onClick={() => { moveFocus.current = true; update((d) => ({ ...d, coupon: null })); }}>
             Remove
           </button>
         </p>
@@ -2018,7 +2026,9 @@ function OfferBanner({ offer }: { offer: WaitlistOffer }) {
   if (offer.status === 'offered') {
     return (
       <p className="note note--ok" role="note">
-        <strong>Waitlist offer:</strong> a place in {offer.categoryName} is held for you until {until}. Finish registering and pay before then, or it goes to the next rider.
+        <span>
+          <strong>Waitlist offer:</strong> a place in {offer.categoryName} is held for you until {until}. Finish registering and pay before then, or it goes to the next rider.
+        </span>
       </p>
     );
   }
@@ -2036,14 +2046,19 @@ function JoinWaitlist({ ev, cat, draft, kiosk }: { ev: PublicEvent; cat: Categor
   const [form, setForm] = useState({ firstName: draft.details.firstName, lastName: draft.details.lastName, email: draft.details.email });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errors, setErrors] = useState<Partial<Record<'firstName' | 'lastName' | 'email', string>>>({});
   const [joined, setJoined] = useState<{ position: number | null } | null>(null);
+  const joinedText = useRef<HTMLSpanElement>(null);
+  // The form is gone once the rider has joined, so focus moves to the result.
+  useEffect(() => { if (joined) joinedText.current?.focus(); }, [joined]);
   const waiting = ev.waitlist[cat.id]?.waiting ?? 0;
   const p = draft.profile;
   const session = useSession();
+  const id = (k: string) => `wl-${cat.id}-${k}`;
 
   if (joined) {
     return (
-      <span className="opt__reason" role="status">
+      <span className="opt__reason" role="status" tabIndex={-1} ref={joinedText}>
         You are number {joined.position ?? '?'} on the waitlist for {cat.name}. If a place opens, the organizer sends you a private link and you have {OFFER_HOURS} hours to register. No email is sent yet.
       </span>
     );
@@ -2065,33 +2080,51 @@ function JoinWaitlist({ ev, cat, draft, kiosk }: { ev: PublicEvent; cat: Categor
       setError('Answer "About you" above first, so the organizer knows you can enter this category.');
       return;
     }
-    setBusy(true);
+    const parsed = waitlistJoinSchema.safeParse({ categoryId: cat.id, ...form, ...p });
+    const found: typeof errors = {};
+    for (const issue of parsed.error?.issues ?? []) {
+      const field = issue.path[0] as keyof typeof form;
+      if (field in form) found[field] ??= issue.message;
+    }
+    setErrors(found);
     setError(null);
+    const first = (['firstName', 'lastName', 'email'] as const).find((k) => found[k]);
+    if (first) return document.getElementById(id(first))?.focus();
+    setBusy(true);
     try {
       const r = await api.joinWaitlist(ev.eventId, { categoryId: cat.id, ...form, ...p, racingAge });
       setJoined({ position: r.position });
     } catch (err) {
-      setError((err as ApiError).message);
+      setError(refusalText(err as ApiError));
     } finally {
       setBusy(false);
     }
   };
-  const id = (k: string) => `wl-${cat.id}-${k}`;
   return (
-    <form className="waitlist-form" autoComplete={kiosk ? 'off' : undefined} onSubmit={submit} aria-label={`Join the waitlist for ${cat.name}`}>
+    <form className="waitlist-form" noValidate autoComplete={kiosk ? 'off' : undefined} onSubmit={submit} aria-label={`Join the waitlist for ${cat.name}`}>
       <div className="waitlist-form__row">
-        <label htmlFor={id('first')}>
-          First name
-          <input id={id('first')} className="input" value={form.firstName} onChange={(e) => setForm({ ...form, firstName: e.target.value })} autoComplete={kiosk ? 'off' : 'given-name'} />
-        </label>
-        <label htmlFor={id('last')}>
-          Last name
-          <input id={id('last')} className="input" value={form.lastName} onChange={(e) => setForm({ ...form, lastName: e.target.value })} autoComplete={kiosk ? 'off' : 'family-name'} />
-        </label>
-        <label htmlFor={id('email')}>
-          Email
-          <input id={id('email')} className="input" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} autoComplete={kiosk ? 'off' : 'email'} />
-        </label>
+        {(
+          [
+            ['firstName', 'First name', 'text', 'given-name'],
+            ['lastName', 'Last name', 'text', 'family-name'],
+            ['email', 'Email', 'email', 'email'],
+          ] as const
+        ).map(([key, label, type, autoComplete]) => (
+          <Field key={key} label={label} id={id(key)} error={errors[key]}>
+            {(inputId, describedBy) => (
+              <input
+                id={inputId}
+                className="input"
+                type={type}
+                value={form[key]}
+                aria-invalid={!!errors[key] || undefined}
+                aria-describedby={describedBy}
+                onChange={(e) => setForm({ ...form, [key]: e.target.value })}
+                autoComplete={kiosk ? 'off' : autoComplete}
+              />
+            )}
+          </Field>
+        ))}
       </div>
       {error && (
         <span className="text-error small" role="alert">

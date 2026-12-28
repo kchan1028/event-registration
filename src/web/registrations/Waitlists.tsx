@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import { OFFER_HOURS } from '../../shared/waitlist';
 import { api, type ApiError, type WaitlistEntryView } from '../api';
 import { href } from '../App';
@@ -14,6 +15,18 @@ export function Waitlists({ draft, onChanged }: { draft: Draft; onChanged: () =>
   const eventId = draft.data.id;
   const { data, error, setError, reload } = useLoad(() => api.waitlist(eventId), [eventId]);
   const entries = data?.entries ?? null;
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const [returnTo, setReturnTo] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const confirmBox = useRef<HTMLDivElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { if (confirming) confirmBox.current?.focus(); }, [confirming]);
+  // Keeping the rider puts focus back on the button that opened the question.
+  useEffect(() => {
+    if (!returnTo) return;
+    document.getElementById(`wl-remove-${returnTo}`)?.focus();
+    setReturnTo(null);
+  }, [returnTo]);
   const act = async (fn: () => Promise<unknown>) => {
     setError(null);
     try {
@@ -31,7 +44,7 @@ export function Waitlists({ draft, onChanged }: { draft: Draft; onChanged: () =>
   const link = (token: string) => `${window.location.origin}/${href({ page: 'register', eventId })}?offer=${token}`;
   return (
     <section className="settings__section" aria-labelledby="wl-title">
-      <h3 id="wl-title">Waitlists</h3>
+      <h3 id="wl-title" tabIndex={-1} ref={heading}>Waitlists</h3>
       <p className="muted small">Freed places go to waiting riders first. Offer them in order; an offer holds the place for {OFFER_HOURS} hours. Copy the link to share an offer. If test email is configured, the app also queues the offer for email.</p>
       {error && (
         <p className="alert alert--error" role="alert">
@@ -64,12 +77,37 @@ export function Waitlists({ draft, onChanged }: { draft: Draft; onChanged: () =>
                       Offer a place
                     </button>
                   )}
-                  {(w.status === 'waiting' || w.status === 'offered' || w.status === 'expired') && (
-                    <button className="btn btn--ghost btn--small" onClick={() => act(() => api.removeFromWaitlist(eventId, w.id))}>
+                  {(w.status === 'waiting' || w.status === 'offered' || w.status === 'expired') && confirming !== w.id && (
+                    <button id={`wl-remove-${w.id}`} className="btn btn--ghost btn--small" aria-label={`Remove ${w.firstName} ${w.lastName}`} onClick={() => setConfirming(w.id)}>
                       Remove
                     </button>
                   )}
                 </p>
+                {confirming === w.id && (
+                  <div role="group" aria-label={`Remove ${w.firstName} ${w.lastName} from the waitlist`} tabIndex={-1} ref={confirmBox}>
+                    <p className="small">
+                      {w.firstName} {w.lastName} loses their place in line{w.status === 'offered' ? ', and the offer link stops working' : ''}. You cannot undo this. To wait again, they join at the end.
+                    </p>
+                    <p className="order__entry-actions">
+                      <button
+                        className="btn btn--primary btn--small"
+                        disabled={busy}
+                        onClick={async () => {
+                          setBusy(true);
+                          await act(() => api.removeFromWaitlist(eventId, w.id));
+                          setBusy(false);
+                          setConfirming(null);
+                          heading.current?.focus();
+                        }}
+                      >
+                        Remove from the waitlist
+                      </button>
+                      <button className="btn btn--ghost btn--small" disabled={busy} onClick={() => { setConfirming(null); setReturnTo(w.id); }}>
+                        Keep on the waitlist
+                      </button>
+                    </p>
+                  </div>
+                )}
               </li>
             ))}
           </ol>
