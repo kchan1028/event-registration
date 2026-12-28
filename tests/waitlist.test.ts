@@ -336,6 +336,51 @@ describe('organizer-managed waitlist API', () => {
     expect((await s.order()).statusCode).toBe(201);
   });
 
+  it('shows an account the places it holds, and lets it give one up so the next rider can be offered it', async () => {
+    const s = await setup();
+    const [ana, ben] = [(await s.join({ ...joiner(1), firstName: 'Ana' })).json() as Entry, (await s.join({ ...joiner(1), firstName: 'Ben' })).json() as Entry];
+    const other = as('another-parent@example.test');
+    expect((await s.app.inject({ method: 'POST', url: `/api/rider/events/${s.eventId}/waitlist`, headers: other, payload: { categoryId: s.cat.id, ...joiner(2) } })).statusCode).toBe(201);
+    const mine = async (headers?: Record<string, string>) => (await s.app.inject({ method: 'GET', url: '/api/rider/waitlist', headers })).json() as (Entry & { firstName: string; eventId: string; categoryName: string })[];
+    const leave = (id: string, headers?: Record<string, string>) => s.app.inject({ method: 'POST', url: `/api/rider/waitlist/${id}/leave`, headers });
+    expect((await mine()).map((p) => [p.firstName, p.position, p.status])).toEqual([['Ana', 1, 'waiting'], ['Ben', 2, 'waiting']]);
+    expect((await mine())[0]).toMatchObject({ eventId: s.eventId, categoryName: s.cat.name, offerToken: null });
+    expect((await mine(other)).map((p) => p.position)).toEqual([3]);
+
+    // Another account can neither see nor give up the place.
+    expect((await leave(ana.id, other)).statusCode).toBe(404);
+    await s.setCap(s.used + 1);
+    const { offerToken } = (await s.offer(ana.id)).json() as Entry;
+    expect((await mine())[0]).toMatchObject({ status: 'offered', offerToken });
+    expect((await s.offer(ben.id)).statusCode).toBe(409); // The offer holds the only free place.
+
+    expect(((await leave(ana.id)).json() as Entry).status).toBe('removed');
+    expect((await leave(ana.id)).statusCode).toBe(200); // Asking twice changes nothing.
+    expect((await s.order({ offerToken })).statusCode).toBe(404);
+    expect((await mine()).map((p) => [p.firstName, p.position])).toEqual([['Ben', 1]]);
+    const next = (await s.offer(ben.id)).json() as Entry;
+    expect(next.status).toBe('offered');
+
+    // A used offer is a registration, not a place in line.
+    const held = await s.order({ offerToken: next.offerToken });
+    await s.pay((held.json() as { id: string }).id);
+    expect(await mine()).toEqual([]);
+    expect((await leave(ben.id)).statusCode).toBe(409);
+  });
+
+  it('does not list an unused offer after it expires, or a place for an event that is over', async () => {
+    const s = await setup();
+    const [a] = [(await s.join(joiner(1))).json() as Entry, await s.join(joiner(2))];
+    const mine = async () => (await s.app.inject({ method: 'GET', url: '/api/rider/waitlist' })).json() as Entry[];
+    await s.setCap(s.used + 1);
+    await s.offer(a.id);
+    expect(await mine()).toHaveLength(2);
+    s.advanceHours(24);
+    expect((await mine()).map((p) => p.status)).toEqual(['waiting']);
+    s.advanceHours(24 * 365);
+    expect(await mine()).toEqual([]);
+  });
+
   it('adds two riders who share a family email, and refuses another account using it', async () => {
     const s = await setup();
     const first = await s.join({ ...joiner(1), firstName: 'Ana' });

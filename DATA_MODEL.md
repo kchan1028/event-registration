@@ -842,7 +842,7 @@ Organizer-managed waitlists (migration 5). A rider joins a full category whose w
 | `updated_at` | |
 | `account_id` | Migration 16. The signed-in account that joined; null on older rows. Another account joining with the same rider email is refused |
 
-Paying for the offer's order sets `status` to `accepted`. Removing a rider withdraws any open offer.
+Paying for the offer's order sets `status` to `accepted`. `removed` covers both the organizer removing a rider and the rider's own account giving up the place; either withdraws any open offer.
 
 ### start_list_locks
 
