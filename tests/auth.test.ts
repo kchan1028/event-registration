@@ -1901,6 +1901,8 @@ describe('rider routes', () => {
       ['POST', `events/${eventId}/coupons/check`, { code: 'NOPE' }],
       ['POST', `events/${eventId}/waitlist`, { categoryId }],
       ['GET', 'offers/not-a-real-offer-token', undefined],
+      ['GET', 'waitlist', undefined],
+      ['POST', 'waitlist/not-a-real-place/leave', undefined],
     ] as const) {
       expect((await app.inject({ method, url: `/api/rider/${path}`, ...(payload ? { payload } : {}) })).statusCode, `${method} ${path} signed out`).toBe(401);
       expect((await call(rider, method, `/api/rider/${path}`, payload)).statusCode, `${method} ${path} signed in`).not.toBe(401);

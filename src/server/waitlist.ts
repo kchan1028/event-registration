@@ -73,6 +73,31 @@ export function createWaitlist(db: Db, repo: Repo, clock: () => Date, email?: { 
     };
   }
 
+  /** What a rider sees about their own place. */
+  async function riderView(r: Row, config: EventConfig) {
+    const { id, categoryId, firstName, lastName, status, position, offerExpiresAt, offerToken } = await view(r);
+    return {
+      id,
+      eventId: r.event_id,
+      eventName: config.event.name,
+      categoryId,
+      categoryName: config.categories.find((c) => c.id === categoryId)?.name ?? 'Removed category',
+      firstName,
+      lastName,
+      status,
+      position,
+      offerExpiresAt,
+      offerToken,
+    };
+  }
+
+  /** Takes a row out of line. An open offer is withdrawn, so its place is free again. Caller holds the event lock. */
+  async function takeOff(row: Row, alreadyRegistered: string): Promise<Row> {
+    if (status(row) === 'accepted') throw new HttpError(409, alreadyRegistered);
+    await db.run(`UPDATE waitlist_entries SET status = 'removed', updated_at = $1 WHERE id = $2`, [nowIso(), row.id]);
+    return (await byId(row.id, row.event_id))!;
+  }
+
   /** Offers `row` a place when one is free: reserves it for OFFER_HOURS and records the offer email. Caller holds the event lock. */
   async function offerIfRoom(config: EventConfig, row: Row) {
     if (!canAdmit(config, await repo.entries(row.event_id), row.category_id, `waitlist-${row.id}`).ok) return false;
@@ -225,9 +250,35 @@ export function createWaitlist(db: Db, repo: Repo, clock: () => Date, email?: { 
         await db.lock(eventLock(eventId));
         const row = await byId(entryId, eventId);
         if (!row) throw new HttpError(404, 'Waitlist entry not found.');
-        if (status(row) === 'accepted') throw new HttpError(409, 'This rider already registered from the waitlist.');
-        await db.run(`UPDATE waitlist_entries SET status = 'removed', updated_at = $1 WHERE id = $2`, [nowIso(), row.id]);
-        return view((await byId(row.id, eventId))!);
+        return view(await takeOff(row, 'This rider already registered from the waitlist.'));
+      });
+    },
+
+    /** The places this account still holds in line or on offer, for events that are not over. One account may hold several riders' places. */
+    async listForAccount(accountId: string) {
+      const rows = await db.all<Row>(`SELECT * FROM waitlist_entries WHERE account_id = $1 AND status IN ('waiting', 'offered') ORDER BY created_at, seq`, [accountId]);
+      const configs = new Map<string, EventConfig>();
+      const places = [];
+      for (const row of rows.filter((r) => blocksPublicSale(status(r)))) {
+        const config = configs.get(row.event_id) ?? (await published(row.event_id));
+        configs.set(row.event_id, config);
+        const today = localNow(config.event.timeZone, clock()).slice(0, 10);
+        if (config.days.every((day) => day.date < today)) continue;
+        places.push(await riderView(row, config));
+      }
+      return places;
+    },
+
+    /** A rider gives up a place their account holds. Another account's place looks the same as one that does not exist. */
+    async leave(entryId: string, accountId: string) {
+      const own = () => db.get<Row>(`SELECT * FROM waitlist_entries WHERE id = $1 AND account_id = $2`, [entryId, accountId]);
+      return db.transaction(async () => {
+        const found = await own();
+        if (!found) throw new HttpError(404, 'Waitlist place not found.');
+        await db.lock(eventLock(found.event_id));
+        // Read again under the lock: a payment may have used the offer while this waited.
+        const row = (await own())!;
+        return riderView(await takeOff(row, 'This place was already used to register. See My registrations.'), await published(row.event_id));
       });
     },
 
