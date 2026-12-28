@@ -244,3 +244,39 @@ test('an account lists only its own waitlist places, and giving up an offer free
     await signedOut.close();
   }
 });
+
+test('the rider list keeps a place while a later day is still ahead, and drops it once every day is past', async ({ page }) => {
+  const { eventId } = (await (await page.request.post('/api/demo')).json()) as { eventId: string };
+  const seeded = await eventBody(page, eventId);
+  const categoryId = masters(seeded.config).id;
+  const taken = seeded.entries.filter((entry) => entry.categoryId === categoryId).length;
+  expect(taken).toBeGreaterThan(0);
+  expect(seeded.config.days.length).toBeGreaterThan(1);
+  await updateEvent(page, eventId, (config) => {
+    const row = masters(config);
+    row.cap = taken;
+    row.waitlistEnabled = true;
+    row.waitlistAutoOffer = false;
+  });
+  const ana = await join(page.request, eventId, categoryId, 'Nia', 'nia.lane.pastday@example.test');
+
+  // One day still ahead: the place stays, even if the earlier day is already past.
+  await updateEvent(page, eventId, (config) => {
+    config.days.forEach((day, index) => {
+      day.date = index === config.days.length - 1 ? '2035-06-15' : `2020-01-${String(index + 1).padStart(2, '0')}`;
+    });
+  });
+  expect(await places(page.request)).toEqual([expect.objectContaining({ id: ana.id, status: 'waiting', position: 1 })]);
+
+  await updateEvent(page, eventId, (config) => {
+    config.days.forEach((day, index) => {
+      day.date = `2020-03-${String(index + 1).padStart(2, '0')}`;
+    });
+  });
+  expect(await places(page.request)).toEqual([]);
+
+  const organizer = await page.request.get(`/api/events/${eventId}/waitlist`);
+  expect(organizer.status()).toBe(200);
+  const body = (await organizer.json()) as { entries: { id: string; status: string; position: number | null }[] };
+  expect(body.entries.find((entry) => entry.id === ana.id)).toMatchObject({ id: ana.id, status: 'waiting', position: 1 });
+});
