@@ -81,12 +81,13 @@ async function join(request: APIRequestContext, eventId: string, categoryId: str
   return JSON.parse(text) as { id: string };
 }
 
-async function places(request: APIRequestContext) {
+/** The account's places in one event. Other specs share these fictional accounts and leave places in their own events. */
+async function places(request: APIRequestContext, eventId: string) {
   const response = await request.get('/api/rider/waitlist');
   const text = await response.text();
   expect(response.status(), text).toBe(200);
   expect(response.headers()['cache-control']).toBe('no-store');
-  return JSON.parse(text) as Place[];
+  return (JSON.parse(text) as Place[]).filter((place) => place.eventId === eventId);
 }
 
 test('an account lists only its own waitlist places, and giving up an offer frees that place', { tag: '@smoke' }, async ({ page, browser }, testInfo) => {
@@ -128,8 +129,8 @@ test('an account lists only its own waitlist places, and giving up an offer free
       offerToken: null,
     });
 
-    expect(await places(page.request)).toEqual([waiting(ana.id, 'Ana', 1), waiting(ben.id, 'Ben', 2)]);
-    expect(await places(other.request)).toEqual([waiting(cy.id, 'Cy', 3)]);
+    expect(await places(page.request, eventId)).toEqual([waiting(ana.id, 'Ana', 1), waiting(ben.id, 'Ben', 2)]);
+    expect(await places(other.request, eventId)).toEqual([waiting(cy.id, 'Cy', 3)]);
 
     const signedOutList = await signedOut.request.get('/api/rider/waitlist');
     expect(signedOutList.status()).toBe(401);
@@ -145,7 +146,7 @@ test('an account lists only its own waitlist places, and giving up an offer free
     const missingBody = await missing.json();
     expect(missingBody).toEqual({ error: 'Waitlist place not found.' });
     expect(await foreign.json()).toEqual(missingBody);
-    expect(await places(page.request)).toEqual([waiting(ana.id, 'Ana', 1), waiting(ben.id, 'Ben', 2)]);
+    expect(await places(page.request, eventId)).toEqual([waiting(ana.id, 'Ana', 1), waiting(ben.id, 'Ben', 2)]);
 
     await updateEvent(page, eventId, (config) => {
       const row = masters(config);
@@ -167,7 +168,7 @@ test('an account lists only its own waitlist places, and giving up an offer free
       position: null,
       offerExpiresAt: offer.offerExpiresAt,
     };
-    expect(await places(page.request)).toEqual([
+    expect(await places(page.request, eventId)).toEqual([
       { ...removed, status: 'offered', position: 1, offerToken: offer.offerToken },
       waiting(ben.id, 'Ben', 2),
     ]);
@@ -197,14 +198,14 @@ test('an account lists only its own waitlist places, and giving up an offer free
     });
     expect(withdrawn.status()).toBe(404);
     expect(await withdrawn.json()).toEqual({ error: 'This waitlist offer was not found or was withdrawn.' });
-    expect(await places(page.request)).toEqual([waiting(ben.id, 'Ben', 1)]);
-    expect(await places(other.request)).toEqual([waiting(cy.id, 'Cy', 2)]);
+    expect(await places(page.request, eventId)).toEqual([waiting(ben.id, 'Ben', 1)]);
+    expect(await places(other.request, eventId)).toEqual([waiting(cy.id, 'Cy', 2)]);
 
     const next = await page.request.post(`/api/events/${eventId}/waitlist/${ben.id}/offer`);
     const nextText = await next.text();
     expect(next.status(), nextText).toBe(200);
     const nextOffer = JSON.parse(nextText) as { offerToken: string; offerExpiresAt: string };
-    expect(await places(page.request)).toEqual([{
+    expect(await places(page.request, eventId)).toEqual([{
       ...waiting(ben.id, 'Ben', 1),
       status: 'offered',
       offerExpiresAt: nextOffer.offerExpiresAt,
@@ -234,11 +235,11 @@ test('an account lists only its own waitlist places, and giving up an offer free
     });
     expect(paid.status(), await paid.text()).toBe(200);
 
-    expect(await places(page.request)).toEqual([]);
+    expect(await places(page.request, eventId)).toEqual([]);
     const used = await page.request.post(`/api/rider/waitlist/${ben.id}/leave`);
     expect(used.status()).toBe(409);
     expect(await used.json()).toEqual({ error: 'This place was already used to register. See My registrations.' });
-    expect(await places(other.request)).toEqual([waiting(cy.id, 'Cy', 1)]);
+    expect(await places(other.request, eventId)).toEqual([waiting(cy.id, 'Cy', 1)]);
   } finally {
     await other.close();
     await signedOut.close();
@@ -266,14 +267,14 @@ test('the rider list keeps a place while a later day is still ahead, and drops i
       day.date = index === config.days.length - 1 ? '2035-06-15' : `2020-01-${String(index + 1).padStart(2, '0')}`;
     });
   });
-  expect(await places(page.request)).toEqual([expect.objectContaining({ id: ana.id, status: 'waiting', position: 1 })]);
+  expect(await places(page.request, eventId)).toEqual([expect.objectContaining({ id: ana.id, status: 'waiting', position: 1 })]);
 
   await updateEvent(page, eventId, (config) => {
     config.days.forEach((day, index) => {
       day.date = `2020-03-${String(index + 1).padStart(2, '0')}`;
     });
   });
-  expect(await places(page.request)).toEqual([]);
+  expect(await places(page.request, eventId)).toEqual([]);
 
   const organizer = await page.request.get(`/api/events/${eventId}/waitlist`);
   expect(organizer.status()).toBe(200);
