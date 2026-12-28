@@ -74,6 +74,8 @@ interface Draft {
   extras?: OrderExtras;
   /** Coupon the server accepted for this event; priced in the browser with the shared rule and re-checked when places are held. */
   coupon?: CouponTerms | null;
+  /** A release of this order's places under way, with the step to open afterwards. A reload uses it to finish the release. */
+  releasing?: Pick<Release, 'nextRequestId' | 'target'> | null;
 }
 
 const EMPTY_PROFILE: RiderProfile = { racingAge: null, licenseCategory: null, licenseType: null, competitionClass: null, collegiateDivision: null };
@@ -127,7 +129,7 @@ const releases = new Map<string, Release>();
 /** The registration once its places are released. One that has moved on to another order stays as it is. */
 function releasedDraft(d: Draft, { orderId, nextRequestId, target }: Release, keepWaiver: boolean): Draft {
   if (d.orderId !== orderId && (d.orderId || d.clientRequestId !== nextRequestId)) return d;
-  return { ...d, step: target, orderId: null, clientRequestId: nextRequestId, waiver: keepWaiver ? d.waiver : { ...d.waiver, read: false, agreed: false } };
+  return { ...d, step: target, orderId: null, releasing: null, clientRequestId: nextRequestId, waiver: keepWaiver ? d.waiver : { ...d.waiver, read: false, agreed: false } };
 }
 
 /** Saves a confirmed release at once, so a reload or a closed checkout keeps it. The waiver answers wait until the terms are known to be current. */
@@ -435,6 +437,7 @@ export function Register({ eventId, onKioskOrder }: { eventId: string; onKioskOr
     } else {
       // The places may still be held, so the rider keeps the order and can pay or try again.
       setReleaseError(outcome.message);
+      update((d) => (d.orderId === orderId ? { ...d, releasing: null } : d));
       returnToStep();
     }
     releases.delete(eventId);
@@ -448,13 +451,25 @@ export function Register({ eventId, onKioskOrder }: { eventId: string; onKioskOr
       if (pending?.orderId === orderId) {
         pending.target = step; // The last step asked for wins.
         if (pending.released && !kiosk) saveRelease(eventId, pending);
+        else update((d) => (d.releasing ? { ...d, releasing: { ...d.releasing, target: step } } : d));
         return;
       }
-      setReleaseError(null);
-      releases.set(eventId, { orderId, nextRequestId: crypto.randomUUID(), target: step, outcome: cancelHold(orderId) });
-      await followRelease();
+      const releasing = { nextRequestId: crypto.randomUUID(), target: step };
+      update((d) => ({ ...d, releasing }));
+      await startRelease(orderId, releasing);
     } else update((d) => ({ ...d, step }));
   };
+  const startRelease = async (orderId: string, releasing: NonNullable<Draft['releasing']>) => {
+    setReleaseError(null);
+    releases.set(eventId, { orderId, ...releasing, outcome: cancelHold(orderId) });
+    await followRelease();
+  };
+  // A reload loses the release under way, so ask again once the rider's session is ready. Cancelling twice is safe.
+  useEffect(() => {
+    if (signedIn && draft.orderId && draft.releasing && !releases.has(eventId)) void startRelease(draft.orderId, draft.releasing);
+    // Only a page that has just opened can hold a release it does not know about.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [eventId, signedIn]);
   const returnToStep = useCheckoutHistory(eventId, stepIndex, !kiosk, (to) => {
     const target = STEPS[to];
     if (draft.pendingReservation) {

@@ -218,3 +218,42 @@ for (const leave of ['closes checkout', 'reloads the page'] as const) {
     expect(await status()).toBe('cancelled');
   });
 }
+
+for (const reached of ['reached', 'never reached'] as const) {
+  test(`a reload during a release that ${reached} the server finishes it and opens the last step chosen`, async ({ page }) => {
+    const { status } = await toReview(page);
+    let sent = 0;
+    await page.route('**/api/orders/*/cancel', async (route) => {
+      if (reached === 'reached') await route.fetch();
+      sent += 1; // No answer: the reload ends the request.
+    }, { times: 1 });
+    await progress(page, /Waiver/).click();
+    await progress(page, /details/i).click();
+    await expect.poll(() => sent).toBe(1);
+    expect(await status()).toBe(reached === 'reached' ? 'cancelled' : 'held');
+    await page.reload();
+    await expect(step.details(page)).toBeVisible();
+    expect(await status()).toBe('cancelled');
+    // The required details were kept, so the waiver opens at once.
+    await page.getByRole('button', { name: 'Continue to the waiver' }).click();
+    await expect(page.getByLabel('I have read the whole waiver')).not.toBeChecked();
+  });
+}
+
+test('a release that fails after a reload keeps the order, and the next reload does not repeat it', async ({ page }) => {
+  const { status } = await toReview(page);
+  let cancels = 0;
+  await page.route('**/api/orders/*/cancel', async (route) => {
+    cancels += 1;
+    if (cancels === 2) await route.abort('failed'); // The first gets no answer before the reload.
+  });
+  await progress(page, /Waiver/).click();
+  await expect.poll(() => cancels).toBe(1);
+  await page.reload();
+  await expect(page.getByRole('alert').filter({ hasText: 'may still be held' })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('timer')).toContainText('Your places are held');
+  await page.waitForLoadState('networkidle');
+  expect(cancels).toBe(2);
+  expect(await status()).toBe('held');
+});
