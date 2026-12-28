@@ -202,3 +202,30 @@ test('a step chosen while the event is refreshed after a release is kept when th
   await page.locator(`a[href="#/register/${eventId}"]`).click();
   await expect(step.details(page)).toBeVisible();
 });
+
+test('a reopened checkout takes over the release, so the first one cannot undo a later step', async ({ page }) => {
+  const { eventId } = await toReview(page);
+  const gates: (() => void)[] = [];
+  // The first checkout's refresh, then the reopened one's page load, then its own refresh.
+  let reads = 0;
+  await page.route(`**/api/public/events/${eventId}`, async (route) => {
+    reads += 1;
+    if (reads === 1 || reads === 3) await new Promise<void>((resolve) => gates.push(resolve));
+    await route.continue();
+  });
+  const open = () => page.locator(`a[href="#/register/${eventId}"]`).click();
+  await progress(page, /Waiver/).click();
+  await expect.poll(() => gates.length).toBe(1);
+  await leaveCheckout(page);
+  await open();
+  await expect.poll(() => gates.length).toBe(2);
+  const first = page.waitForResponse(`**/api/public/events/${eventId}`);
+  gates[0]();
+  await (await first).finished();
+  await progress(page, /details/i).click();
+  await leaveCheckout(page);
+  gates[1]();
+  await expect.poll(() => page.evaluate((event) => (JSON.parse(sessionStorage.getItem(`cyclereg.register.${event}`)!) as { orderId: string | null }).orderId, eventId)).toBeNull();
+  await open();
+  await expect(step.details(page)).toBeVisible();
+});

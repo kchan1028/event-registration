@@ -128,7 +128,8 @@ function updateStoredDraft(eventId: string, orderId: string, change: (d: Draft) 
 }
 
 type ReleaseOutcome = { kind: 'released' } | { kind: 'paid' } | { kind: 'unconfirmed'; message: string };
-interface Release { orderId: string; target: Step; outcome: Promise<ReleaseOutcome> }
+/** `follower` is the checkout page that applies the outcome: the last one to open. */
+interface Release { orderId: string; target: Step; outcome: Promise<ReleaseOutcome>; follower?: symbol }
 
 /** The latest release for each event, with the step to open afterwards. It outlives the checkout page, so a reopened one can show how it ended. */
 const releases = new Map<string, Release>();
@@ -138,13 +139,13 @@ const releasedDraft = (d: Draft, { orderId, target }: Release, keepWaiver: boole
 };
 
 async function cancelHold(orderId: string): Promise<ReleaseOutcome> {
-  const order = await api.cancelOrder(orderId).catch(async (e: ApiError) => {
-    // Only the answer may have been lost, so ask what the order is now.
-    const now = await api.order(orderId).catch(() => null);
-    return now && ['cancelled', 'confirmed', 'needs_attention'].includes(now.status) ? now : e;
+  let message = 'Try again.';
+  const order = await api.cancelOrder(orderId).catch((e: unknown) => {
+    if (e instanceof ApiError) message = e.message;
+    return api.order(orderId).catch(() => null); // Only the answer may have been lost, so ask what the order is now.
   });
-  if (order instanceof ApiError) return { kind: 'unconfirmed', message: order.message };
-  return { kind: order.status === 'confirmed' || order.status === 'needs_attention' ? 'paid' : 'released' };
+  if (order?.status === 'confirmed' || order?.status === 'needs_attention') return { kind: 'paid' };
+  return order?.status === 'cancelled' ? { kind: 'released' } : { kind: 'unconfirmed', message };
 }
 
 /** Personal drafts survive a refresh. Shared kiosk drafts exist only while the rider is signed in. */
@@ -412,8 +413,11 @@ export function Register({ eventId, onKioskOrder }: { eventId: string; onKioskOr
     if (!release) return;
     const { orderId } = release;
     if (orderId !== draft.orderId) return void releases.delete(eventId);
+    const follower = Symbol();
+    release.follower = follower;
     const outcome = await release.outcome;
     const latest = outcome.kind === 'released' && onScreen.current ? await readCurrentStatus().catch(() => null) : null;
+    if (release.follower !== follower) return;
     // Saved last, so a step chosen meanwhile counts, and without the waiver answers, which hold only while the terms the rider saw are known to be current.
     if (outcome.kind === 'released' && !kiosk) updateStoredDraft(eventId, orderId, (d) => releasedDraft(d, release, false));
     if (!onScreen.current) return;
