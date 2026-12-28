@@ -187,45 +187,34 @@ test('a release that fails while checkout is closed is shown when it is reopened
   expect(await status()).toBe('cancelled');
 });
 
-test('a step chosen while the event is refreshed after a release is kept when the rider then leaves', async ({ page }) => {
-  const { eventId } = await toReview(page);
-  let finish = () => {};
-  const held = new Promise<void>((resolve) => { finish = resolve; });
-  let refreshing = 0;
-  await page.route(`**/api/public/events/${eventId}`, async (route) => { refreshing += 1; await held; await route.continue(); }, { times: 1 });
-  await progress(page, /Waiver/).click();
-  await expect.poll(() => refreshing).toBe(1);
-  await progress(page, /details/i).click();
-  await leaveCheckout(page);
-  finish();
-  await expect.poll(() => page.evaluate((event) => (JSON.parse(sessionStorage.getItem(`cyclereg.register.${event}`)!) as { orderId: string | null }).orderId, eventId)).toBeNull();
-  await page.locator(`a[href="#/register/${eventId}"]`).click();
-  await expect(step.details(page)).toBeVisible();
-});
-
-test('a reopened checkout takes over the release, so the first one cannot undo a later step', async ({ page }) => {
-  const { eventId } = await toReview(page);
-  const gates: (() => void)[] = [];
-  // The first checkout's refresh, then the reopened one's page load, then its own refresh.
-  let reads = 0;
-  await page.route(`**/api/public/events/${eventId}`, async (route) => {
-    reads += 1;
-    if (reads === 1 || reads === 3) await new Promise<void>((resolve) => gates.push(resolve));
-    await route.continue();
+for (const leave of ['closes checkout', 'reloads the page'] as const) {
+  test(`a release and the step chosen since are kept when the rider ${leave} before the event is refreshed`, async ({ page }) => {
+    const { eventId, status } = await toReview(page);
+    let finish = () => {};
+    const held = new Promise<void>((resolve) => { finish = resolve; });
+    let refreshing = 0;
+    await page.route(`**/api/public/events/${eventId}`, async (route) => {
+      refreshing += 1;
+      if (refreshing === 1) await held;
+      await route.continue().catch(() => undefined); // A reload ends the first request.
+    });
+    await progress(page, /Waiver/).click();
+    await expect.poll(() => refreshing).toBe(1);
+    await progress(page, /details/i).click();
+    if (leave === 'reloads the page') await page.reload();
+    else {
+      await leaveCheckout(page);
+      await page.locator(`a[href="#/register/${eventId}"]`).click();
+    }
+    await expect(step.details(page)).toBeVisible();
+    // The closed checkout's own refresh ends later and must not undo what the rider does next.
+    await page.getByRole('button', { name: 'Continue to the waiver' }).click();
+    await expect(step.waiver(page)).toBeVisible();
+    finish();
+    await page.waitForLoadState('networkidle');
+    await page.reload();
+    await expect(step.waiver(page)).toBeVisible();
+    await expect(page.getByLabel('I have read the whole waiver')).not.toBeChecked();
+    expect(await status()).toBe('cancelled');
   });
-  const open = () => page.locator(`a[href="#/register/${eventId}"]`).click();
-  await progress(page, /Waiver/).click();
-  await expect.poll(() => gates.length).toBe(1);
-  await leaveCheckout(page);
-  await open();
-  await expect.poll(() => gates.length).toBe(2);
-  const first = page.waitForResponse(`**/api/public/events/${eventId}`);
-  gates[0]();
-  await (await first).finished();
-  await progress(page, /details/i).click();
-  await leaveCheckout(page);
-  gates[1]();
-  await expect.poll(() => page.evaluate((event) => (JSON.parse(sessionStorage.getItem(`cyclereg.register.${event}`)!) as { orderId: string | null }).orderId, eventId)).toBeNull();
-  await open();
-  await expect(step.details(page)).toBeVisible();
-});
+}

@@ -116,27 +116,27 @@ function clearStoredDraft(eventId: string, orderId?: string): void {
   }
 }
 
-/** Changes the stored registration for `orderId`, also when checkout is closed. Anything the rider started since stays as it is. */
-function updateStoredDraft(eventId: string, orderId: string, change: (d: Draft) => Draft): void {
-  try {
-    const raw = sessionStorage.getItem(draftKey(eventId));
-    const stored = raw ? (JSON.parse(raw) as Draft) : null;
-    if (stored?.orderId === orderId) sessionStorage.setItem(draftKey(eventId), JSON.stringify(change(stored)));
-  } catch {
-    /* storage unavailable */
-  }
-}
-
 type ReleaseOutcome = { kind: 'released' } | { kind: 'paid' } | { kind: 'unconfirmed'; message: string };
-/** `follower` is the checkout page that applies the outcome: the last one to open. */
-interface Release { orderId: string; target: Step; outcome: Promise<ReleaseOutcome>; follower?: symbol }
+interface Release { orderId: string; nextRequestId: string; target: Step; outcome: Promise<ReleaseOutcome>; released?: true }
 
 /** The latest release for each event, with the step to open afterwards. It outlives the checkout page, so a reopened one can show how it ended. */
 const releases = new Map<string, Release>();
 
-const releasedDraft = (d: Draft, { orderId, target }: Release, keepWaiver: boolean): Draft => d.orderId !== orderId ? d : {
-  ...d, step: target, orderId: null, clientRequestId: crypto.randomUUID(), waiver: keepWaiver ? d.waiver : { ...d.waiver, read: false, agreed: false },
-};
+/** The registration once its places are released. One that has moved on to another order stays as it is. */
+function releasedDraft(d: Draft, { orderId, nextRequestId, target }: Release, keepWaiver: boolean): Draft {
+  if (d.orderId !== orderId && (d.orderId || d.clientRequestId !== nextRequestId)) return d;
+  return { ...d, step: target, orderId: null, clientRequestId: nextRequestId, waiver: keepWaiver ? d.waiver : { ...d.waiver, read: false, agreed: false } };
+}
+
+/** Saves a confirmed release at once, so a reload or a closed checkout keeps it. The waiver answers wait until the terms are known to be current. */
+function saveRelease(eventId: string, release: Release): void {
+  try {
+    const raw = sessionStorage.getItem(draftKey(eventId));
+    if (raw) sessionStorage.setItem(draftKey(eventId), JSON.stringify(releasedDraft(JSON.parse(raw) as Draft, release, false)));
+  } catch {
+    /* storage unavailable */
+  }
+}
 
 async function cancelHold(orderId: string): Promise<ReleaseOutcome> {
   let message = 'Try again.';
@@ -413,15 +413,15 @@ export function Register({ eventId, onKioskOrder }: { eventId: string; onKioskOr
     if (!release) return;
     const { orderId } = release;
     if (orderId !== draft.orderId) return void releases.delete(eventId);
-    const follower = Symbol();
-    release.follower = follower;
     const outcome = await release.outcome;
-    const latest = outcome.kind === 'released' && onScreen.current ? await readCurrentStatus().catch(() => null) : null;
-    if (release.follower !== follower) return;
-    // Saved last, so a step chosen meanwhile counts, and without the waiver answers, which hold only while the terms the rider saw are known to be current.
-    if (outcome.kind === 'released' && !kiosk) updateStoredDraft(eventId, orderId, (d) => releasedDraft(d, release, false));
+    if (outcome.kind === 'released') {
+      release.released = true;
+      if (!kiosk) saveRelease(eventId, release);
+    }
     if (!onScreen.current) return;
     if (outcome.kind === 'released') {
+      const latest = await readCurrentStatus().catch(() => null);
+      if (!onScreen.current || releases.get(eventId) !== release) return;
       const sameWaiver = latest?.config.registration.waiverVersion === ev?.config.registration.waiverVersion && latest?.config.registration.waiverText === ev?.config.registration.waiverText;
       if (latest) setEv(latest);
       update((d) => releasedDraft(d, release, !!latest && sameWaiver));
@@ -444,10 +444,11 @@ export function Register({ eventId, onKioskOrder }: { eventId: string; onKioskOr
       const pending = releases.get(eventId);
       if (pending?.orderId === orderId) {
         pending.target = step; // The last step asked for wins.
+        if (pending.released && !kiosk) saveRelease(eventId, pending);
         return;
       }
       setReleaseError(null);
-      releases.set(eventId, { orderId, target: step, outcome: cancelHold(orderId) });
+      releases.set(eventId, { orderId, nextRequestId: crypto.randomUUID(), target: step, outcome: cancelHold(orderId) });
       await followRelease();
     } else update((d) => ({ ...d, step }));
   };
