@@ -57,6 +57,7 @@ test('the order stays on review when its places cannot be released, and the next
   const { id, status } = await toReview(page);
   const notice = page.getByRole('alert').filter({ hasText: 'may still be held' });
   await page.route('**/api/orders/*/cancel', (route) => route.fulfill({ status: 404, json: { error: 'Order not found.' } }), { times: 1 });
+  await page.route(`**/api/orders/${id}`, (route) => route.fulfill({ status: 404, json: { error: 'Order not found.' } }), { times: 1 });
   await progress(page, /Waiver/).click();
   await expect(notice).toContainText('Order not found.');
   await page.route('**/api/orders/*/cancel', (route) => route.abort('failed'), { times: 1 });
@@ -184,4 +185,20 @@ test('a release that fails while checkout is closed is shown when it is reopened
   await expect(step.waiver(page)).toBeVisible();
   await expect(notice).toHaveCount(0);
   expect(await status()).toBe('cancelled');
+});
+
+test('a step chosen while the event is refreshed after a release is kept when the rider then leaves', async ({ page }) => {
+  const { eventId } = await toReview(page);
+  let finish = () => {};
+  const held = new Promise<void>((resolve) => { finish = resolve; });
+  let refreshing = 0;
+  await page.route(`**/api/public/events/${eventId}`, async (route) => { refreshing += 1; await held; await route.continue(); }, { times: 1 });
+  await progress(page, /Waiver/).click();
+  await expect.poll(() => refreshing).toBe(1);
+  await progress(page, /details/i).click();
+  await leaveCheckout(page);
+  finish();
+  await expect.poll(() => page.evaluate((event) => (JSON.parse(sessionStorage.getItem(`cyclereg.register.${event}`)!) as { orderId: string | null }).orderId, eventId)).toBeNull();
+  await page.locator(`a[href="#/register/${eventId}"]`).click();
+  await expect(step.details(page)).toBeVisible();
 });

@@ -140,12 +140,11 @@ const releasedDraft = (d: Draft, { orderId, target }: Release, keepWaiver: boole
 async function cancelHold(orderId: string): Promise<ReleaseOutcome> {
   const order = await api.cancelOrder(orderId).catch(async (e: ApiError) => {
     // Only the answer may have been lost, so ask what the order is now.
-    const now = await api.order(orderId).catch((lookup: ApiError) => lookup);
-    if (now instanceof ApiError) return e.status === 404 && now.status === 404 ? null : e; // No such order holds nothing.
-    return ['cancelled', 'confirmed', 'needs_attention'].includes(now.status) ? now : e;
+    const now = await api.order(orderId).catch(() => null);
+    return now && ['cancelled', 'confirmed', 'needs_attention'].includes(now.status) ? now : e;
   });
   if (order instanceof ApiError) return { kind: 'unconfirmed', message: order.message };
-  return { kind: order?.status === 'confirmed' || order?.status === 'needs_attention' ? 'paid' : 'released' };
+  return { kind: order.status === 'confirmed' || order.status === 'needs_attention' ? 'paid' : 'released' };
 }
 
 /** Personal drafts survive a refresh. Shared kiosk drafts exist only while the rider is signed in. */
@@ -414,12 +413,11 @@ export function Register({ eventId, onKioskOrder }: { eventId: string; onKioskOr
     const { orderId } = release;
     if (orderId !== draft.orderId) return void releases.delete(eventId);
     const outcome = await release.outcome;
-    // Saved without the waiver answers, which count only while the terms the rider saw are known to be current.
+    const latest = outcome.kind === 'released' && onScreen.current ? await readCurrentStatus().catch(() => null) : null;
+    // Saved last, so a step chosen meanwhile counts, and without the waiver answers, which hold only while the terms the rider saw are known to be current.
     if (outcome.kind === 'released' && !kiosk) updateStoredDraft(eventId, orderId, (d) => releasedDraft(d, release, false));
     if (!onScreen.current) return;
     if (outcome.kind === 'released') {
-      const latest = await readCurrentStatus().catch(() => null);
-      if (!onScreen.current) return;
       const sameWaiver = latest?.config.registration.waiverVersion === ev?.config.registration.waiverVersion && latest?.config.registration.waiverText === ev?.config.registration.waiverText;
       if (latest) setEv(latest);
       update((d) => releasedDraft(d, release, !!latest && sameWaiver));
