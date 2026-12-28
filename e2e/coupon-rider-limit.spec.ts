@@ -100,4 +100,10 @@ test('a new coupon whose end has passed is refused, and a code past its end is m
   await page.reload();
   await expect(coupons.getByRole('row', { name: /SOON/ })).toContainText('Ended');
   await expect(coupons.getByRole('row', { name: /OPEN/ })).not.toContainText('Ended');
+
+  // Turning an ended code off keeps the mark: turning it back on would not make it usable.
+  await coupons.getByRole('button', { name: 'Turn off SOON' }).click();
+  await expect(coupons.getByRole('button', { name: 'Turn on SOON' })).toBeVisible();
+  await expect(coupons.getByRole('row', { name: /SOON/ })).toContainText('Off');
+  await expect(coupons.getByRole('row', { name: /SOON/ })).toContainText('Ended');
 });

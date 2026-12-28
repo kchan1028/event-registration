@@ -115,7 +115,7 @@ export function Coupons({ eventId, categories, races, timeZone }: { eventId: str
                   <td>
                     <code className="code">{c.code}</code>
                     {!c.active && <span className="status status--muted coupon-table__off">Off</span>}
-                    {c.active && couponWindowState(c, localNow(timeZone)) === 'ended' && <span className="status status--muted coupon-table__off">Ended</span>}
+                    {couponWindowState(c, localNow(timeZone)) === 'ended' && <span className="status status--muted coupon-table__off">Ended</span>}
                   </td>
                   <td className="num">{c.kind === 'percent' ? `${c.percent}%` : formatCents(c.amountCents)}</td>
                   <td>{c.categoryIds.length === 0 ? 'All categories' : c.categoryIds.map(name).join(', ')}</td>
