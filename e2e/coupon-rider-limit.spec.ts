@@ -75,7 +75,7 @@ test('a new coupon whose end has passed is refused, and a code past its end is m
   expect((await past.json()).error).toMatch(/end time has already passed/);
   expect(await (await page.request.get(`/api/events/${eventId}/coupons`)).json()).toEqual([]);
 
-  const soon = await page.request.post(`/api/events/${eventId}/coupons`, { data: body('SOON', '2027-06-01T12:00') });
+  const soon = await page.request.post(`/api/events/${eventId}/coupons`, { data: body('SOON', '2099-06-01T12:00') });
   expect(soon.status(), await soon.text()).toBe(201);
   const open = await page.request.post(`/api/events/${eventId}/coupons`, { data: body('OPEN', null) });
   expect(open.status(), await open.text()).toBe(201);
@@ -95,8 +95,8 @@ test('a new coupon whose end has passed is refused, and a code past its end is m
   await expect(coupons.getByRole('alert')).toContainText('end time has already passed');
   await expect(coupons.getByRole('row', { name: /LATE/ })).toHaveCount(0);
 
-  // The Ended mark is read in the browser from the event time zone. June 2027 is after SOON's end.
-  await page.clock.setFixedTime(new Date('2027-06-01T20:00:00Z'));
+  // The Ended mark is read in the browser from the event time zone. June 2099 is after SOON's end.
+  await page.clock.setFixedTime(new Date('2099-06-01T20:00:00Z'));
   await page.reload();
   await expect(coupons.getByRole('row', { name: /SOON/ })).toContainText('Ended');
   await expect(coupons.getByRole('row', { name: /OPEN/ })).not.toContainText('Ended');
