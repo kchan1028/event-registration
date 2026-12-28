@@ -29,6 +29,14 @@ function Place({ place, showEvent, onLeft }: { place: WaitlistPlace; showEvent: 
   }, [asking]);
   const rider = `${place.firstName} ${place.lastName}`;
   const offered = place.status === 'offered';
+  // The page can stay open past the deadline, so the offer ends here too.
+  const hasEnded = () => offered && Date.now() >= new Date(place.offerExpiresAt!).getTime();
+  const [ended, setEnded] = useState(hasEnded);
+  useEffect(() => {
+    setEnded(hasEnded());
+    const timer = offered ? window.setInterval(() => setEnded(hasEnded()), 1000) : undefined;
+    return () => window.clearInterval(timer);
+  }, [offered, place.offerExpiresAt]);
   const leave = async () => {
     setBusy(true);
     setError(null);
@@ -46,10 +54,10 @@ function Place({ place, showEvent, onLeft }: { place: WaitlistPlace; showEvent: 
         <span className="my-reg__event">{showEvent ? place.eventName : rider}</span>
         {showEvent && <span className="muted small">{rider} · {place.categoryName}</span>}
       </div>
-      <span className={`status status--${offered ? 'eligible' : 'muted'}`}>
-        {offered ? `Place offered until ${formatDateTime(place.offerExpiresAt!)}` : `Number ${place.position} on the waitlist`}
+      <span className={`status status--${offered && !ended ? 'eligible' : 'muted'}`}>
+        {ended ? `Offer ended ${formatDateTime(place.offerExpiresAt!)}` : offered ? `Place offered until ${formatDateTime(place.offerExpiresAt!)}` : `Number ${place.position} on the waitlist`}
       </span>
-      {!asking && (
+      {!asking && !ended && (
         <div className="order__entry-actions">
           {offered && <a className="btn btn--primary btn--small" href={`${href({ page: 'register', eventId: place.eventId })}?offer=${place.offerToken}`}>Register {place.firstName}</a>}
           <button ref={leaveButton} type="button" className="btn btn--ghost btn--small" aria-label={`Leave the waitlist: ${rider}, ${place.categoryName}`} onClick={() => setAsking(true)}>
@@ -57,7 +65,7 @@ function Place({ place, showEvent, onLeft }: { place: WaitlistPlace; showEvent: 
           </button>
         </div>
       )}
-      {asking && (
+      {asking && !ended && (
         <div className="waitlist-place__ask" role="group" aria-label={`Leave the waitlist: ${rider}, ${place.categoryName}`} tabIndex={-1} ref={question}>
           <p className="small">
             {offered ? `${place.firstName} gives up the offered place, and it can go to the next rider.` : `${place.firstName} loses this place in line.`} You cannot undo this. To wait again, join at the end.

@@ -861,6 +861,7 @@ function ChooseRaces({ ev, draft, update, kiosk, onWaitlistChange }: { ev: Publi
                                         draft={draft}
                                         kiosk={kiosk}
                                         places={(places ?? []).filter((place) => place.eventId === ev.eventId && place.categoryId === cat.id)}
+                                        onJoined={() => { void reloadPlaces(); onWaitlistChange(); }}
                                         onLeft={() => {
                                           document.getElementById(`opt-${cat.id}`)?.focus();
                                           void reloadPlaces();
@@ -2059,7 +2060,7 @@ function OfferBanner({ offer }: { offer: WaitlistOffer }) {
 }
 
 /** Join a full category's waitlist with the "About you" answers and a name and email the organizer can use. */
-function JoinWaitlist({ ev, cat, draft, kiosk, places, onLeft }: { ev: PublicEvent; cat: Category; draft: Draft; kiosk: boolean; places: WaitlistPlace[]; onLeft: () => void }) {
+function JoinWaitlist({ ev, cat, draft, kiosk, places, onJoined, onLeft }: { ev: PublicEvent; cat: Category; draft: Draft; kiosk: boolean; places: WaitlistPlace[]; onJoined: () => void; onLeft: () => void }) {
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ firstName: draft.details.firstName, lastName: draft.details.lastName, email: draft.details.email });
   const [busy, setBusy] = useState(false);
@@ -2079,17 +2080,20 @@ function JoinWaitlist({ ev, cat, draft, kiosk, places, onLeft }: { ev: PublicEve
     if (first) document.getElementById(`wl-${cat.id}-${first}`)?.focus();
   }, [errors, cat.id]);
 
+  // The rider's places stay on the page while they add someone. Giving one up can change the number in the confirmation, so that closes.
+  const saved = places.length > 0 && <WaitlistPlaces places={places} onLeft={() => { setJoined(null); onLeft(); }} />;
   if (joined) {
-    return (
+    return (<>
+      {saved}
       <span className="opt__reason" role="status" tabIndex={-1} ref={joinedText}>
         You are number {joined.position ?? '?'} on the waitlist for {cat.name}. If a place opens, the organizer sends you a private link and you have {OFFER_HOURS} hours to register. No email is sent yet.
       </span>
-    );
+    </>);
   }
   if (!open) {
     return (
       <>
-        {places.length > 0 && <WaitlistPlaces places={places} onLeft={onLeft} />}
+        {saved}
         <span className="opt__reason waitlist-join">
           Full. {waiting > 0 ? `${waiting} ${waiting === 1 ? 'rider is' : 'riders are'} waiting. ` : ''}Freed places go to the waitlist first.
           <button type="button" className="btn btn--secondary btn--small" onClick={() => (session.status === 'signed-in' ? setOpen(true) : session.signIn())}>
@@ -2119,13 +2123,16 @@ function JoinWaitlist({ ev, cat, draft, kiosk, places, onLeft }: { ev: PublicEve
     try {
       const r = await api.joinWaitlist(ev.eventId, { categoryId: cat.id, ...form, ...p, racingAge });
       setJoined({ position: r.position });
+      setOpen(false);
+      onJoined();
     } catch (err) {
       setError(refusalText(err as ApiError));
     } finally {
       setBusy(false);
     }
   };
-  return (
+  return (<>
+    {saved}
     <form className="waitlist-form" noValidate autoComplete={kiosk ? 'off' : undefined} onSubmit={submit} aria-label={`Join the waitlist for ${cat.name}`}>
       <div className="waitlist-form__row">
         {(
@@ -2165,5 +2172,5 @@ function JoinWaitlist({ ev, cat, draft, kiosk, places, onLeft }: { ev: PublicEve
         </button>
       </div>
     </form>
-  );
+  </>);
 }

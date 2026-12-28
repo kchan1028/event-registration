@@ -94,3 +94,46 @@ test('My registrations opens an offer and lets the rider give it up', { tag: '@s
   const { entries } = (await (await page.request.get(`/api/events/${eventId}/waitlist`)).json()) as { entries: { id: string; status: string }[] };
   expect(entries.find((entry) => entry.id === ruth)?.status).toBe('removed');
 });
+
+test('saved places stay on the race list while another rider is added, and the new place joins them', async ({ page }) => {
+  const { eventId, name } = await twoWaiting(page);
+  await page.goto(`/#/register/${eventId}`);
+  const items = placesOf(page).getByRole('listitem');
+  await expect(items).toHaveCount(2);
+  await page.getByLabel('Racing age').fill('55');
+  await page.getByLabel('License category').selectOption('4');
+  await page.getByLabel('Competition class').selectOption({ label: 'Men' });
+  await page.getByRole('button', { name: 'Add another rider' }).click();
+  await expect(items).toHaveCount(2);
+  const form = page.getByRole('form', { name: `Join the waitlist for ${name}` });
+  await form.getByLabel('First name').fill('Tess');
+  await form.getByLabel('Last name').fill('Example');
+  await form.getByLabel('Email', { exact: true }).fill('example.family@example.test');
+  await form.getByRole('button', { name: 'Join the waitlist' }).click();
+  const joined = page.getByRole('status').filter({ hasText: 'You are number 3' });
+  await expect(joined).toBeFocused();
+  await expect(items).toHaveCount(3);
+  await expect(items.filter({ hasText: 'Tess Example' })).toContainText('Number 3 on the waitlist');
+
+  // Leaving changes the numbers, so the earlier confirmation goes.
+  await items.filter({ hasText: 'Ruth Example' }).getByRole('button', { name: /^Leave the waitlist/ }).click();
+  await items.filter({ hasText: 'Ruth Example' }).getByRole('group').getByRole('button', { name: 'Leave the waitlist' }).click();
+  await expect(items.filter({ hasText: 'Tess Example' })).toContainText('Number 2 on the waitlist');
+  await expect(joined).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Add another rider' })).toBeVisible();
+});
+
+test('an offer that runs out while the page is open can no longer be used', async ({ page }) => {
+  const { eventId, ruth, setRoom } = await twoWaiting(page);
+  await setRoom(1);
+  expect((await page.request.post(`/api/events/${eventId}/waitlist/${ruth}/offer`)).ok()).toBe(true);
+  await page.clock.install();
+  await page.goto('/#/my-registrations');
+  const mine = page.getByRole('region', { name: 'Waitlists' }).getByRole('listitem').filter({ hasText: 'Ruth Example' }).filter({ has: page.getByRole('link', { name: 'Register Ruth' }).and(page.locator(`a[href*="${eventId}"]`)) });
+  await expect(mine).toContainText('Place offered until');
+  const ended = page.getByRole('region', { name: 'Waitlists' }).getByText('Offer ended');
+  await expect(ended).toHaveCount(0);
+  await page.clock.fastForward('25:00:00');
+  await expect(ended.first()).toBeVisible();
+  await expect(mine).toHaveCount(0);
+});
