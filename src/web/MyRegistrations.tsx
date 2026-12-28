@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import type { JuniorProfile } from '../shared/juniors';
 import { api, ApiError } from './api';
 import { AccountMenu, useSession } from './auth';
@@ -7,6 +7,7 @@ import { href } from './App';
 import { formatDateTime, RELEASED_BY_STAFF } from './format';
 import { Field, ThemeToggle } from './ui';
 import { useLoad } from './useLoad';
+import { WaitlistPlaces } from './WaitlistPlaces';
 import { GuardianManagement } from './GuardianManagement';
 import { CheckoutRecoveryHelp } from './RiderHelp';
 
@@ -33,6 +34,8 @@ type RiderRegistration = Awaited<ReturnType<typeof api.myRegistrations>>[number]
 function RegistrationsForAccount() {
   const { data: orders, error, setData: setOrders, setError: setOrdersError } = useLoad(() => api.myRegistrations(), []);
   const { data: juniors, setData: setJuniors } = useLoad(() => api.juniors(), []);
+  const { data: places, error: placesError, reload: reloadPlaces } = useLoad(() => api.myWaitlist(), []);
+  const title = useRef<HTMLHeadingElement>(null);
   const receipts = new Map(orders?.map((order) => [order.id, order]));
   return (
     <div className="home">
@@ -45,12 +48,20 @@ function RegistrationsForAccount() {
         <AccountMenu />
       </header>
       <main className="home__main settings">
-        <h1 className="page-title">My registrations</h1>
+        <h1 className="page-title" tabIndex={-1} ref={title}>My registrations</h1>
         <p><a className="link" href={href({ page: 'help' })}>Rider help</a></p>
         {error && (
           <p className="alert alert--error" role="alert">
             {error}
           </p>
+        )}
+        {placesError && <p className="alert alert--error" role="alert">Could not load your waitlist places. {placesError}</p>}
+        {places && places.length > 0 && (
+          <section className="settings__section" aria-labelledby="my-waitlist-title">
+            <h2 id="my-waitlist-title">Waitlists</h2>
+            <p className="muted small">A waitlist place is not an entry. If a place opens, register before the offer ends.</p>
+            <WaitlistPlaces places={places} showEvent onLeft={() => { title.current?.focus(); void reloadPlaces(); }} />
+          </section>
         )}
         {!orders && !error && <div className="skeleton" aria-label="Loading registrations" />}
         {orders && orders.length === 0 && (

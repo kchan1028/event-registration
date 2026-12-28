@@ -103,6 +103,21 @@ export interface WaitlistOffer {
   rider: Omit<WaitlistJoin, 'categoryId'>;
 }
 
+/** A waitlist place the signed-in account holds: in line, or with an open offer. */
+export interface WaitlistPlace {
+  id: string;
+  eventId: string;
+  eventName: string;
+  categoryId: string;
+  categoryName: string;
+  firstName: string;
+  lastName: string;
+  status: WaitlistStatus;
+  position: number | null;
+  offerExpiresAt: string | null;
+  offerToken: string | null;
+}
+
 export type { OrderStatus, ReservationLookupResult, ReservationStatus };
 
 export type { PublicEventSummary } from '../shared/schema';
@@ -508,6 +523,8 @@ export const api = {
   clearTestEntries: (id: string) => request<{ removed: number; event: EventPayload }>('DELETE', `/api/events/${id}/test-entries`),
   publicEvents: () => request<PublicEventSummary[]>('GET', '/api/public/events'),
   joinWaitlist: (eventId: string, body: WaitlistJoin) => request<WaitlistEntryView>('POST', `/api/rider/events/${eventId}/waitlist`, body),
+  myWaitlist: () => request<WaitlistPlace[]>('GET', '/api/rider/waitlist'),
+  leaveWaitlist: (placeId: string) => request<WaitlistPlace>('POST', `/api/rider/waitlist/${placeId}/leave`),
   waitlistOffer: (token: string) => request<WaitlistOffer>('GET', `/api/rider/offers/${encodeURIComponent(token)}`),
   eventParticipantHistory: (eventId: string, orderId: string) => request<{
     orderIds: string[];
