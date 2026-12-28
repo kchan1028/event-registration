@@ -291,8 +291,8 @@ export function Register({ eventId, onKioskOrder }: { eventId: string; onKioskOr
   const resumeCheckoutFocus = useRef(false);
   const onScreen = useRef(false);
   useEffect(() => {
-    onScreen.current = true;
     setRegisterActive(true);
+    onScreen.current = true;
     retainCheckoutFocus(resumeCheckoutFocus);
     void followRelease();
     return () => {
