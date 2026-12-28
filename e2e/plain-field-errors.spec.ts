@@ -39,6 +39,34 @@ test('a phone number that is too long explains its length beside the field', { t
   await expect(page.getByRole('heading', { name: 'Waiver', exact: true })).toBeVisible();
 });
 
+test('a guardian name and an unusable guardian email are explained beside those fields', { tag: '@smoke' }, async ({ page }) => {
+  await openDetails(page, 'rider-casey', /DVC-J1014/);
+  const name = page.getByLabel('Guardian name', { exact: true });
+  const nameMessage = "Enter the parent or guardian's name.";
+  await name.fill('');
+  await page.getByRole('button', { name: 'Continue to the waiver' }).click();
+  await expect(name).toHaveAttribute('aria-invalid', 'true');
+  await expect(name).toHaveAccessibleDescription(nameMessage);
+  await page.locator('.error-summary').getByRole('link', { name: nameMessage }).click();
+  await expect(name).toBeFocused();
+  await name.fill('Jordan Demo');
+
+  const email = page.getByLabel('Guardian email', { exact: true });
+  const format = 'This email address is missing an @ or a domain. Check it and try again.';
+  await page.getByLabel('Rider email (optional for a minor)', { exact: true }).fill('casey.fictional@example.test');
+  await email.fill('not an email');
+  await page.getByRole('button', { name: 'Continue to the waiver' }).click();
+  await expect(page.getByRole('heading', { name: 'Racer details' })).toBeVisible();
+  await expect(email).toHaveAttribute('aria-invalid', 'true');
+  await expect(email).toHaveAccessibleDescription(format);
+  await expect(page.getByLabel('Rider email (optional for a minor)', { exact: true })).not.toHaveAttribute('aria-invalid', 'true');
+  await page.locator('.error-summary').getByRole('link', { name: format }).click();
+  await expect(email).toBeFocused();
+  await email.fill('');
+  await page.getByRole('button', { name: 'Continue to the waiver' }).click();
+  await expect(page.getByRole('heading', { name: 'Waiver', exact: true })).toBeVisible();
+});
+
 test('a junior guardian field that is too long is explained beside that field', async ({ page }) => {
   await openDetails(page, 'rider-casey', /DVC-J1014/);
   const relationship = page.getByLabel('Relationship (optional)', { exact: true });
