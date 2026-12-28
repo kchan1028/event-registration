@@ -335,4 +335,53 @@ describe('organizer-managed waitlist API', () => {
     expect(((await s.remove(a.id)).json() as Entry).status).toBe('removed');
     expect((await s.order()).statusCode).toBe(201);
   });
+
+  it('adds two riders who share a family email, and refuses another account using it', async () => {
+    const s = await setup();
+    const first = await s.join({ ...joiner(1), firstName: 'Ana' });
+    const second = await s.join({ ...joiner(1), firstName: 'Ben' });
+    expect([first, second].map((r) => (r.json() as Entry).position)).toEqual([1, 2]);
+    const again = await s.join({ ...joiner(1), firstName: ' ana ' });
+    expect((again.json() as Entry).id).toBe((first.json() as Entry).id);
+    expect(await s.list()).toHaveLength(2);
+    const other = await s.app.inject({ method: 'POST', url: `/api/rider/events/${s.eventId}/waitlist`, headers: as('another-parent@example.test'), payload: { categoryId: s.cat.id, ...joiner(1), firstName: 'Cy' } });
+    expect(other.statusCode).toBe(409);
+  });
+
+  it('refuses a rider who already has an entry in the category, but not their relative', async () => {
+    const s = await setup();
+    await s.setCap(s.used + 1);
+    const held = await s.order();
+    expect(held.statusCode).toBe(201);
+    const entered = { ...joiner(1), firstName: RIDER.firstName, lastName: RIDER.lastName, email: RIDER.email };
+    const refused = await s.join(entered);
+    expect(refused.statusCode).toBe(409);
+    expect((refused.json() as { error: string }).error).toBe('This rider already has an entry or checkout hold in Masters 35+ Cat 3/4. Check My registrations or contact the organizer.');
+    expect(await s.list()).toHaveLength(0);
+    // The same account can put another rider on the list.
+    expect((await s.join(joiner(2))).statusCode).toBe(201);
+  });
+
+  it('refuses an offer checkout would refuse: registration closed, or the rider no longer eligible', async () => {
+    const s = await setup();
+    const a = (await s.join(joiner(1))).json() as Entry;
+    await s.setCap(s.used + 1);
+    const change = async (edit: (cat: EventConfig['categories'][number], config: EventConfig) => void) => {
+      const cur = (await s.app.inject({ method: 'GET', url: `/api/events/${s.eventId}` })).json() as { config: EventConfig; revision: number };
+      edit(cur.config.categories.find((c) => c.id === s.cat.id)!, cur.config);
+      expect((await s.app.inject({ method: 'PUT', url: `/api/events/${s.eventId}/config`, payload: { revision: cur.revision, config: cur.config } })).statusCode).toBe(200);
+      expect((await publishReviewed(s.app, `/api/events/${s.eventId}`, { acknowledgeWarnings: true, acknowledgeImpact: true })).statusCode).toBe(200);
+    };
+    await change((cat, config) => { config.registration.demoIgnoreWindows = false; cat.registration = { opensAt: '2027-01-01T00:00', closesAt: '2027-02-01T00:00' }; });
+    const closed = await s.offer(a.id);
+    expect(closed.statusCode).toBe(409);
+    expect((closed.json() as { error: string }).error).toMatch(/^This rider could not use an offer now\. Registration for Masters 35\+ Cat 3\/4 closed/);
+
+    await change((cat) => { cat.registration.closesAt = '2027-04-01T00:00'; for (const path of cat.eligibility.paths) path.licenseCategories = ['4']; });
+    const ineligible = await s.offer(a.id);
+    expect(ineligible.statusCode).toBe(409);
+    expect((ineligible.json() as { error: string }).error).toMatch(/The rider is no longer eligible for Masters 35\+ Cat 3\/4: /);
+    // Neither refusal took the rider out of line.
+    expect((await s.list())[0]).toMatchObject({ status: 'waiting', position: 1 });
+  });
 });
