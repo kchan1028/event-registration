@@ -107,8 +107,24 @@ test('removing a rider from the waitlist asks first, and the offer reads as one 
   await page.route('**/waitlist/*/remove', async (route) => { await saving; await route.continue(); });
   await question.getByRole('button', { name: 'Remove from the waitlist' }).click();
   await expect(list.getByRole('button', { name: 'Remove Sol Example' })).toBeDisabled();
+  await expect(list.getByRole('button', { name: 'Offer a place' })).toBeDisabled();
   finish();
   await expect(list.getByText('Removed', { exact: true })).toBeVisible();
   await expect(list.getByRole('heading', { name: 'Waitlists' })).toBeFocused();
-  await expect(list.getByRole('button', { name: 'Remove Sol Example' })).toBeEnabled();
+  const removeSol = list.getByRole('button', { name: 'Remove Sol Example' });
+  await expect(removeSol).toBeEnabled();
+
+  // A rider cannot be offered a place while the removal question is open, or removed while an offer is being saved.
+  const offer = list.getByRole('button', { name: 'Offer a place' });
+  await removeSol.click();
+  await expect(offer).toBeDisabled();
+  await list.getByRole('button', { name: 'Keep on the waitlist' }).click();
+  let sent = () => {};
+  const offering = new Promise<void>((resolve) => { sent = resolve; });
+  await page.route('**/waitlist/*/offer', async (route) => { await offering; await route.continue(); });
+  await offer.click();
+  await expect(removeSol).toBeDisabled();
+  sent();
+  await expect(list.getByText('Offer open', { exact: true })).toBeVisible();
+  await expect(removeSol).toBeEnabled();
 });

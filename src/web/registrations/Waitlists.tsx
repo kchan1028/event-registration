@@ -27,7 +27,9 @@ export function Waitlists({ draft, onChanged }: { draft: Draft; onChanged: () =>
     document.getElementById(`wl-remove-${returnTo}`)?.focus();
     setReturnTo(null);
   }, [returnTo]);
+  // One change at a time, so an offer and a removal cannot cross. The button used may be gone afterwards, so focus moves to the heading.
   const act = async (fn: () => Promise<unknown>) => {
+    setBusy(true);
     setError(null);
     try {
       await fn();
@@ -36,6 +38,9 @@ export function Waitlists({ draft, onChanged }: { draft: Draft; onChanged: () =>
     } catch (e) {
       setError((e as ApiError).message);
     }
+    setBusy(false);
+    setConfirming(null);
+    heading.current?.focus();
   };
   if (!entries || entries.length === 0) return error ? <p className="alert alert--error">{error}</p> : null;
   const byCat = new Map<string, WaitlistEntryView[]>();
@@ -73,7 +78,7 @@ export function Waitlists({ draft, onChanged }: { draft: Draft; onChanged: () =>
                 {w.offeredAt && <RiderEmailDeliveryPanel eventId={eventId} recordId={w.id} kind="offer" />}
                 <p className="order__entry-actions">
                   {w.status === 'waiting' && (
-                    <button className="btn btn--primary btn--small" onClick={() => act(() => api.offerWaitlistPlace(eventId, w.id))}>
+                    <button className="btn btn--primary btn--small" disabled={busy || confirming === w.id} onClick={() => act(() => api.offerWaitlistPlace(eventId, w.id))}>
                       Offer a place
                     </button>
                   )}
@@ -92,13 +97,7 @@ export function Waitlists({ draft, onChanged }: { draft: Draft; onChanged: () =>
                       <button
                         className="btn btn--primary btn--small"
                         disabled={busy}
-                        onClick={async () => {
-                          setBusy(true);
-                          await act(() => api.removeFromWaitlist(eventId, w.id));
-                          setBusy(false);
-                          setConfirming(null);
-                          heading.current?.focus();
-                        }}
+                        onClick={() => act(() => api.removeFromWaitlist(eventId, w.id))}
                       >
                         Remove from the waitlist
                       </button>
