@@ -1,0 +1,129 @@
+// @covers src/web/Register.tsx
+import { expect, test, type Page } from './fixtures';
+import { seedRegistrationCase } from './support/registration-case';
+
+/* Leaving the review step releases the held places. The rider keeps the order until that is known, also when the answer
+ * is late, lost, or arrives after they left checkout. */
+
+const step = {
+  details: (page: Page) => page.getByRole('heading', { name: 'Racer details' }),
+  waiver: (page: Page) => page.getByRole('heading', { name: 'Waiver', exact: true }),
+  review: (page: Page) => page.getByRole('heading', { name: 'Review your order' }),
+};
+const progress = (page: Page, name: RegExp) => page.getByRole('navigation', { name: 'Registration progress' }).getByRole('button', { name });
+
+/** Opens a race and holds its place. */
+async function toReview(page: Page) {
+  const eventId = await seedRegistrationCase(page.request, 'criterium');
+  await page.goto(`/#/register/${eventId}`);
+  await page.getByLabel('Use a demo rider (fake data)').selectOption('rider-alex');
+  await page.getByRole('checkbox', { name: /DVC-M45/ }).click();
+  await page.getByRole('button', { name: 'Continue to racer details' }).click();
+  await page.getByRole('button', { name: 'Continue to the waiver' }).click();
+  await page.getByLabel('I have read the whole waiver').check();
+  await page.getByLabel(/Type your full name to sign/).fill('Alex Demo');
+  await page.getByLabel(/agree to this waiver/).check();
+  const response = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/rider/events/${eventId}/orders`));
+  await page.getByRole('button', { name: 'Sign and review the order' }).click();
+  const { id } = (await (await response).json()) as { id: string };
+  await expect(page.getByRole('timer')).toContainText('Your places are held');
+  const status = async () => ((await (await page.request.get(`/api/orders/${id}`)).json()) as { status: string }).status;
+  const pay = async () => expect((await page.request.post(`/api/orders/${id}/payment`, { data: { attemptId: `paid-elsewhere-${id}`, outcome: 'success' } })).ok()).toBe(true);
+  return { eventId, id, status, pay };
+}
+
+/** Keeps a release waiting until the returned function is called. */
+async function holdRelease(page: Page) {
+  let finish = () => {};
+  const held = new Promise<void>((resolve) => { finish = resolve; });
+  await page.route('**/api/orders/*/cancel', async (route) => { await held; await route.continue(); });
+  return finish;
+}
+
+async function leaveCheckout(page: Page) {
+  await page.getByRole('link', { name: 'All events' }).first().click();
+  await expect(page.getByRole('heading', { name: 'Choose an event' })).toBeVisible();
+}
+
+test('leaving review shows the registration when its payment already went through', { tag: '@smoke' }, async ({ page }) => {
+  const { pay, status } = await toReview(page);
+  await pay();
+  await progress(page, /Waiver/).click();
+  await expect(page.getByRole('heading', { name: 'You’re entered' })).toBeVisible();
+  expect(await status()).toBe('confirmed');
+});
+
+test('the order stays on review when its places cannot be released, and the next try works', { tag: '@smoke' }, async ({ page }) => {
+  const { id, status } = await toReview(page);
+  await page.route('**/api/orders/*/cancel', (route) => route.abort('failed'), { times: 1 });
+  await progress(page, /Waiver/).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'may still be held' })).toBeVisible();
+  await expect(step.review(page)).toBeVisible();
+  expect(await status()).toBe('held');
+  expect(await page.evaluate(() => Object.values(sessionStorage).join())).toContain(id);
+  await progress(page, /Waiver/).click();
+  await expect(step.waiver(page)).toBeVisible();
+  expect(await status()).toBe('cancelled');
+});
+
+test('a release whose answer was lost still leaves review', async ({ page }) => {
+  const { status } = await toReview(page);
+  await page.route('**/api/orders/*/cancel', async (route) => { await route.fetch(); await route.abort('failed'); }, { times: 1 });
+  await progress(page, /Waiver/).click();
+  await expect(step.waiver(page)).toBeVisible();
+  expect(await status()).toBe('cancelled');
+});
+
+test('choosing another step during the release opens the last one chosen', async ({ page }) => {
+  await toReview(page);
+  const finish = await holdRelease(page);
+  let cancels = 0;
+  page.on('request', (r) => { if (r.url().endsWith('/cancel')) cancels += 1; });
+  await progress(page, /Waiver/).click();
+  await progress(page, /details/i).click();
+  finish();
+  await expect(step.details(page)).toBeVisible();
+  expect(cancels).toBe(1);
+});
+
+for (const reopen of ['before', 'after'] as const) {
+  test(`checkout reopened ${reopen} the release finishes does not keep the released hold`, async ({ page }) => {
+    const { eventId, status } = await toReview(page);
+    const finish = await holdRelease(page);
+    await progress(page, /Waiver/).click();
+    await leaveCheckout(page);
+    const open = () => page.locator(`a[href="#/register/${eventId}"]`).click();
+    if (reopen === 'before') {
+      await open();
+      await expect(step.review(page)).toBeVisible();
+    }
+    finish();
+    await expect.poll(() => page.evaluate((event) => (JSON.parse(sessionStorage.getItem(`cyclereg.register.${event}`)!) as { orderId: string | null }).orderId, eventId)).toBeNull();
+    if (reopen === 'after') await open();
+    await expect(step.waiver(page)).toBeVisible();
+    expect(await status()).toBe('cancelled');
+  });
+}
+
+test('a late answer that the payment went through leaves the rider on the page they chose', async ({ page }) => {
+  const { eventId, pay } = await toReview(page);
+  await pay();
+  const finish = await holdRelease(page);
+  await progress(page, /Waiver/).click();
+  await leaveCheckout(page);
+  finish();
+  await expect.poll(() => page.evaluate((event) => sessionStorage.getItem(`cyclereg.register.${event}`), eventId)).toBeNull();
+  await expect(page.getByRole('heading', { name: 'Choose an event' })).toBeVisible();
+});
+
+test('checkout reopened before a late answer that the payment went through shows the registration', async ({ page }) => {
+  const { eventId, pay } = await toReview(page);
+  const finish = await holdRelease(page);
+  await progress(page, /Waiver/).click();
+  await leaveCheckout(page);
+  await page.locator(`a[href="#/register/${eventId}"]`).click();
+  await expect(page.getByRole('timer')).toContainText('Your places are held');
+  await pay();
+  finish();
+  await expect(page.getByRole('heading', { name: 'You’re entered' })).toBeVisible();
+});

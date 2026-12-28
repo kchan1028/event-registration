@@ -365,6 +365,7 @@ Acceptance: two independent builds produce equal configurations and stable IDs; 
 ### 3. Capacity and entry integrity
 
 - Use short-lived capacity reservations during checkout. Release expired reservations.
+- Leaving the review step releases the held places at once. If the places cannot be released, for example while offline, the rider stays on the review step with the order and a message, and can try again. If the payment already went through, the rider sees the registration instead. A rider who leaves checkout during a release stays on the page they chose, and reopening checkout shows the result.
 - An uncertain reservation retry, including after a same-tab refresh, reuses the exact submitted request and request ID until the outcome is known. Recover an existing order before validating newly published terms. While pending, display the submitted main waiver and the original accepted race addenda as read-only. Older pending drafts can retry even when their saved addendum text is unavailable. A definitive rejection permits correction; changed waiver terms require renewed reading and agreement. Accepting a race addendum covers only the title and text shown: if either changes, the rider accepts again before a new reservation, after a rejection or **Change my entries**, and the server refuses a new reservation that accepted other text.
 - Enforce category and shared start-group limits atomically across all checkout paths.
 - A weekend bundle reserves all its component entries together; never sell half a bundle silently.
