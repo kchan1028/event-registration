@@ -3,6 +3,7 @@
 // @covers src/web/Register.tsx
 // @covers src/server/waitlist.ts
 import AxeBuilder from '@axe-core/playwright';
+import type { Locator } from '@playwright/test';
 import { expect, test, type Page } from './fixtures';
 import type { EventConfig } from '../src/shared/schema';
 import { publishReviewed } from './support/publish';
@@ -36,6 +37,13 @@ async function twoWaiting(page: Page) {
   return { eventId, name, ruth: ids[0], setRoom };
 }
 
+async function aboutYou(page: Page) {
+  await page.getByLabel('Racing age').fill('55');
+  await page.getByLabel('License category').selectOption('4');
+  await page.getByLabel('Competition class').selectOption({ label: 'Men' });
+}
+
+const contact = (form: Locator) => ['First name', 'Last name', 'Email'].map((label) => form.getByLabel(label, { exact: true }));
 const placesOf = (page: Page) => page.getByRole('list', { name: 'Your waitlist places' });
 
 test('the race list shows each rider’s place after a reload, and leaving asks first', { tag: '@smoke' }, async ({ page }) => {
@@ -100,15 +108,11 @@ test('saved places stay on the race list while another rider is added, and the n
   await page.goto(`/#/register/${eventId}`);
   const items = placesOf(page).getByRole('listitem');
   await expect(items).toHaveCount(2);
-  await page.getByLabel('Racing age').fill('55');
-  await page.getByLabel('License category').selectOption('4');
-  await page.getByLabel('Competition class').selectOption({ label: 'Men' });
+  await aboutYou(page);
   await page.getByRole('button', { name: 'Add another rider' }).click();
   await expect(items).toHaveCount(2);
   const form = page.getByRole('form', { name: `Join the waitlist for ${name}` });
-  await form.getByLabel('First name').fill('Tess');
-  await form.getByLabel('Last name').fill('Example');
-  await form.getByLabel('Email', { exact: true }).fill('example.family@example.test');
+  for (const [i, value] of ['Tess', 'Example', 'example.family@example.test'].entries()) await contact(form)[i].fill(value);
   await form.getByRole('button', { name: 'Join the waitlist' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'You are number 3' })).toBeFocused();
   await expect(items).toHaveCount(3);
@@ -144,4 +148,23 @@ test('an offer that runs out while the page is open can no longer be used', asyn
   await page.clock.fastForward('25:00:00');
   await expect(ended.first()).toBeVisible();
   await expect(mine).toHaveCount(0);
+});
+
+test('the shared kiosk keeps no contact details after a rider joins', async ({ page, browser }, testInfo) => {
+  const { eventId, name } = await twoWaiting(page);
+  const kiosk = await (await browser.newContext({ baseURL: testInfo.project.use.baseURL, extraHTTPHeaders: {} })).newPage();
+  await kiosk.goto(`/?kiosk=${eventId}`);
+  await kiosk.getByRole('button', { name: 'Sign in to register' }).click();
+  await kiosk.getByLabel('Test email').fill('kiosk.waitlist@example.test');
+  await kiosk.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await aboutYou(kiosk);
+  await kiosk.getByRole('button', { name: 'Join the waitlist', exact: true }).click();
+  const form = kiosk.getByRole('form', { name: `Join the waitlist for ${name}` });
+  for (const [i, value] of ['Vic', 'Kiosk', 'vic.kiosk@example.test'].entries()) await contact(form)[i].fill(value);
+  await form.getByRole('button', { name: 'Join the waitlist' }).click();
+  await expect(kiosk.getByRole('status').filter({ hasText: 'You are number 3' })).toBeVisible();
+  await expect(placesOf(kiosk)).toHaveCount(0);
+  await kiosk.getByRole('button', { name: 'Add another rider' }).click();
+  for (const field of contact(form)) await expect(field).toHaveValue('');
+  await kiosk.context().close();
 });

@@ -30,13 +30,13 @@ function Place({ place, showEvent, onLeft }: { place: WaitlistPlace; showEvent: 
   const rider = `${place.firstName} ${place.lastName}`;
   const offered = place.status === 'offered';
   // The page can stay open past the deadline, so the offer ends here too.
-  const hasEnded = () => offered && Date.now() >= new Date(place.offerExpiresAt!).getTime();
-  const [ended, setEnded] = useState(hasEnded);
+  const [now, setNow] = useState(Date.now);
+  const ended = offered && now >= new Date(place.offerExpiresAt!).getTime();
   useEffect(() => {
-    setEnded(hasEnded());
-    const timer = offered ? window.setInterval(() => setEnded(hasEnded()), 1000) : undefined;
+    if (!offered) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
-  }, [offered, place.offerExpiresAt]);
+  }, [offered]);
   const leave = async () => {
     setBusy(true);
     setError(null);

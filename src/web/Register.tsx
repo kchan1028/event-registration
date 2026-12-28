@@ -2120,7 +2120,7 @@ function JoinWaitlist({ ev, cat, draft, kiosk, places, onJoined, onLeft }: { ev:
     try {
       const r = await api.joinWaitlist(ev.eventId, { categoryId: cat.id, ...form, ...p, racingAge });
       setJoined({ position: r.position });
-      setForm({ ...form, firstName: '' }); // The next rider often shares the rest.
+      setForm(kiosk ? { firstName: '', lastName: '', email: '' } : { ...form, firstName: '' }); // The next rider often shares the rest. A shared kiosk keeps nothing.
       setOpen(false);
       onJoined();
     } catch (err) {
