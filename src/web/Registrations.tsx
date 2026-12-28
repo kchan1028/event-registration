@@ -235,7 +235,7 @@ export function Registrations({ draft }: { draft: Draft }) {
 
       {canManage && <Waitlists key={`${eventId}:${email?.toLowerCase() ?? ''}`} draft={draft} onChanged={reload} />}
 
-      {!draft.readOnly && <Coupons eventId={eventId} categories={draft.config.categories} races={draft.config.races} />}
+      {!draft.readOnly && <Coupons eventId={eventId} categories={draft.config.categories} races={draft.config.races} timeZone={draft.config.event.timeZone} />}
 
       <ul className="orders" aria-label="Registrations">
         {shown.map((o) => (

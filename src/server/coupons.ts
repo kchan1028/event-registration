@@ -1,7 +1,8 @@
 import { localNow } from '../shared/checkout';
-import { couponInputSchema, couponUnavailableReason, normalizeCouponCode, termsOf, type CouponTerms } from '../shared/coupons';
+import { couponInputSchema, couponUnavailableReason, couponWindowState, normalizeCouponCode, termsOf, type CouponTerms } from '../shared/coupons';
 import { newId } from '../shared/factory';
-import { sameRiderReasons, type IdentityRider } from '../shared/riderIdentity';
+import { normalizeText } from '../shared/lookup';
+import { sameName, sameRiderReasons, type IdentityRider } from '../shared/riderIdentity';
 import type { Db } from './db';
 import { eventLock, HttpError, reservedOrderSql, type Repo } from './repo';
 
@@ -43,6 +44,19 @@ function fromRow(r: CouponRow): StoredCoupon {
   return r.kind === 'percent' ? { ...base, kind: 'percent', percent: r.percent! } : { ...base, kind: 'fixed', amountCents: r.amount_cents! };
 }
 
+type CouponRider = IdentityRider & { guardian?: { email: string } | null };
+
+const contactEmails = (r: CouponRider) => [r.email, r.guardian?.email ?? ''].map(normalizeText).filter(Boolean);
+
+/**
+ * The per-rider limit's rule. A junior may have no email of their own, so two registrations with a guardian also match
+ * on the same name plus a shared rider or guardian email, as the duplicate-entry check does.
+ */
+function sameCouponRider(a: CouponRider, b: CouponRider): boolean {
+  if (sameRiderReasons(a, b).length > 0) return true;
+  return !!a.guardian && !!b.guardian && sameName(a, b) && contactEmails(a).some((email) => contactEmails(b).includes(email));
+}
+
 export function createCoupons(db: Db, repo: Repo, clock: () => Date) {
   const nowIso = () => clock().toISOString();
 
@@ -57,15 +71,15 @@ export function createCoupons(db: Db, repo: Repo, clock: () => Date) {
   }
 
   /**
-   * This rider's redemptions of the coupon that count (paid orders and live holds), matched by the
-   * same-rider rule. `exceptOrderId`: leave out that order, when re-checking an order that already exists.
+   * This rider's redemptions of the coupon that count (paid orders and live holds), matched by
+   * `sameCouponRider`. `exceptOrderId`: leave out that order, when re-checking an order that already exists.
    */
-  async function riderUsedCount(couponId: string, rider: IdentityRider, exceptOrderId: string | null): Promise<number> {
-    const rows = await db.all<{ rider_json: IdentityRider }>(
+  async function riderUsedCount(couponId: string, rider: CouponRider, exceptOrderId: string | null): Promise<number> {
+    const rows = await db.all<{ rider_json: CouponRider }>(
       `SELECT o.rider_json FROM orders o WHERE o.coupon_id = $1 AND (o.status = 'confirmed' OR ${reservedOrderSql('$2')}) AND o.id IS DISTINCT FROM $3`,
       [couponId, nowIso(), exceptOrderId],
     );
-    return rows.filter((r) => sameRiderReasons(r.rider_json, rider).length > 0).length;
+    return rows.filter((r) => sameCouponRider(r.rider_json, rider)).length;
   }
 
   async function byCode(eventId: string, code: string) {
@@ -87,7 +101,7 @@ export function createCoupons(db: Db, repo: Repo, clock: () => Date) {
    * Unknown codes and codes from other events read the same. `rider`: null before the rider's
    * details are known (checking a code); the per-rider limit is then checked when the order is placed.
    */
-  async function redeemable(eventId: string, code: string, timeZone: string, rider: IdentityRider | null): Promise<StoredCoupon> {
+  async function redeemable(eventId: string, code: string, timeZone: string, rider: CouponRider | null): Promise<StoredCoupon> {
     const c = await byCode(eventId, code);
     if (!c) throw new HttpError(404, `${normalizeCouponCode(code)} is not a code for this event.`);
     const used = await usedCount(c.id);
@@ -110,6 +124,7 @@ export function createCoupons(db: Db, repo: Repo, clock: () => Date) {
         await db.lock(eventLock(eventId));
         const { config } = await repo.getEvent(eventId);
         if (input.categoryIds.some((id) => !config.categories.some((c) => c.id === id))) throw new HttpError(422, 'Choose categories from this event.');
+        if (couponWindowState(input, localNow(config.event.timeZone, clock())) === 'ended') throw new HttpError(422, 'The end time has already passed, so nobody could use this code. Choose a later end or leave it blank.');
         if (await byCode(eventId, input.code)) throw new HttpError(409, `${input.code} already exists for this event. Choose another code.`);
         const id = newId('cpn');
         const t = nowIso();
