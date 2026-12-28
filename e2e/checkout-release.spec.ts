@@ -135,3 +135,31 @@ test('checkout reopened before a late answer that the payment went through shows
   finish();
   await expect(page.getByRole('heading', { name: 'You’re entered' })).toBeVisible();
 });
+
+test('checkout reopened during a release follows it: the last step chosen wins, and a failure is shown', async ({ page }) => {
+  const { eventId, status } = await toReview(page);
+  let cancels = 0;
+  page.on('request', (r) => { if (r.url().endsWith('/cancel')) cancels += 1; });
+  let fail = () => {};
+  const held = new Promise<void>((resolve) => { fail = resolve; });
+  await page.route('**/api/orders/*/cancel', async (route) => { await held; await route.abort('failed'); }, { times: 1 });
+  const reopen = async () => {
+    await leaveCheckout(page);
+    await page.locator(`a[href="#/register/${eventId}"]`).click();
+    await expect(page.getByRole('timer')).toContainText('Your places are held');
+  };
+  await progress(page, /Waiver/).click();
+  await reopen();
+  fail();
+  await expect(page.getByRole('alert').filter({ hasText: 'may still be held' })).toBeVisible();
+  expect(await status()).toBe('held');
+
+  const finish = await holdRelease(page);
+  await progress(page, /Waiver/).click();
+  await reopen();
+  await progress(page, /details/i).click();
+  finish();
+  await expect(step.details(page)).toBeVisible();
+  expect(await status()).toBe('cancelled');
+  expect(cancels).toBe(2);
+});
