@@ -1,5 +1,6 @@
 // @covers src/web/Register.tsx
 // @covers src/web/registrations/Waitlists.tsx
+// @covers src/web/api.ts
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from './fixtures';
 import type { EventConfig } from '../src/shared/schema';
@@ -24,7 +25,7 @@ async function fullCategory(page: Page) {
   return { eventId, categoryId: id, name: cat((await read()).config).name, setRoom };
 }
 
-test('the waitlist form names each problem beside its field and moves focus to the result', async ({ page }) => {
+test('the waitlist form names each problem beside its field and moves focus to the result', { tag: '@smoke' }, async ({ page }) => {
   const { eventId, name } = await fullCategory(page);
   await page.goto(`/#/register/${eventId}`);
   await page.getByLabel('Racing age').fill('55');
@@ -38,6 +39,15 @@ test('the waitlist form names each problem beside its field and moves focus to t
   await expect(form.getByLabel('Email')).toHaveAccessibleDescription('Enter an email so the organizer can offer you a place.');
   expect((await new AxeBuilder({ page }).include('.waitlist-form').analyze()).violations).toEqual([]);
 
+  await form.getByLabel('First name').fill('A'.repeat(61));
+  await form.getByLabel('Last name').fill('Example');
+  await form.getByLabel('Email').fill('ruth@example.test');
+  await form.getByRole('button', { name: 'Join the waitlist' }).click();
+  await expect(form.getByLabel('First name')).toBeFocused();
+  await expect(form.getByLabel('First name')).toHaveAccessibleDescription('Use 60 characters or fewer.');
+  await expect(form.getByLabel('Last name')).not.toHaveAttribute('aria-invalid', 'true');
+  await expect(form.getByLabel('Email')).not.toHaveAttribute('aria-invalid', 'true');
+
   await form.getByLabel('First name').fill('Ruth');
   await form.getByLabel('Last name').fill('Example');
   await form.getByLabel('Email').fill('ruth@example');
@@ -50,7 +60,7 @@ test('the waitlist form names each problem beside its field and moves focus to t
   await expect(page.getByText(`You are number 1 on the waitlist for ${name}.`)).toBeFocused();
 });
 
-test('a coupon code that is too long says so, and focus follows applying and removing a code', async ({ page }) => {
+test('a coupon code that is too long says so, and focus follows applying and removing a code', { tag: '@smoke' }, async ({ page }) => {
   const { eventId } = await fullCategory(page);
   expect((await page.request.post(`/api/events/${eventId}/coupons`, { data: { code: 'SAVE20', kind: 'percent', percent: 20, categoryIds: [], validFrom: null, validUntil: null, maxRedemptions: null, maxPerRider: null } })).status()).toBe(201);
   await page.goto(`/#/register/${eventId}`);
@@ -58,6 +68,11 @@ test('a coupon code that is too long says so, and focus follows applying and rem
   await page.getByLabel('License category').selectOption({ label: 'Cat 4' });
   await page.getByRole('checkbox', { name: /RR-M35-34/ }).click();
   const code = page.getByLabel('Coupon code');
+  await code.fill('nope');
+  await page.getByRole('button', { name: 'Apply' }).click();
+  await expect(code).toHaveAccessibleDescription('NOPE is not a code for this event.');
+  await expect(code).toHaveValue('nope');
+  await expect(page.getByText('off eligible entries')).toHaveCount(0);
   await code.fill('A'.repeat(33));
   await page.getByRole('button', { name: 'Apply' }).click();
   await expect(code).toHaveAccessibleDescription('Use 32 characters or fewer.');
@@ -106,6 +121,8 @@ test('removing a rider from the waitlist asks first, and the offer reads as one 
   const saving = new Promise<void>((resolve) => { finish = resolve; });
   await page.route('**/waitlist/*/remove', async (route) => { await saving; await route.continue(); });
   await question.getByRole('button', { name: 'Remove from the waitlist' }).click();
+  await expect(question.getByRole('button', { name: 'Remove from the waitlist' })).toBeDisabled();
+  await expect(question.getByRole('button', { name: 'Keep on the waitlist' })).toBeDisabled();
   await expect(list.getByRole('button', { name: 'Remove Sol Example' })).toBeDisabled();
   await expect(list.getByRole('button', { name: 'Offer a place' })).toBeDisabled();
   finish();
@@ -127,4 +144,41 @@ test('removing a rider from the waitlist asks first, and the offer reads as one 
   sent();
   await expect(list.getByText('Offer open', { exact: true })).toBeVisible();
   await expect(removeSol).toBeEnabled();
+});
+
+test('a full category cannot be offered, and removing a waiting rider asks without mentioning an offer link', async ({ page }) => {
+  const { eventId, categoryId, name } = await fullCategory(page);
+  const joined = await page.request.post(`/api/rider/events/${eventId}/waitlist`, {
+    data: { categoryId, firstName: 'Ruth', lastName: 'Example', email: 'ruth@example.test', racingAge: 55, licenseCategory: '4', licenseType: 'annual', competitionClass: 'men', collegiateDivision: null },
+  });
+  expect(joined.status()).toBe(201);
+
+  await page.goto(`/#/events/${eventId}/registrations`);
+  const list = page.getByRole('region', { name: 'Waitlists' });
+  const offer = list.getByRole('button', { name: 'Offer a place' });
+  await offer.click();
+  await expect(list.getByRole('alert')).toHaveText(`${name} has no free place to offer. Raise its limit or wait until a place frees up.`);
+  await expect(list.getByRole('heading', { name: 'Waitlists' })).toBeFocused();
+  await expect(offer).toBeEnabled();
+  await expect(list.getByText('Waiting', { exact: true })).toBeVisible();
+
+  const remove = list.getByRole('button', { name: 'Remove Ruth Example' });
+  await remove.click();
+  const question = list.getByRole('group', { name: 'Remove Ruth Example from the waitlist' });
+  await expect(question).toBeFocused();
+  await expect(question).toContainText('Ruth Example loses their place in line. You cannot undo this. To wait again, they join at the end.');
+  await expect(question).not.toContainText('offer link');
+  await expect(offer).toBeDisabled();
+  await question.getByRole('button', { name: 'Keep on the waitlist' }).click();
+  await expect(remove).toBeFocused();
+  await expect(list.getByText('Waiting', { exact: true })).toBeVisible();
+
+  await remove.click();
+  await page.route('**/waitlist/*/remove', (route) => route.fulfill({ status: 409, json: { error: 'This rider already registered from the waitlist.' } }));
+  await question.getByRole('button', { name: 'Remove from the waitlist' }).click();
+  await expect(list.getByRole('alert')).toHaveText('This rider already registered from the waitlist.');
+  await expect(list.getByRole('heading', { name: 'Waitlists' })).toBeFocused();
+  await expect(list.getByRole('group', { name: 'Remove Ruth Example from the waitlist' })).toHaveCount(0);
+  await expect(list.getByText('Waiting', { exact: true })).toBeVisible();
+  await expect(remove).toBeEnabled();
 });
