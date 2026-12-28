@@ -250,6 +250,7 @@ src/web/Publish.tsx=e2e/handoff.spec.ts
 src/web/Publish.tsx=e2e/publish-impact-ack.spec.ts
 src/web/Publish.tsx=e2e/template-screens.spec.ts
 src/web/Publish.tsx=e2e/time-trial.spec.ts
+src/web/Register.tsx=e2e/checkout-release.spec.ts
 src/web/Register.tsx=e2e/credit-deferral-screen.spec.ts
 src/web/Register.tsx=e2e/credit-return-labels.spec.ts
 src/web/Register.tsx=e2e/dead-ends.spec.ts

@@ -117,6 +117,38 @@ function clearStoredDraft(eventId: string, orderId?: string): void {
   }
 }
 
+type ReleaseOutcome = { kind: 'released' } | { kind: 'paid' } | { kind: 'unconfirmed'; message: string };
+interface Release { orderId: string; nextRequestId: string; target: Step; outcome: Promise<ReleaseOutcome>; released?: true }
+
+/** The latest release for each event, with the step to open afterwards. It outlives the checkout page, so a reopened one can show how it ended. */
+const releases = new Map<string, Release>();
+
+/** The registration once its places are released. One that has moved on to another order stays as it is. */
+function releasedDraft(d: Draft, { orderId, nextRequestId, target }: Release, keepWaiver: boolean): Draft {
+  if (d.orderId !== orderId && (d.orderId || d.clientRequestId !== nextRequestId)) return d;
+  return { ...d, step: target, orderId: null, clientRequestId: nextRequestId, waiver: keepWaiver ? d.waiver : { ...d.waiver, read: false, agreed: false } };
+}
+
+/** Saves a confirmed release at once, so a reload or a closed checkout keeps it. The waiver answers wait until the terms are known to be current. */
+function saveRelease(eventId: string, release: Release): void {
+  try {
+    const raw = sessionStorage.getItem(draftKey(eventId));
+    if (raw) sessionStorage.setItem(draftKey(eventId), JSON.stringify(releasedDraft(JSON.parse(raw) as Draft, release, false)));
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+async function cancelHold(orderId: string): Promise<ReleaseOutcome> {
+  let message = 'Try again.';
+  const order = await api.cancelOrder(orderId).catch((e: unknown) => {
+    if (e instanceof ApiError) message = e.message;
+    return api.order(orderId).catch(() => null); // Only the answer may have been lost, so ask what the order is now.
+  });
+  if (order?.status === 'confirmed' || order?.status === 'needs_attention') return { kind: 'paid' };
+  return order?.status === 'cancelled' ? { kind: 'released' } : { kind: 'unconfirmed', message };
+}
+
 /** Personal drafts survive a refresh. Shared kiosk drafts exist only while the rider is signed in. */
 function useDraft(eventId: string, kiosk: boolean): [Draft, Update] {
   const key = draftKey(eventId);
@@ -257,10 +289,16 @@ export function Register({ eventId, onKioskOrder }: { eventId: string; onKioskOr
   const focusedSignIn = useRef(false);
   // Take the flag in an effect. A render-time read is cleared by the dev server's extra StrictMode pass.
   const resumeCheckoutFocus = useRef(false);
+  const onScreen = useRef(false);
   useEffect(() => {
     setRegisterActive(true);
+    onScreen.current = true;
     retainCheckoutFocus(resumeCheckoutFocus);
-    return () => setRegisterActive(false);
+    void followRelease();
+    return () => {
+      onScreen.current = false;
+      setRegisterActive(false);
+    };
   }, []);
 
   const [offer, setOffer] = useState<WaitlistOffer | null>(null);
@@ -368,6 +406,54 @@ export function Register({ eventId, onKioskOrder }: { eventId: string; onKioskOr
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [eventId, offerToken, signedIn, offerAttempt]);
 
+  const stepIndex = STEPS.findIndex((s) => s.key === draft.step);
+  const [releaseError, setReleaseError] = useState<string | null>(null);
+  /** Shows how this checkout's release ended, unless the rider has left: the page they chose then stays. */
+  const followRelease = async () => {
+    const release = releases.get(eventId);
+    if (!release) return;
+    const { orderId } = release;
+    if (orderId !== draft.orderId) return void releases.delete(eventId);
+    const outcome = await release.outcome;
+    if (outcome.kind === 'released') {
+      release.released = true;
+      if (!kiosk) saveRelease(eventId, release);
+    }
+    if (!onScreen.current) return;
+    if (outcome.kind === 'released') {
+      const latest = await readCurrentStatus().catch(() => null);
+      if (!onScreen.current || releases.get(eventId) !== release) return;
+      const sameWaiver = latest?.config.registration.waiverVersion === ev?.config.registration.waiverVersion && latest?.config.registration.waiverText === ev?.config.registration.waiverText;
+      if (latest) setEv(latest);
+      update((d) => releasedDraft(d, release, !!latest && sameWaiver));
+    } else if (outcome.kind === 'paid') {
+      // The payment went through first, so there is no hold to release: show the registration.
+      if (!kiosk) clearStoredDraft(eventId, orderId);
+      if (onKioskOrder) onKioskOrder(orderId);
+      else navigate({ page: 'order', orderId });
+    } else {
+      // The places may still be held, so the rider keeps the order and can pay or try again.
+      setReleaseError(outcome.message);
+    }
+    releases.delete(eventId);
+  };
+  /** Going back keeps everything entered. Leaving the review step releases the held places first. */
+  const goTo = async (step: Step) => {
+    if (draft.pendingReservation) return;
+    if (draft.step === 'review' && draft.orderId) {
+      const { orderId } = draft;
+      const pending = releases.get(eventId);
+      if (pending?.orderId === orderId) {
+        pending.target = step; // The last step asked for wins.
+        if (pending.released && !kiosk) saveRelease(eventId, pending);
+        return;
+      }
+      setReleaseError(null);
+      releases.set(eventId, { orderId, nextRequestId: crypto.randomUUID(), target: step, outcome: cancelHold(orderId) });
+      await followRelease();
+    } else update((d) => ({ ...d, step }));
+  };
+
   if (error && !ev) {
     return (
       <div className="reg">
@@ -420,23 +506,6 @@ export function Register({ eventId, onKioskOrder }: { eventId: string; onKioskOr
     }
     catch { setRefreshError('Could not refresh registration status. Showing the last loaded status. Try again before continuing.'); }
     finally { setRefreshing(false); }
-  };
-  const stepIndex = STEPS.findIndex((s) => s.key === draft.step);
-
-  /** Going back keeps everything entered. Leaving the review step releases the held places first. */
-  const goTo = async (step: Step) => {
-    if (draft.pendingReservation) return;
-    if (draft.step === 'review' && draft.orderId) {
-      try {
-        await api.cancelOrder(draft.orderId);
-      } catch {
-        /* the hold expires on its own */
-      }
-      const latest = await readCurrentStatus().catch(() => null);
-      const changedWaiver = !latest || latest.config.registration.waiverVersion !== ev.config.registration.waiverVersion || latest.config.registration.waiverText !== ev.config.registration.waiverText;
-      if (latest) setEv(latest);
-      update((d) => ({ ...d, step, orderId: null, clientRequestId: crypto.randomUUID(), waiver: changedWaiver ? { ...d.waiver, read: false, agreed: false } : d.waiver }));
-    } else update((d) => ({ ...d, step }));
   };
 
   return (
@@ -562,6 +631,7 @@ export function Register({ eventId, onKioskOrder }: { eventId: string; onKioskOr
         {draft.step === 'review' && draft.orderId && (
           <section className="reg__panel" aria-labelledby="review-title">
             <h2 id="review-title" tabIndex={-1} data-checkout-step>Review your order</h2>
+            {releaseError && <p className="note note--error" role="alert">We could not confirm that your places were released, so they may still be held. {releaseError}</p>}
             <Review orderId={draft.orderId} eventId={eventId} goTo={goTo} paymentMode={ev.paymentMode} onKioskOrder={onKioskOrder} />
           </section>
         )}
