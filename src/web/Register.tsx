@@ -13,6 +13,7 @@ import { COLLEGIATE_DIVISIONS, LICENSE_CATEGORIES, type Bundle, type Category, t
 import { OFFER_HOURS, waitlistJoinSchema } from '../shared/waitlist';
 import { api, ApiError, refusalText, type OrderView, type PaymentMode, type PublicEvent, type PublicEventSummary, type WaitlistOffer, type WaitlistPlace } from './api';
 import { href, navigate } from './App';
+import { useCheckoutHistory } from './checkoutHistory';
 import { formatDateTime, refundedCents } from './format';
 import { dayHue, Field, Icon, IntInput, Pending, ThemeToggle } from './ui';
 import { AccountMenu, SignInPrompt, useSession } from './auth';
@@ -434,6 +435,7 @@ export function Register({ eventId, onKioskOrder }: { eventId: string; onKioskOr
     } else {
       // The places may still be held, so the rider keeps the order and can pay or try again.
       setReleaseError(outcome.message);
+      returnToStep();
     }
     releases.delete(eventId);
   };
@@ -453,6 +455,18 @@ export function Register({ eventId, onKioskOrder }: { eventId: string; onKioskOr
       await followRelease();
     } else update((d) => ({ ...d, step }));
   };
+  const returnToStep = useCheckoutHistory(eventId, stepIndex, !kiosk, (to) => {
+    const target = STEPS[to];
+    if (draft.pendingReservation) {
+      // The outcome is unknown, so the rider stays with the retry instead of losing sight of a possible hold.
+      document.getElementById('waiver-title')?.focus();
+      return false;
+    }
+    // Forward opens only what the progress list would: never a review whose hold was released.
+    if (!target || (to > stepIndex && (to > draft.reached || target.key === 'review'))) return false;
+    void goTo(target.key);
+    return true;
+  });
 
   if (error && !ev) {
     return (
