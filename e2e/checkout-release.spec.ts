@@ -163,3 +163,22 @@ test('checkout reopened during a release follows it: the last step chosen wins, 
   expect(await status()).toBe('cancelled');
   expect(cancels).toBe(2);
 });
+
+test('a release that fails while checkout is closed is shown when it is reopened', async ({ page }) => {
+  const { eventId, status } = await toReview(page);
+  let fail = () => {};
+  const held = new Promise<void>((resolve) => { fail = resolve; });
+  await page.route('**/api/orders/*/cancel', async (route) => { await held; await route.fulfill({ status: 503, json: { error: 'Try again in a minute.' } }); }, { times: 1 });
+  await progress(page, /Waiver/).click();
+  await leaveCheckout(page);
+  const lookup = page.waitForResponse((r) => r.request().method() === 'GET' && /\/api\/orders\/[^/]+$/.test(r.url()));
+  fail();
+  await (await lookup).finished();
+  await page.locator(`a[href="#/register/${eventId}"]`).click();
+  const notice = page.getByRole('alert').filter({ hasText: 'may still be held' });
+  await expect(notice).toContainText('Try again in a minute.');
+  await progress(page, /Waiver/).click();
+  await expect(step.waiver(page)).toBeVisible();
+  await expect(notice).toHaveCount(0);
+  expect(await status()).toBe('cancelled');
+});

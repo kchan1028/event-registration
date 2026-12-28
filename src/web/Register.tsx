@@ -132,7 +132,7 @@ type ReleaseOutcome =
   | { kind: 'paid' }
   | { kind: 'released'; latest: PublicEvent | null; change: (d: Draft) => Draft };
 
-/** Releases under way, by order, with the step to open afterwards. They outlive the checkout page, so a reopened one follows the same release. */
+/** Releases by order, with the step to open afterwards. Each stays until an open checkout has shown how it ended, so a reopened one never misses it. */
 const releases = new Map<string, { target: Step; outcome: Promise<ReleaseOutcome> }>();
 
 /** Personal drafts survive a refresh. Shared kiosk drafts exist only while the rider is signed in. */
@@ -414,6 +414,7 @@ export function Register({ eventId, onKioskOrder }: { eventId: string; onKioskOr
   const followRelease = async (orderId: string) => {
     const outcome = await releases.get(orderId)?.outcome;
     if (!outcome || !onScreen.current) return;
+    releases.delete(orderId);
     if (outcome.kind === 'unconfirmed') {
       // The places may still be held, so the rider keeps the order and can pay or try again.
       setReleaseError(outcome.message);
@@ -438,7 +439,7 @@ export function Register({ eventId, onKioskOrder }: { eventId: string; onKioskOr
         return;
       }
       setReleaseError(null);
-      releases.set(orderId, { target: step, outcome: releaseOrder(orderId).finally(() => releases.delete(orderId)) });
+      releases.set(orderId, { target: step, outcome: releaseOrder(orderId) });
       await followRelease(orderId);
     } else update((d) => ({ ...d, step }));
   };
