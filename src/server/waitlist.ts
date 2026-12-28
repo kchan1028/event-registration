@@ -1,12 +1,14 @@
 import { randomBytes } from 'node:crypto';
 import { canAdmit } from '../shared/capacity';
-import { checkSelection, localNow, profileOf } from '../shared/checkout';
+import { checkSelection, localNow, needsGuardian, profileOf } from '../shared/checkout';
 import { newId } from '../shared/factory';
+import { sameName } from '../shared/riderIdentity';
 import type { EventConfig } from '../shared/schema';
 import { blocksPublicSale, effectiveWaitlistStatus, OFFER_HOURS, waitlistJoinSchema, type StoredWaitlistStatus, type WaitlistJoin, type WaitlistStatus } from '../shared/waitlist';
 import { workerErrorDetails } from './automaticBibs';
 import type { Db } from './db';
 import { recordWaitlistOfferEmail } from './email';
+import { hasLiveRiderEntry } from './liveRiderEntry';
 import { cancellationClosed, requireCancellationOpen } from './cancellationClosure';
 import { eventLock, HttpError, type Repo } from './repo';
 
@@ -104,10 +106,19 @@ export function createWaitlist(db: Db, repo: Repo, clock: () => Date, email?: { 
           if (!check.ok) throw new HttpError(422, check.problems[0], check.problems);
 
           const email = body.email.toLowerCase();
-          const already = inLine.find((r) => r.rider_json.email.toLowerCase() === email);
-          // The same rider joining again sees their place; another account using that email does not.
-          if (already && already.account_id !== accountId) throw new HttpError(409, 'A rider with this email is already on the waitlist for this category.');
+          const sameEmail = inLine.filter((r) => r.rider_json.email.toLowerCase() === email);
+          // Another account using that email learns nothing about whose place it is.
+          if (sameEmail.some((r) => r.account_id !== accountId)) throw new HttpError(409, 'A rider with this email is already on the waitlist for this category.');
+          // The same rider joining again sees their place. A family can share one email, so a different name is a different rider.
+          const already = sameEmail.find((r) => sameName(r.rider_json, body));
           if (already) return view(already);
+
+          // Checkout refuses a second entry in one category, so an offer to this rider could never be used.
+          const guardian = needsGuardian(config, [cat.id], body.racingAge) ? { name: '', relationship: '', email: body.email, phone: '' } : null;
+          // The account may be registering someone else, so its own entry is matched on rider details only.
+          if (await hasLiveRiderEntry(db, { eventId, categoryIds: [cat.id], at: nowIso(), accountId: null, placedByAccountId: accountId, rider: { ...body, licenseNumber: '', guardian } })) {
+            throw new HttpError(409, `This rider already has an entry or checkout hold in ${cat.name}. Check My registrations or contact the organizer.`);
+          }
 
           const id = newId('wl');
           const t = nowIso();
@@ -151,6 +162,13 @@ export function createWaitlist(db: Db, repo: Repo, clock: () => Date, email?: { 
           await requireCancellationOpen(db, eventId, config, [row.category_id]);
           if (status(row) !== 'waiting') throw new HttpError(409, 'Only a rider who is still waiting can be offered a place.');
           const name = config.categories.find((c) => c.id === row.category_id)?.name ?? 'This category';
+          // The rider goes through checkout, so an offer it would refuse only blocks the place.
+          const check = checkSelection(config, [row.category_id], profileOf(row.rider_json), { nowLocal: localNow(config.event.timeZone, clock()) });
+          if (!check.ok) {
+            const eligibility = check.eligibility[row.category_id];
+            const why = eligibility?.status === 'ineligible' ? `The rider is no longer eligible for ${name}: ${eligibility.reasons.join('; ')}.` : check.problems[0];
+            throw new HttpError(409, `This rider could not use an offer now. ${why}`);
+          }
           if (!(await offerIfRoom(config, row))) throw new HttpError(409, `${name} has no free place to offer. Raise its limit or wait until a place frees up.`);
           return view((await byId(row.id, eventId))!);
       });
