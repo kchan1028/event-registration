@@ -110,10 +110,18 @@ test('saved places stay on the race list while another rider is added, and the n
   await form.getByLabel('Last name').fill('Example');
   await form.getByLabel('Email', { exact: true }).fill('example.family@example.test');
   await form.getByRole('button', { name: 'Join the waitlist' }).click();
-  const joined = page.getByRole('status').filter({ hasText: 'You are number 3' });
-  await expect(joined).toBeFocused();
+  await expect(page.getByRole('status').filter({ hasText: 'You are number 3' })).toBeFocused();
   await expect(items).toHaveCount(3);
   await expect(items.filter({ hasText: 'Tess Example' })).toContainText('Number 3 on the waitlist');
+
+  // A family adds the next rider straight away, with the shared name and email still filled in.
+  await page.getByRole('button', { name: 'Add another rider' }).click();
+  await expect(form.getByLabel('First name')).toHaveValue('');
+  await form.getByLabel('First name').fill('Uma');
+  await form.getByRole('button', { name: 'Join the waitlist' }).click();
+  const joined = page.getByRole('status').filter({ hasText: 'You are number 4' });
+  await expect(joined).toBeFocused();
+  await expect(items).toHaveCount(4);
 
   // Leaving changes the numbers, so the earlier confirmation goes.
   await items.filter({ hasText: 'Ruth Example' }).getByRole('button', { name: /^Leave the waitlist/ }).click();

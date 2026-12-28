@@ -2082,22 +2082,19 @@ function JoinWaitlist({ ev, cat, draft, kiosk, places, onJoined, onLeft }: { ev:
 
   // The rider's places stay on the page while they add someone. Giving one up can change the number in the confirmation, so that closes.
   const saved = places.length > 0 && <WaitlistPlaces places={places} onLeft={() => { setJoined(null); onLeft(); }} />;
-  if (joined) {
-    return (<>
-      {saved}
-      <span className="opt__reason" role="status" tabIndex={-1} ref={joinedText}>
-        You are number {joined.position ?? '?'} on the waitlist for {cat.name}. If a place opens, the organizer sends you a private link and you have {OFFER_HOURS} hours to register. No email is sent yet.
-      </span>
-    </>);
-  }
   if (!open) {
     return (
       <>
         {saved}
+        {joined && (
+          <span className="opt__reason" role="status" tabIndex={-1} ref={joinedText}>
+            You are number {joined.position ?? '?'} on the waitlist for {cat.name}. If a place opens, the organizer sends you a private link and you have {OFFER_HOURS} hours to register. No email is sent yet.
+          </span>
+        )}
         <span className="opt__reason waitlist-join">
           Full. {waiting > 0 ? `${waiting} ${waiting === 1 ? 'rider is' : 'riders are'} waiting. ` : ''}Freed places go to the waitlist first.
           <button type="button" className="btn btn--secondary btn--small" onClick={() => (session.status === 'signed-in' ? setOpen(true) : session.signIn())}>
-            {session.status !== 'signed-in' ? 'Sign in to join the waitlist' : places.length > 0 ? 'Add another rider' : 'Join the waitlist'}
+            {session.status !== 'signed-in' ? 'Sign in to join the waitlist' : joined || places.length > 0 ? 'Add another rider' : 'Join the waitlist'}
           </button>
         </span>
       </>
@@ -2123,6 +2120,7 @@ function JoinWaitlist({ ev, cat, draft, kiosk, places, onJoined, onLeft }: { ev:
     try {
       const r = await api.joinWaitlist(ev.eventId, { categoryId: cat.id, ...form, ...p, racingAge });
       setJoined({ position: r.position });
+      setForm({ ...form, firstName: '' }); // The next rider often shares the rest.
       setOpen(false);
       onJoined();
     } catch (err) {
