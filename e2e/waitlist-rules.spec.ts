@@ -195,7 +195,7 @@ test('an offer the rider could not check out with is refused and leaves them wai
   await updateEvent(page, eventId, (config) => {
     config.registration.demoIgnoreWindows = false;
     const row = category(config);
-    row.registration = { opensAt: null, closesAt: '2027-06-01T00:00' };
+    row.registration = { opensAt: null, closesAt: null };
     for (const path of row.eligibility.paths) path.licenseCategories = ['4'];
   });
   await refuse(`This rider could not use an offer now. The rider is no longer eligible for ${CATEGORY}: Cat 3 is not one of Cat 4.`);
