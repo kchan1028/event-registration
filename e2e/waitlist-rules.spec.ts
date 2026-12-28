@@ -59,7 +59,8 @@ async function registerAndJoin(page: Page, eventId: string, rider: NamedRider) {
   await page.getByLabel('Racing age').fill('40');
   await page.getByLabel('License category').selectOption('3');
   await page.getByLabel('Competition class').selectOption({ label: 'Men' });
-  await page.getByRole('button', { name: 'Join the waitlist', exact: true }).click();
+  // An account that already has a place in this category adds another rider.
+  await page.getByRole('button', { name: /^(Join the waitlist|Add another rider)$/ }).click();
   const form = page.getByRole('form', { name: `Join the waitlist for ${CATEGORY}` });
   await form.getByLabel('First name').fill(rider.firstName);
   await form.getByLabel('Last name').fill(rider.lastName);

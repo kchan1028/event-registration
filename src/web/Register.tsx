@@ -11,7 +11,7 @@ import type { CouponTerms } from '../shared/coupons';
 import { REFUND_STATUS_LABEL } from '../shared/refunds';
 import { COLLEGIATE_DIVISIONS, LICENSE_CATEGORIES, type Bundle, type Category, type EventConfig } from '../shared/schema';
 import { OFFER_HOURS, waitlistJoinSchema } from '../shared/waitlist';
-import { api, ApiError, refusalText, type OrderView, type PaymentMode, type PublicEvent, type PublicEventSummary, type WaitlistOffer } from './api';
+import { api, ApiError, refusalText, type OrderView, type PaymentMode, type PublicEvent, type PublicEventSummary, type WaitlistOffer, type WaitlistPlace } from './api';
 import { href, navigate } from './App';
 import { formatDateTime, refundedCents } from './format';
 import { dayHue, Field, Icon, IntInput, Pending, ThemeToggle } from './ui';
@@ -24,6 +24,7 @@ import { WithdrawalRequestControl } from './WithdrawalRequest';
 import { CreditDeferralControl } from './CreditDeferral';
 import { availableWalkUpCategories, categorySelectionStatus, WALK_UP_CATEGORY_PARAM } from './walkUpSelection';
 import { refundPolicyLines } from '../shared/refundPolicy';
+import { WaitlistPlaces } from './WaitlistPlaces';
 
 /*
  * Rider purchase flow (product.md 2a). No real money moves: payment is either the simulated
@@ -543,7 +544,7 @@ export function Register({ eventId, onKioskOrder }: { eventId: string; onKioskOr
             </>}
           </section>
         )}
-        {draft.step === 'races' && <ChooseRaces ev={ev} draft={draft} update={update} kiosk={kiosk} />}
+        {draft.step === 'races' && <ChooseRaces ev={ev} draft={draft} update={update} kiosk={kiosk} onWaitlistChange={refreshStatus} />}
         {blockedDraft ? (
           <section className="note note--warn cancellation-notice" aria-label="Cancelled race selection" tabIndex={-1} data-checkout-step>
             <p>A selected race was cancelled. Return to race selection and remove cancelled entries before continuing. Your entered details are saved.</p>
@@ -584,8 +585,12 @@ function CancellationNotice({ ev }: { ev: PublicEvent }) {
 
 /* Step 1: choose races ---------------------------------------------------- */
 
-function ChooseRaces({ ev, draft, update, kiosk }: { ev: PublicEvent; draft: Draft; update: Update; kiosk: boolean }) {
+function ChooseRaces({ ev, draft, update, kiosk, onWaitlistChange }: { ev: PublicEvent; draft: Draft; update: Update; kiosk: boolean; onWaitlistChange: () => void }) {
   const { config } = ev;
+  const session = useSession();
+  // The shared kiosk leaves out saved places. If they cannot be read, joining again still finds the rider's own place.
+  const showPlaces = !kiosk && session.status === 'signed-in';
+  const { data: places, reload: reloadPlaces } = useLoad<WaitlistPlace[]>(() => (showPlaces ? api.myWaitlist() : Promise.resolve([])), [showPlaces, session.signInIdentity]);
   const [trayOpen, setTrayOpen] = useState(false);
   const [matchesOnly, setMatchesOnly] = useState(false);
   const scheduleRef = useRef<HTMLDivElement>(null);
@@ -849,7 +854,20 @@ function ChooseRaces({ ev, draft, update, kiosk }: { ev: PublicEvent; draft: Dra
                                     conflicts={draft.selected.includes(cat.id) ? conflicts.filter((c) => c.a === cat.id || c.b === cat.id) : []}
                                     onToggle={() => toggle(cat.id)}
                                     offered={!!draft.offerToken && draft.offerCategoryId === cat.id}
-                                    waitlist={ev.waitlist?.[cat.id] ? <JoinWaitlist ev={ev} cat={cat} draft={draft} kiosk={kiosk} /> : null}
+                                    waitlist={ev.waitlist?.[cat.id] ? (
+                                      <JoinWaitlist
+                                        ev={ev}
+                                        cat={cat}
+                                        draft={draft}
+                                        kiosk={kiosk}
+                                        places={(places ?? []).filter((place) => place.eventId === ev.eventId && place.categoryId === cat.id)}
+                                        onLeft={() => {
+                                          document.getElementById(`opt-${cat.id}`)?.focus();
+                                          void reloadPlaces();
+                                          onWaitlistChange();
+                                        }}
+                                      />
+                                    ) : null}
                                   />
                                 ))}
                               </div>
@@ -2041,7 +2059,7 @@ function OfferBanner({ offer }: { offer: WaitlistOffer }) {
 }
 
 /** Join a full category's waitlist with the "About you" answers and a name and email the organizer can use. */
-function JoinWaitlist({ ev, cat, draft, kiosk }: { ev: PublicEvent; cat: Category; draft: Draft; kiosk: boolean }) {
+function JoinWaitlist({ ev, cat, draft, kiosk, places, onLeft }: { ev: PublicEvent; cat: Category; draft: Draft; kiosk: boolean; places: WaitlistPlace[]; onLeft: () => void }) {
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ firstName: draft.details.firstName, lastName: draft.details.lastName, email: draft.details.email });
   const [busy, setBusy] = useState(false);
@@ -2070,12 +2088,15 @@ function JoinWaitlist({ ev, cat, draft, kiosk }: { ev: PublicEvent; cat: Categor
   }
   if (!open) {
     return (
-      <span className="opt__reason waitlist-join">
-        Full. {waiting > 0 ? `${waiting} ${waiting === 1 ? 'rider is' : 'riders are'} waiting. ` : ''}Freed places go to the waitlist first.
-        <button type="button" className="btn btn--secondary btn--small" onClick={() => (session.status === 'signed-in' ? setOpen(true) : session.signIn())}>
-          {session.status === 'signed-in' ? 'Join the waitlist' : 'Sign in to join the waitlist'}
-        </button>
-      </span>
+      <>
+        {places.length > 0 && <WaitlistPlaces places={places} onLeft={onLeft} />}
+        <span className="opt__reason waitlist-join">
+          Full. {waiting > 0 ? `${waiting} ${waiting === 1 ? 'rider is' : 'riders are'} waiting. ` : ''}Freed places go to the waitlist first.
+          <button type="button" className="btn btn--secondary btn--small" onClick={() => (session.status === 'signed-in' ? setOpen(true) : session.signIn())}>
+            {session.status !== 'signed-in' ? 'Sign in to join the waitlist' : places.length > 0 ? 'Add another rider' : 'Join the waitlist'}
+          </button>
+        </span>
+      </>
     );
   }
   const submit = async (e: FormEvent) => {

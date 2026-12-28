@@ -2494,6 +2494,35 @@ button.issue {
   align-items: center;
   gap: var(--s-2);
 }
+/* A rider's own waitlist places, on the race list and on My registrations. */
+.waitlist-places {
+  list-style: none;
+  width: 100%;
+  margin: var(--s-2) 0 0;
+  padding: 0;
+}
+.waitlist-place {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+  overflow-wrap: anywhere;
+}
+.waitlist-places .waitlist-place {
+  padding: var(--s-2) 0;
+  border-top: 1px solid var(--hairline);
+}
+.waitlist-place__who {
+  display: grid;
+  gap: 2px;
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.waitlist-place__ask {
+  flex: 1 1 100%;
+  display: grid;
+  gap: var(--s-2);
+}
 .waitlist-form {
   display: grid;
   gap: var(--s-2);
