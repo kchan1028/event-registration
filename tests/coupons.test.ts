@@ -126,7 +126,8 @@ describe('coupons API', () => {
     const s = await setup();
     await s.createCoupon({ code: 'NOW10', percent: 10 });
     await s.createCoupon({ code: 'LATER', validFrom: '2027-04-01T00:00' });
-    await s.createCoupon({ code: 'PAST', validUntil: '2027-02-01T00:00' });
+    await s.createCoupon({ code: 'PAST', validUntil: '2027-03-01T10:05' });
+    s.clock.advance(5);
     const ok = await s.check('now10');
     expect(ok.statusCode).toBe(200);
     expect(ok.json()).toEqual({ kind: 'percent', code: 'NOW10', percent: 10, categoryIds: [] });
@@ -261,5 +262,31 @@ describe('coupons API', () => {
     ]);
     expect(race.map((r) => r.statusCode).sort()).toEqual([201, 409]);
     expect((await s.list())[0].redemptions).toEqual({ confirmed: 0, reserved: 1 });
+  });
+
+  it('a junior with no email of their own is matched by name and guardian email', async () => {
+    const s = await setup();
+    await s.createCoupon({ code: 'ONCE', maxPerRider: 1 });
+    const guardian = (email: string) => ({ name: 'Pat Example', relationship: 'Parent', email, phone: '' });
+    const junior = { ...RIDER, firstName: 'Ana', email: '', racingAge: 17, licenseCategory: '5', guardian: guardian('pat@example.test') };
+    const order = (id: string, category: string, rider: object) =>
+      s.app.inject({ method: 'POST', url: `/api/rider/events/${s.eventId}/orders`, payload: { clientRequestId: `junior-${id}`, categoryIds: [s.code(category)], rider, waiver: { ...s.waiver, signatureName: 'Pat Example', signerRole: 'guardian' }, couponCode: 'ONCE' } });
+    expect((await order('first', 'RR-J1718', junior)).statusCode).toBe(201);
+    for (const [id, rider] of [['same-guardian', junior], ['own-email-added', { ...junior, email: 'ana@example.test' }]] as const) {
+      const again = await order(id, 'CR-45', rider);
+      expect(again.statusCode, id).toBe(409);
+      expect(again.json().error).toMatch(/once per rider/);
+    }
+    // A sibling with the same guardian is another rider.
+    expect((await order('sibling', 'CR-45', { ...junior, firstName: 'Ben' })).statusCode).toBe(201);
+  });
+
+  it('refuses a new code whose end time has already passed in the event time zone', async () => {
+    const s = await setup(); // 2027-03-01 10:00 in Los Angeles
+    const past = await s.createCoupon({ code: 'PAST', validUntil: '2027-03-01T10:00' });
+    expect(past.statusCode).toBe(422);
+    expect(past.json().error).toMatch(/end time has already passed/);
+    expect(await s.list()).toEqual([]);
+    expect((await s.createCoupon({ code: 'SOON', validUntil: '2027-03-01T10:01' })).statusCode).toBe(201);
   });
 });

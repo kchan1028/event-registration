@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
-import { formatLocalDateTime } from '../shared/checkout';
-import { perRiderText } from '../shared/coupons';
+import { formatLocalDateTime, localNow } from '../shared/checkout';
+import { couponWindowState, perRiderText } from '../shared/coupons';
 import { formatCents, sortCategories } from '../shared/format';
 import type { Category } from '../shared/schema';
 import { api, ApiError, type CouponView } from './api';
@@ -34,7 +34,7 @@ function windowText(c: CouponView): string {
   return 'Any time';
 }
 
-export function Coupons({ eventId, categories, races }: { eventId: string; categories: Category[]; races: { id: string; name: string }[] }) {
+export function Coupons({ eventId, categories, races, timeZone }: { eventId: string; categories: Category[]; races: { id: string; name: string }[]; timeZone: string }) {
   const { data: list, setData: setList, error, setError, reload: load } = useLoad(() => api.coupons(eventId), [eventId]);
   const [form, setForm] = useState<Form>(EMPTY);
   const [formError, setFormError] = useState<string | null>(null);
@@ -115,6 +115,7 @@ export function Coupons({ eventId, categories, races }: { eventId: string; categ
                   <td>
                     <code className="code">{c.code}</code>
                     {!c.active && <span className="status status--muted coupon-table__off">Off</span>}
+                    {c.active && couponWindowState(c, localNow(timeZone)) === 'ended' && <span className="status status--muted coupon-table__off">Ended</span>}
                   </td>
                   <td className="num">{c.kind === 'percent' ? `${c.percent}%` : formatCents(c.amountCents)}</td>
                   <td>{c.categoryIds.length === 0 ? 'All categories' : c.categoryIds.map(name).join(', ')}</td>

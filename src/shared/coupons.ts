@@ -41,7 +41,7 @@ const windowFields = {
   validUntil: couponTime.nullable(),
   /** Total redemptions allowed across all riders. Null: no cap. */
   maxRedemptions: z.number().int().min(1).max(100_000).nullable(),
-  /** Redemptions allowed for one rider (matched by `sameRiderReasons`). Null: no per-rider limit. */
+  /** Redemptions allowed for one rider (matched by `sameCouponRider` in src/server/coupons.ts). Null: no per-rider limit. */
   maxPerRider: z.number().int().min(1).max(100).nullable(),
 };
 

@@ -45,7 +45,9 @@ export function pairKey(a: string, b: string): string {
   return a < b ? `${a}|${b}` : `${b}|${a}`;
 }
 
-const sameName = (a: IdentityRider, b: IdentityRider) => normalizeText(a.firstName) === normalizeText(b.firstName) && normalizeText(a.lastName) === normalizeText(b.lastName);
+type RiderName = Pick<IdentityRider, 'firstName' | 'lastName'>;
+/** Same first and last name, ignoring case and extra spaces. */
+export const sameName = (a: RiderName, b: RiderName) => normalizeText(a.firstName) === normalizeText(b.firstName) && normalizeText(a.lastName) === normalizeText(b.lastName);
 
 /** Why two sets of rider details look like the same rider: same license number, or same full name and email. Empty when they do not. */
 export function sameRiderReasons(a: IdentityRider, b: IdentityRider): string[] {
