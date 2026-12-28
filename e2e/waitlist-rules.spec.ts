@@ -51,7 +51,7 @@ function waitlistGroup(page: Page) {
   return page.getByRole('region', { name: 'Waitlists' }).getByRole('heading', { level: 4, name: CATEGORY, exact: true }).locator('..');
 }
 
-async function registerAndJoin(page: Page, eventId: string, rider: NamedRider) {
+async function registerAndJoin(page: Page, eventId: string, rider: NamedRider, openForm: 'Join the waitlist' | 'Add another rider' = 'Join the waitlist') {
   // The join confirmation is page state. A repeat visit to the same address has to load again, or the last rider's place stays on screen.
   const target = `/#/register/${eventId}`;
   if (page.url().includes(target)) await page.reload();
@@ -60,7 +60,7 @@ async function registerAndJoin(page: Page, eventId: string, rider: NamedRider) {
   await page.getByLabel('License category').selectOption('3');
   await page.getByLabel('Competition class').selectOption({ label: 'Men' });
   // An account that already has a place in this category adds another rider.
-  await page.getByRole('button', { name: /^(Join the waitlist|Add another rider)$/ }).click();
+  await page.getByRole('button', { name: openForm, exact: true }).click();
   const form = page.getByRole('form', { name: `Join the waitlist for ${CATEGORY}` });
   await form.getByLabel('First name').fill(rider.firstName);
   await form.getByLabel('Last name').fill(rider.lastName);
@@ -78,11 +78,11 @@ test('riders who share an email and have different names each keep a place, and 
   await registerAndJoin(page, eventId, { firstName: 'Ana', lastName: 'Family', email: FAMILY_EMAIL });
   await expect(place(page, 1)).toBeVisible();
 
-  await registerAndJoin(page, eventId, { firstName: 'Ben', lastName: 'Family', email: FAMILY_EMAIL });
+  await registerAndJoin(page, eventId, { firstName: 'Ben', lastName: 'Family', email: FAMILY_EMAIL }, 'Add another rider');
   await expect(place(page, 2)).toBeVisible();
 
   // The same person, ignoring case and extra spaces, is the place they already have.
-  await registerAndJoin(page, eventId, { firstName: ' ANA ', lastName: ' family ', email: FAMILY_EMAIL });
+  await registerAndJoin(page, eventId, { firstName: ' ANA ', lastName: ' family ', email: FAMILY_EMAIL }, 'Add another rider');
   await expect(place(page, 1)).toBeVisible();
 
   await page.goto(`/#/events/${eventId}/registrations`);
