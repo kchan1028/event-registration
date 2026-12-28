@@ -55,9 +55,13 @@ test('leaving review shows the registration when its payment already went throug
 
 test('the order stays on review when its places cannot be released, and the next try works', { tag: '@smoke' }, async ({ page }) => {
   const { id, status } = await toReview(page);
+  const notice = page.getByRole('alert').filter({ hasText: 'may still be held' });
+  await page.route('**/api/orders/*/cancel', (route) => route.fulfill({ status: 404, json: { error: 'Order not found.' } }), { times: 1 });
+  await progress(page, /Waiver/).click();
+  await expect(notice).toContainText('Order not found.');
   await page.route('**/api/orders/*/cancel', (route) => route.abort('failed'), { times: 1 });
   await progress(page, /Waiver/).click();
-  await expect(page.getByRole('alert').filter({ hasText: 'may still be held' })).toBeVisible();
+  await expect(notice).toContainText('Cannot reach');
   await expect(step.review(page)).toBeVisible();
   expect(await status()).toBe('held');
   expect(await page.evaluate(() => Object.values(sessionStorage).join())).toContain(id);
@@ -105,15 +109,19 @@ for (const reopen of ['before', 'after'] as const) {
   });
 }
 
-test('a late answer that the payment went through leaves the rider on the page they chose', async ({ page }) => {
+test('a late answer that the payment went through leaves the rider on the page they chose, and checkout then shows the registration', async ({ page }) => {
   const { eventId, pay } = await toReview(page);
   await pay();
   const finish = await holdRelease(page);
   await progress(page, /Waiver/).click();
   await leaveCheckout(page);
+  const answer = page.waitForResponse('**/api/orders/*/cancel');
   finish();
-  await expect.poll(() => page.evaluate((event) => sessionStorage.getItem(`cyclereg.register.${event}`), eventId)).toBeNull();
+  await (await answer).finished();
   await expect(page.getByRole('heading', { name: 'Choose an event' })).toBeVisible();
+  await page.locator(`a[href="#/register/${eventId}"]`).click();
+  await expect(page.getByRole('heading', { name: 'You’re entered' })).toBeVisible();
+  expect(await page.evaluate((event) => sessionStorage.getItem(`cyclereg.register.${event}`), eventId)).toBeNull();
 });
 
 test('checkout reopened before a late answer that the payment went through shows the registration', async ({ page }) => {

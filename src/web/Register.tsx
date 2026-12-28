@@ -410,21 +410,22 @@ export function Register({ eventId, onKioskOrder }: { eventId: string; onKioskOr
       setReleaseError(null);
       const order = await api.cancelOrder(orderId).catch(async (e: ApiError) => {
         // Only the answer may have been lost, so ask what the order is now.
-        const now = await api.order(orderId).catch(() => null);
-        return now && ['cancelled', 'confirmed', 'needs_attention'].includes(now.status) ? now : e;
+        const now = await api.order(orderId).catch((lookup: ApiError) => lookup);
+        if (now instanceof ApiError) return e.status === 404 && now.status === 404 ? null : e; // No such order holds nothing.
+        return ['cancelled', 'confirmed', 'needs_attention'].includes(now.status) ? now : e;
       });
-      if (order instanceof ApiError && order.status !== 404) {
+      if (order instanceof ApiError) {
         // The places may still be held, so the rider keeps the order and can pay or try again.
         leavingReviewFor.current = null;
         setReleaseError(order.message);
         return;
       }
-      if (order.status === 'confirmed' || order.status === 'needs_attention') {
+      if (order?.status === 'confirmed' || order?.status === 'needs_attention') {
         // The payment went through first, so there is no hold to release: show the registration.
         leavingReviewFor.current = null;
-        if (!kiosk) clearStoredDraft(eventId, order.id);
-        // The rider has left checkout, so the page they chose stays. A checkout they reopened shows the registration.
+        // The rider has left checkout, so the page they chose stays. Checkout shows the registration when they reopen it, or now if they already have.
         if (!onScreen.current) return void window.dispatchEvent(new Event(ORDER_PAID));
+        if (!kiosk) clearStoredDraft(eventId, order.id);
         if (onKioskOrder) return onKioskOrder(order.id);
         return navigate({ page: 'order', orderId: order.id });
       }
