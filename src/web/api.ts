@@ -340,6 +340,12 @@ export interface WithdrawalRequest {
 
 export interface SavedView { id: string; name: string; filter: RegistrationFilter; createdAt: string; scope: 'event' | 'organization' }
 
+/** The reasons in a refusal that lists its invalid fields, joined for one message. Any other refusal keeps its own message. */
+export function refusalText(error: ApiError): string {
+  const details = Array.isArray(error.details) ? (error.details as { message?: unknown }[]).map((d) => d?.message).filter((m) => typeof m === 'string') : [];
+  return details.length > 0 ? details.join(' ') : error.message;
+}
+
 export class ApiError extends Error {
   constructor(
     public status: number,
