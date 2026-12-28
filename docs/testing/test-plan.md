@@ -138,6 +138,8 @@ Run `e2e/desktop-layout.spec.ts` when the event editor's top bar or the Reports 
 
 ### Waitlist and coupon forms
 
+Run `e2e/rider-waitlist-places.spec.ts` when the race list, My registrations or a rider's own waitlist places change. Each place must name its rider, survive a reload, link an open offer to checkout, and ask before it is given up.
+
 Run `e2e/waitlist-coupon-forms.spec.ts` when the waitlist form, the coupon field or the organizer's waitlist actions change. Each problem must sit beside its field, focus must follow a change to the form, and removing a rider must ask first.
 
 ### Refused event saves
