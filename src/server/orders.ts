@@ -5,7 +5,7 @@ import { isResearchExample, RESEARCH_REGISTRATION_MESSAGE } from '../shared/rese
 import { randomInt } from 'node:crypto';
 import { canAdmit, remainingForCategory, type LimitUsage } from '../shared/capacity';
 import { evaluateCategory } from '../shared/eligibility';
-import { checkSelection, checkSignature, enforcesWindows, findConflicts, localNow, missingBundleRaces, needsGuardian, profileOf, readiness, riderDetailsSchema, waiverAcceptanceSchema, windowState, type RiderDetails, type WaiverAcceptance, type WaiverEvidence } from '../shared/checkout';
+import { checkSelection, checkSignature, enforcesWindows, findConflicts, localNow, missingBundleRaces, needsGuardian, newRiderDetailsSchema, profileOf, readiness, riderDetailsSchema, waiverAcceptanceSchema, windowState, type RiderDetails, type WaiverAcceptance, type WaiverEvidence } from '../shared/checkout';
 import type { OrderStatus, ReservationLookupResult, ReservationStatus } from '../shared/checkout';
 import { demoRider } from '../shared/fixtures';
 import { newId } from '../shared/factory';
@@ -580,7 +580,7 @@ export function createOrders(db: Db, repo: Repo, clock: () => Date, holdMinutes:
         const { config, version } = await repo.getPublished(eventId);
         await requireCancellationOpen(db, eventId, config, input.categoryIds);
         if (isResearchExample(config)) throw new HttpError(409, RESEARCH_REGISTRATION_MESSAGE);
-        const rider = riderDetailsSchema.parse(input.rider);
+        const rider = newRiderDetailsSchema.parse(input.rider);
         const waiver = waiverAcceptanceSchema.parse(input.waiver);
         if (waiver.version !== config.registration.waiverVersion) throw new HttpError(409, 'The waiver changed while you were registering. Read the current version and accept it again.');
         // Events published before publishing enforced one text per version: such a signature cannot name its text.

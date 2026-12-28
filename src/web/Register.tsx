@@ -2,7 +2,7 @@ import { isResearchExample, RESEARCH_REGISTRATION_MESSAGE } from '../shared/rese
 import { QrCodeImage } from './QrCodeImage';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { acceptedAddendum, checkExtras, EMPTY_EXTRAS, type OrderExtras } from '../shared/categoryExtras';
-import { checkSelection, checkSignature, findConflicts, formatLocalDateTime, fullCategoryGuidance, MESSAGES, missingBundleRaces, needsGuardian as guardianNeeded, profileOf, riderDetailsSchema, windowState, type RiderDetails } from '../shared/checkout';
+import { checkSelection, checkSignature, findConflicts, formatLocalDateTime, fullCategoryGuidance, MESSAGES, missingBundleRaces, needsGuardian as guardianNeeded, newRiderDetailsSchema, profileOf, windowState, type RiderDetails } from '../shared/checkout';
 import { evaluateCategory, excludedBecauseClassUnspecified, licenseLabel, summarizeEligibility, summarizePath, type EligibilityResult, type RiderProfile } from '../shared/eligibility';
 import { DEMO_RIDERS } from '../shared/fixtures';
 import { formatCents, formatDollars, formatDate, formatLength, formatTime, sortCategories } from '../shared/format';
@@ -1242,7 +1242,7 @@ function DetailsStep({ config, draft, update, goTo, kiosk }: { config: EventConf
     });
 
   const submit = () => {
-    const parsed = riderDetailsSchema.safeParse(riderFrom(draft, needsGuardian));
+    const parsed = newRiderDetailsSchema.safeParse(riderFrom(draft, needsGuardian));
     const errs: Record<string, string> = {};
     if (!parsed.success) {
       for (const i of parsed.error.issues) {

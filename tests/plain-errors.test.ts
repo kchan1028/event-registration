@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { z } from 'zod';
 import '../src/shared/plainErrors';
-import { riderDetailsSchema } from '../src/shared/checkout';
+import { newRiderDetailsSchema, riderDetailsSchema } from '../src/shared/checkout';
 
 const message = (schema: z.ZodType, value: unknown) => schema.safeParse(value).error?.issues[0].message;
 
@@ -32,4 +32,19 @@ it('names the rider detail that is too long', () => {
   const issues = riderDetailsSchema.safeParse({ team: 'a'.repeat(81), licenseNumber: '1'.repeat(31) }).error!.issues;
   expect(issues.find((i) => i.path[0] === 'team')?.message).toBe('Team: use 80 characters or fewer.');
   expect(issues.find((i) => i.path[0] === 'licenseNumber')?.message).toBe('License number: use 30 characters or fewer.');
+});
+
+it('a new registration refuses an unusable guardian email even when the rider has their own', () => {
+  const rider = {
+    firstName: 'Ana', lastName: 'Example', email: 'ana@example.test', racingAge: 16, licenseCategory: null, licenseType: null, competitionClass: null, collegiateDivision: null,
+    emergencyContact: { name: 'Pat Example', phone: '555-555-0199' }, guardian: { name: 'Pat Example', email: 'not an email' },
+  };
+  const refused = newRiderDetailsSchema.safeParse(rider);
+  expect(refused.error!.issues).toMatchObject([{ path: ['guardian', 'email'], message: 'This email address is missing an @ or a domain. Check it and try again.' }]);
+  expect(newRiderDetailsSchema.safeParse({ ...rider, guardian: { name: 'Pat Example', email: '' } }).success).toBe(true);
+  // Organizer corrections check stored details with this schema and cannot edit the guardian's email.
+  expect(riderDetailsSchema.safeParse(rider).success).toBe(true);
+  // An adult can also be entered in a category that needs a guardian, so the message states no age.
+  const unnamed = newRiderDetailsSchema.safeParse({ ...rider, guardian: { name: '', email: '' } });
+  expect(unnamed.error!.issues.map((i) => i.message)).toEqual(["Enter the parent or guardian's name."]);
 });

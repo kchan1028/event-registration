@@ -20,7 +20,7 @@ export const MESSAGES = {
   emergencyName: "Enter an emergency contact's name.",
   emergencyPhone: "Enter an emergency contact's phone number.",
   phoneFormat: 'Enter a phone number with 10 digits.',
-  guardianName: 'Riders under 18 need a parent or guardian. Enter their name.',
+  guardianName: "Enter the parent or guardian's name.",
   entry: 'Choose at least one race to continue.',
   waiverRead: 'Read the waiver to the end before signing.',
   waiverSignature: 'Type your full name to sign the waiver.',
@@ -96,6 +96,14 @@ export const riderDetailsSchema = z
     else if (!EMAIL_PATTERN.test(value)) ctx.addIssue({ code: 'custom', path: target, message: MESSAGES.emailFormat });
   });
 export type RiderDetails = z.infer<typeof riderDetailsSchema>;
+
+/**
+ * Details for a new registration: a guardian's email must also be usable when the rider has their own.
+ * Not part of `riderDetailsSchema`, because an organizer correcting an older order cannot edit the guardian's email.
+ */
+export const newRiderDetailsSchema = riderDetailsSchema.superRefine((d, ctx) => {
+  if (d.email && d.guardian?.email && !EMAIL_PATTERN.test(d.guardian.email)) ctx.addIssue({ code: 'custom', path: ['guardian', 'email'], message: MESSAGES.emailFormat });
+});
 
 /** Typed-name signature plus confirmation (fixtures: typed_name_plus_checkbox). */
 export const waiverAcceptanceSchema = z.object({

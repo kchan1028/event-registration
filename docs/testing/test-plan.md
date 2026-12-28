@@ -146,6 +146,8 @@ Run `tests/calendar.test.ts` when event dates, coupon dates, time zones or the s
 
 Run `tests/plain-errors.test.ts` when a length or number limit or its message changes. A limit must be explained in words a rider can act on, never in the validation library's own wording. At checkout the message must sit beside its field: see "validation recovery" in `e2e/checkout.spec.ts`.
 
+The same file covers the guardian's email: a new registration refuses one it could not use, and an organizer can still correct an older order that has one.
+
 ### Category editor drawer
 
 In `e2e/organizer.spec.ts`, verify initial focus and focus return after using the close button at a 390px viewport, where the drawer fills the screen. At 600px, verify that clicking the exposed backdrop closes the drawer and returns focus. The click point must stay outside the settled drawer throughout its opening transition.
