@@ -75,6 +75,7 @@ test('a release whose answer was lost still leaves review', async ({ page }) => 
   await page.route('**/api/orders/*/cancel', async (route) => { await route.fetch(); await route.abort('failed'); }, { times: 1 });
   await progress(page, /Waiver/).click();
   await expect(step.waiver(page)).toBeVisible();
+  await expect(page.getByLabel('I have read the whole waiver')).toBeChecked();
   expect(await status()).toBe('cancelled');
 });
 
@@ -105,6 +106,8 @@ for (const reopen of ['before', 'after'] as const) {
     await expect.poll(() => page.evaluate((event) => (JSON.parse(sessionStorage.getItem(`cyclereg.register.${event}`)!) as { orderId: string | null }).orderId, eventId)).toBeNull();
     if (reopen === 'after') await open();
     await expect(step.waiver(page)).toBeVisible();
+    // The terms may have changed while checkout was closed, so the rider agrees again.
+    await expect(page.getByLabel('I have read the whole waiver')).not.toBeChecked();
     expect(await status()).toBe('cancelled');
   });
 }

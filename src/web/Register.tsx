@@ -127,13 +127,26 @@ function updateStoredDraft(eventId: string, orderId: string, change: (d: Draft) 
   }
 }
 
-type ReleaseOutcome =
-  | { kind: 'unconfirmed'; message: string }
-  | { kind: 'paid' }
-  | { kind: 'released'; latest: PublicEvent | null; change: (d: Draft) => Draft };
+type ReleaseOutcome = { kind: 'released' } | { kind: 'paid' } | { kind: 'unconfirmed'; message: string };
+interface Release { orderId: string; target: Step; outcome: Promise<ReleaseOutcome> }
 
-/** Releases by order, with the step to open afterwards. Each stays until an open checkout has shown how it ended, so a reopened one never misses it. */
-const releases = new Map<string, { target: Step; outcome: Promise<ReleaseOutcome> }>();
+/** The latest release for each event, with the step to open afterwards. It outlives the checkout page, so a reopened one can show how it ended. */
+const releases = new Map<string, Release>();
+
+const releasedDraft = (d: Draft, { orderId, target }: Release, keepWaiver: boolean): Draft => d.orderId !== orderId ? d : {
+  ...d, step: target, orderId: null, clientRequestId: crypto.randomUUID(), waiver: keepWaiver ? d.waiver : { ...d.waiver, read: false, agreed: false },
+};
+
+async function cancelHold(orderId: string): Promise<ReleaseOutcome> {
+  const order = await api.cancelOrder(orderId).catch(async (e: ApiError) => {
+    // Only the answer may have been lost, so ask what the order is now.
+    const now = await api.order(orderId).catch((lookup: ApiError) => lookup);
+    if (now instanceof ApiError) return e.status === 404 && now.status === 404 ? null : e; // No such order holds nothing.
+    return ['cancelled', 'confirmed', 'needs_attention'].includes(now.status) ? now : e;
+  });
+  if (order instanceof ApiError) return { kind: 'unconfirmed', message: order.message };
+  return { kind: order?.status === 'confirmed' || order?.status === 'needs_attention' ? 'paid' : 'released' };
+}
 
 /** Personal drafts survive a refresh. Shared kiosk drafts exist only while the rider is signed in. */
 function useDraft(eventId: string, kiosk: boolean): [Draft, Update] {
@@ -280,7 +293,7 @@ export function Register({ eventId, onKioskOrder }: { eventId: string; onKioskOr
     onScreen.current = true;
     setRegisterActive(true);
     retainCheckoutFocus(resumeCheckoutFocus);
-    if (!kiosk && draft.step === 'review' && draft.orderId) void followRelease(draft.orderId);
+    void followRelease();
     return () => {
       onScreen.current = false;
       setRegisterActive(false);
@@ -394,53 +407,46 @@ export function Register({ eventId, onKioskOrder }: { eventId: string; onKioskOr
 
   const stepIndex = STEPS.findIndex((s) => s.key === draft.step);
   const [releaseError, setReleaseError] = useState<string | null>(null);
-  const releaseOrder = async (orderId: string): Promise<ReleaseOutcome> => {
-    const order = await api.cancelOrder(orderId).catch(async (e: ApiError) => {
-      // Only the answer may have been lost, so ask what the order is now.
-      const now = await api.order(orderId).catch((lookup: ApiError) => lookup);
-      if (now instanceof ApiError) return e.status === 404 && now.status === 404 ? null : e; // No such order holds nothing.
-      return ['cancelled', 'confirmed', 'needs_attention'].includes(now.status) ? now : e;
-    });
-    if (order instanceof ApiError) return { kind: 'unconfirmed', message: order.message };
-    if (order?.status === 'confirmed' || order?.status === 'needs_attention') return { kind: 'paid' };
-    const latest = await readCurrentStatus().catch(() => null);
-    const changedWaiver = !latest || latest.config.registration.waiverVersion !== ev?.config.registration.waiverVersion || latest.config.registration.waiverText !== ev.config.registration.waiverText;
-    const released = { step: releases.get(orderId)!.target, orderId: null, clientRequestId: crypto.randomUUID() };
-    const change = (d: Draft): Draft => d.orderId !== orderId ? d : ({ ...d, ...released, waiver: changedWaiver ? { ...d.waiver, read: false, agreed: false } : d.waiver });
-    if (!kiosk) updateStoredDraft(eventId, orderId, change);
-    return { kind: 'released', latest, change };
-  };
-  /** Shows how a release ended, unless the rider has left checkout: the page they chose then stays. */
-  const followRelease = async (orderId: string) => {
-    const outcome = await releases.get(orderId)?.outcome;
-    if (!outcome || !onScreen.current) return;
-    releases.delete(orderId);
-    if (outcome.kind === 'unconfirmed') {
-      // The places may still be held, so the rider keeps the order and can pay or try again.
-      setReleaseError(outcome.message);
+  /** Shows how this checkout's release ended, unless the rider has left: the page they chose then stays. */
+  const followRelease = async () => {
+    const release = releases.get(eventId);
+    if (!release) return;
+    const { orderId } = release;
+    if (orderId !== draft.orderId) return void releases.delete(eventId);
+    const outcome = await release.outcome;
+    // Saved without the waiver answers, which count only while the terms the rider saw are known to be current.
+    if (outcome.kind === 'released' && !kiosk) updateStoredDraft(eventId, orderId, (d) => releasedDraft(d, release, false));
+    if (!onScreen.current) return;
+    if (outcome.kind === 'released') {
+      const latest = await readCurrentStatus().catch(() => null);
+      if (!onScreen.current) return;
+      const sameWaiver = latest?.config.registration.waiverVersion === ev?.config.registration.waiverVersion && latest?.config.registration.waiverText === ev?.config.registration.waiverText;
+      if (latest) setEv(latest);
+      update((d) => releasedDraft(d, release, !!latest && sameWaiver));
     } else if (outcome.kind === 'paid') {
       // The payment went through first, so there is no hold to release: show the registration.
       if (!kiosk) clearStoredDraft(eventId, orderId);
       if (onKioskOrder) onKioskOrder(orderId);
       else navigate({ page: 'order', orderId });
     } else {
-      if (outcome.latest) setEv(outcome.latest);
-      update(outcome.change);
+      // The places may still be held, so the rider keeps the order and can pay or try again.
+      setReleaseError(outcome.message);
     }
+    releases.delete(eventId);
   };
   /** Going back keeps everything entered. Leaving the review step releases the held places first. */
   const goTo = async (step: Step) => {
     if (draft.pendingReservation) return;
     if (draft.step === 'review' && draft.orderId) {
       const { orderId } = draft;
-      const pending = releases.get(orderId);
-      if (pending) {
+      const pending = releases.get(eventId);
+      if (pending?.orderId === orderId) {
         pending.target = step; // The last step asked for wins.
         return;
       }
       setReleaseError(null);
-      releases.set(orderId, { target: step, outcome: releaseOrder(orderId) });
-      await followRelease(orderId);
+      releases.set(eventId, { orderId, target: step, outcome: cancelHold(orderId) });
+      await followRelease();
     } else update((d) => ({ ...d, step }));
   };
 
