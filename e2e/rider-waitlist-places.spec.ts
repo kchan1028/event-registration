@@ -1,6 +1,7 @@
 // @covers src/web/WaitlistPlaces.tsx
 // @covers src/web/MyRegistrations.tsx
 // @covers src/web/Register.tsx
+// @covers src/web/api.ts
 // @covers src/server/waitlist.ts
 import AxeBuilder from '@axe-core/playwright';
 import type { Locator } from '@playwright/test';
@@ -62,14 +63,25 @@ test('the race list shows each rider’s place after a reload, and leaving asks 
   const question = places.getByRole('group', { name: `Leave the waitlist: Ruth Example, ${name}` });
   await expect(question).toBeFocused();
   await expect(question).toContainText('Ruth loses this place in line.');
+  await expect(question).toContainText('You cannot undo this.');
   await question.getByRole('button', { name: 'Keep this place' }).click();
   await expect(leave).toBeFocused();
   await leave.click();
   await question.getByRole('button', { name: 'Leave the waitlist' }).click();
+  const category = page.getByRole('checkbox', { name });
+  await expect(category).toBeFocused();
   await expect(places.getByRole('listitem')).toHaveCount(1);
   await expect(places).toContainText('Number 1 on the waitlist');
   await expect(places).toContainText('Sol Example');
   await expect(page.getByText('1 rider is waiting.')).toBeVisible();
+
+  // The last place goes too, so the list closes and the first join label returns.
+  await places.getByRole('button', { name: `Leave the waitlist: Sol Example, ${name}` }).click();
+  await places.getByRole('group', { name: `Leave the waitlist: Sol Example, ${name}` }).getByRole('button', { name: 'Leave the waitlist' }).click();
+  await expect(places).toHaveCount(0);
+  await expect(category).toBeFocused();
+  await expect(category.locator('..').getByRole('button', { name: 'Add another rider' })).toHaveCount(0);
+  await expect(category.locator('..').getByRole('button', { name: 'Join the waitlist', exact: true })).toBeVisible();
 });
 
 test('My registrations opens an offer and lets the rider give it up', { tag: '@smoke' }, async ({ page }) => {
@@ -77,9 +89,15 @@ test('My registrations opens an offer and lets the rider give it up', { tag: '@s
   await setRoom(1);
   expect((await page.request.post(`/api/events/${eventId}/waitlist/${ruth}/offer`)).ok()).toBe(true);
   await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto(`/#/register/${eventId}`);
+  const onRaceList = placesOf(page).getByRole('listitem').filter({ hasText: 'Ruth Example' });
+  await expect(onRaceList).toContainText('Place offered until');
+  await expect(onRaceList.getByRole('link', { name: 'Register Ruth' })).toHaveAttribute('href', /[?&]offer=/);
   await page.goto('/#/my-registrations');
   // The account may hold places in events from other tests, so the row is found by the link into this event.
-  const mine = page.getByRole('region', { name: 'Waitlists' }).getByRole('listitem').filter({ has: page.locator(`a[href*="${eventId}"]`) });
+  const waitlists = page.getByRole('region', { name: 'Waitlists' });
+  await expect(waitlists).toContainText('A waitlist place is not an entry.');
+  const mine = waitlists.getByRole('listitem').filter({ has: page.locator(`a[href*="${eventId}"]`) });
   await expect(mine).toContainText(`Ruth Example · ${name}`);
   await expect(mine).toContainText('Place offered until');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
@@ -121,6 +139,8 @@ test('saved places stay on the race list while another rider is added, and the n
   // A family adds the next rider straight away, with the shared name and email still filled in.
   await page.getByRole('button', { name: 'Add another rider' }).click();
   await expect(form.getByLabel('First name')).toHaveValue('');
+  await expect(form.getByLabel('Last name')).toHaveValue('Example');
+  await expect(form.getByLabel('Email')).toHaveValue('example.family@example.test');
   await form.getByLabel('First name').fill('Uma');
   await form.getByRole('button', { name: 'Join the waitlist' }).click();
   const joined = page.getByRole('status').filter({ hasText: 'You are number 4' });
@@ -167,4 +187,23 @@ test('the shared kiosk keeps no contact details after a rider joins', async ({ p
   await kiosk.getByRole('button', { name: 'Add another rider' }).click();
   for (const field of contact(form)) await expect(field).toHaveValue('');
   await kiosk.context().close();
+});
+
+test('a failed place list is explained on My registrations and does not block joining', async ({ page }) => {
+  const { eventId, name } = await twoWaiting(page);
+  await page.route('**/api/rider/waitlist', (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    return route.fulfill({ status: 503, json: { error: 'Try again in a minute.' } });
+  });
+  await page.goto('/#/my-registrations');
+  await expect(page.getByRole('alert').filter({ hasText: 'Could not load your waitlist places.' })).toHaveText('Could not load your waitlist places. Try again in a minute.');
+  await expect(page.getByRole('region', { name: 'Waitlists' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'My registrations' })).toBeVisible();
+
+  await page.goto(`/#/register/${eventId}`);
+  const category = page.getByRole('checkbox', { name }).locator('..');
+  await expect(category.getByRole('list', { name: 'Your waitlist places' })).toHaveCount(0);
+  await expect(category.getByRole('button', { name: 'Join the waitlist', exact: true })).toBeVisible();
+  await category.getByRole('button', { name: 'Join the waitlist', exact: true }).click();
+  await expect(category.getByRole('form', { name: `Join the waitlist for ${name}` })).toBeVisible();
 });
